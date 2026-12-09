@@ -111,7 +111,7 @@ func TestBackendApplyIsIdempotentAndRecordsLimits(t *testing.T) {
 	c := client(t)
 	b := New(c)
 	d := reconciler.Desired{ID: "req-1", Spec: redisSpec("sessions")}
-	if has, _ := b.Has(ctx, "req-1"); has {
+	if has, _ := b.Has(ctx, d); has {
 		t.Fatal("should not exist yet")
 	}
 	for i := 0; i < 3; i++ {
@@ -119,14 +119,14 @@ func TestBackendApplyIsIdempotentAndRecordsLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if has, _ := b.Has(ctx, "req-1"); !has {
+	if has, _ := b.Has(ctx, d); !has {
 		t.Fatal("should exist")
 	}
 	h, _ := c.HGetAll(ctx, "ph:ns:acme:acme:sessions").Result()
 	if h["request_id"] != "req-1" || h["max_memory_gb"] != "2" || h["eviction"] != "allkeys-lru" {
 		t.Fatalf("stored: %v", h)
 	}
-	if n, _ := c.DBSize(ctx).Result(); n != 3 { // fence + namespace + id index
+	if n, _ := c.DBSize(ctx).Result(); n != 2 { // fence + namespace
 		t.Errorf("unexpected key count %d", n)
 	}
 }
@@ -149,7 +149,7 @@ func TestBackendFencingRejectsStaleToken(t *testing.T) {
 	if !errors.Is(err, reconciler.ErrStaleToken) {
 		t.Fatalf("err=%v", err)
 	}
-	if ex, _ := c.Exists(ctx, "ph:ns:acme:acme:b", "ph:id:old").Result(); ex != 0 {
+	if ex, _ := c.Exists(ctx, "ph:ns:acme:acme:b").Result(); ex != 0 {
 		t.Fatal("stale write leaked into Redis")
 	}
 }
