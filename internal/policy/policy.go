@@ -40,31 +40,31 @@ var Tiers = map[string]Tier{
 
 // Request is the typed spec being checked. Only fields for its Type are used.
 type Request struct {
-	Type   ResourceType
-	Tenant string
-	Env    Env
-	Tier   string
-	Name   string // full name as requested
+	Type   ResourceType `json:"type"`
+	Tenant string       `json:"tenant"`
+	Env    Env          `json:"env"`
+	Tier   string       `json:"-"`    // set by the server from the tenant record, never by the client
+	Name   string       `json:"name"` // full name as requested
 
 	// Kafka
-	Partitions        int
-	ReplicationFactor int
-	MinISR            int
-	RetentionDays     int
-	CleanupPolicy     string
+	Partitions        int    `json:"partitions,omitempty"`
+	ReplicationFactor int    `json:"replication_factor,omitempty"`
+	MinISR            int    `json:"min_isr,omitempty"`
+	RetentionDays     int    `json:"retention_days,omitempty"`
+	CleanupPolicy     string `json:"cleanup_policy,omitempty"`
 
 	// Elasticsearch
-	ShardSizeGB float64
-	Replicas    int
-	ILMPolicy   string
-	AccessRoles []string // index patterns the generated role would cover
+	ShardSizeGB float64  `json:"shard_size_gb,omitempty"`
+	Replicas    int      `json:"replicas,omitempty"`
+	ILMPolicy   string   `json:"ilm_policy,omitempty"`
+	AccessRoles []string `json:"access_roles,omitempty"` // index patterns the generated role would cover
 
 	// Redis
-	MaxMemoryGB    float64
-	EvictionPolicy string
-	Commands       []string // commands/categories requested for the ACL user
+	MaxMemoryGB    float64  `json:"max_memory_gb,omitempty"`
+	EvictionPolicy string   `json:"eviction_policy,omitempty"`
+	Commands       []string `json:"commands,omitempty"` // commands/categories requested for the ACL user
 
-	Operation string // empty = create/update; "delete_cluster" etc. are forbidden
+	Operation string `json:"operation,omitempty"` // empty = create/update; "delete_cluster" etc. are forbidden
 }
 
 type Violation struct {
