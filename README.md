@@ -1,7 +1,7 @@
-# PlatformHub
+# InfraPilot
 
 A self-service control plane for shared Kafka, Elasticsearch and Redis platforms.
-Teams (or their AI agents) request a topic, index or Redis namespace; PlatformHub
+Teams (or their AI agents) request a topic, index or Redis namespace; InfraPilot
 authenticates, authorizes, policy-checks, capacity-checks, routes for approval
 (two people for prod), audits every decision, and hands approved work to an
 idempotent reconciler.
@@ -49,8 +49,8 @@ Design rationale and rejected alternatives: [docs/DESIGN.md](docs/DESIGN.md).
 ## Run it
 
 ```bash
-export PLATFORMHUB_SECRET="$(openssl rand -hex 32)"   # >= 32 bytes, required
-go run ./cmd/platformhub                              # in-memory store, dev only
+export INFRAPILOT_SECRET="$(openssl rand -hex 32)"   # >= 32 bytes, required
+go run ./cmd/infrapilot                              # in-memory store, dev only
 # DATABASE_URL=postgres://... switches to Postgres
 # API on 127.0.0.1:8080, /metrics on 127.0.0.1:9090 (a separate port by design)
 ```

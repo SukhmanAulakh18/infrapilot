@@ -9,7 +9,7 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 )
 
 var ctx = context.Background()

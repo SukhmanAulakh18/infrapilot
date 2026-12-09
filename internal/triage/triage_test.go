@@ -8,7 +8,7 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 var ctx = context.Background()

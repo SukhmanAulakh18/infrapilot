@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/alloc"
-	"github.com/SukhmanAulakh18/platformhub/internal/cost"
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/alloc"
+	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 )
 
 // ClusterState is what the platform currently has and uses, in GB. A zero

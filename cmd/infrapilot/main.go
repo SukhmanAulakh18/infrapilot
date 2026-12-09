@@ -1,8 +1,8 @@
-// Command platformhub runs the REST API.
+// Command infrapilot runs the REST API.
 //
 // Configuration (environment only; nothing secret is ever a flag):
 //
-//	PLATFORMHUB_SECRET  JWT HS256 secret, at least 32 bytes (required)
+//	INFRAPILOT_SECRET  JWT HS256 secret, at least 32 bytes (required)
 //	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
 //	REDIS_ADDR          shared rate limiter across replicas; if unset, per-process (optional)
 //	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
@@ -21,13 +21,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/auth"
-	"github.com/SukhmanAulakh18/platformhub/internal/httpapi"
-	"github.com/SukhmanAulakh18/platformhub/internal/metrics"
-	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
-	"github.com/SukhmanAulakh18/platformhub/internal/redisstore"
-	"github.com/SukhmanAulakh18/platformhub/internal/service"
+	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
+	"github.com/SukhmanAulakh18/infrapilot/internal/httpapi"
+	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
+	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
 func env(k, def string) string {
@@ -50,11 +50,11 @@ func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry
 		case err != nil:
 			log.Error("audit verify failed to run", "err", err)
 		case !res.OK:
-			reg.SetGauge("platformhub_audit_chain_ok", 0)
+			reg.SetGauge("infrapilot_audit_chain_ok", 0)
 			log.Error("AUDIT CHAIN BROKEN", "first_bad_index", res.FirstBad, "reason", res.Reason)
 		default:
-			reg.SetGauge("platformhub_audit_chain_ok", 1)
-			reg.SetGauge("platformhub_audit_entries", float64(res.Count))
+			reg.SetGauge("infrapilot_audit_chain_ok", 1)
+			reg.SetGauge("infrapilot_audit_entries", float64(res.Count))
 		}
 		select {
 		case <-ctx.Done():
@@ -76,9 +76,9 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	v, err := auth.NewVerifier([]byte(os.Getenv("PLATFORMHUB_SECRET")), "platformhub", "platformhub-api")
+	v, err := auth.NewVerifier([]byte(os.Getenv("INFRAPILOT_SECRET")), "infrapilot", "infrapilot-api")
 	if err != nil {
-		return errors.New("PLATFORMHUB_SECRET: " + err.Error())
+		return errors.New("INFRAPILOT_SECRET: " + err.Error())
 	}
 
 	var svc *service.Service

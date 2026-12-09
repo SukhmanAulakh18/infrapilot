@@ -22,10 +22,10 @@ func TestRoutesAreBoundedAndCounted(t *testing.T) {
 	reg.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/metrics", nil))
 	out := rr.Body.String()
 	for _, want := range []string{
-		`platformhub_http_requests_total{route="GET /v1/requests/{id}",class="2xx"} 2`,
-		`platformhub_http_requests_total{route="unmatched",class="4xx"} 2`,
-		`platformhub_http_requests_total{route="POST /boom",class="5xx"} 1`,
-		`platformhub_http_request_duration_seconds_count{route="GET /v1/requests/{id}"} 2`,
+		`infrapilot_http_requests_total{route="GET /v1/requests/{id}",class="2xx"} 2`,
+		`infrapilot_http_requests_total{route="unmatched",class="4xx"} 2`,
+		`infrapilot_http_requests_total{route="POST /boom",class="5xx"} 1`,
+		`infrapilot_http_request_duration_seconds_count{route="GET /v1/requests/{id}"} 2`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

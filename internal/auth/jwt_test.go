@@ -5,14 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 var secret = []byte("0123456789abcdef0123456789abcdef")
 
 func newV(t *testing.T) *Verifier {
 	t.Helper()
-	v, err := NewVerifier(secret, "platformhub", "platformhub-api")
+	v, err := NewVerifier(secret, "infrapilot", "infrapilot-api")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestTampering(t *testing.T) {
 	p := strings.Split(tok, ".")
 
 	// swap payload for one claiming platform-approver
-	forged := enc.EncodeToString([]byte(`{"sub":"alice","kind":"human","roles":["platform-approver"],"iss":"platformhub","aud":"platformhub-api","exp":9999999999}`))
+	forged := enc.EncodeToString([]byte(`{"sub":"alice","kind":"human","roles":["platform-approver"],"iss":"infrapilot","aud":"infrapilot-api","exp":9999999999}`))
 	cases := map[string]string{
 		"payload swapped": p[0] + "." + forged + "." + p[2],
 		"bad signature":   p[0] + "." + p[1] + "." + enc.EncodeToString([]byte("nope")),
@@ -67,25 +67,25 @@ func TestTampering(t *testing.T) {
 
 func TestExpiredWrongAudIssuerKey(t *testing.T) {
 	v := newV(t)
-	old := &Verifier{secret: secret, iss: "platformhub", aud: "platformhub-api", now: func() time.Time { return time.Now().Add(-2 * time.Hour) }}
+	old := &Verifier{secret: secret, iss: "infrapilot", aud: "infrapilot-api", now: func() time.Time { return time.Now().Add(-2 * time.Hour) }}
 	tok, _ := old.Issue(Claims{Sub: "a", Kind: rbac.KindHuman}, time.Hour)
 	if _, err := v.Verify(tok); err == nil {
 		t.Error("expired token accepted")
 	}
 
-	other, _ := NewVerifier(secret, "platformhub", "someone-else")
+	other, _ := NewVerifier(secret, "infrapilot", "someone-else")
 	tok, _ = other.Issue(Claims{Sub: "a", Kind: rbac.KindHuman}, time.Hour)
 	if _, err := v.Verify(tok); err == nil {
 		t.Error("wrong audience accepted")
 	}
 
-	other, _ = NewVerifier(secret, "evil", "platformhub-api")
+	other, _ = NewVerifier(secret, "evil", "infrapilot-api")
 	tok, _ = other.Issue(Claims{Sub: "a", Kind: rbac.KindHuman}, time.Hour)
 	if _, err := v.Verify(tok); err == nil {
 		t.Error("wrong issuer accepted")
 	}
 
-	other, _ = NewVerifier([]byte("ffffffffffffffffffffffffffffffff"), "platformhub", "platformhub-api")
+	other, _ = NewVerifier([]byte("ffffffffffffffffffffffffffffffff"), "infrapilot", "infrapilot-api")
 	tok, _ = other.Issue(Claims{Sub: "a", Kind: rbac.KindHuman}, time.Hour)
 	if _, err := v.Verify(tok); err == nil {
 		t.Error("wrong key accepted")

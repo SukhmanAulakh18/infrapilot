@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/auth"
-	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
-	"github.com/SukhmanAulakh18/platformhub/internal/service"
+	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
+	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
 type env struct {
@@ -22,7 +22,7 @@ type env struct {
 }
 
 func newEnv(t *testing.T, rl ratelimit.Limiter) *env {
-	v, err := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "platformhub", "platformhub-api")
+	v, err := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
 	if err != nil {
 		t.Fatal(err)
 	}

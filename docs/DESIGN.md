@@ -1,4 +1,4 @@
-# PlatformHub design decisions
+# InfraPilot design decisions
 
 What we borrowed from existing open source, what we chose, and why.
 Findings come from web searches and READMEs, not from reading source code, so confirm

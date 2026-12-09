@@ -9,8 +9,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/reconciler"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 )
 
 // Evaler adapts go-redis to ratelimit.Evaler.

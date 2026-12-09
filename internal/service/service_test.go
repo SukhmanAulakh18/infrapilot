@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 func goodSpec(env policy.Env) policy.Request {

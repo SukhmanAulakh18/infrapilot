@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/auth"
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
-	"github.com/SukhmanAulakh18/platformhub/internal/service"
+	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
 const maxBody = 64 << 10 // 64 KiB

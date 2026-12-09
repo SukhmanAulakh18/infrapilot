@@ -1,21 +1,21 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: platformhub
-  namespace: platformhub
-  labels: {app: platformhub}
+  name: infrapilot
+  namespace: infrapilot
+  labels: {app: infrapilot}
 spec:
   replicas: 2
   selector:
-    matchLabels: {app: platformhub}
+    matchLabels: {app: infrapilot}
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   template:
     metadata:
-      labels: {app: platformhub}
+      labels: {app: infrapilot}
     spec:
-      serviceAccountName: platformhub
+      serviceAccountName: infrapilot
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -28,11 +28,11 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
-            matchLabels: {app: platformhub}
+            matchLabels: {app: infrapilot}
       containers:
-        - name: platformhub
+        - name: infrapilot
           # Pin by digest in real deployments; a tag is shown here for readability.
-          image: ghcr.io/sukhmanaulakh18/platformhub:latest
+          image: ghcr.io/sukhmanaulakh18/infrapilot:latest
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}
@@ -40,10 +40,10 @@ spec:
           env:
             - {name: LISTEN_ADDR, value: "0.0.0.0:8080"}
             - {name: METRICS_ADDR, value: "0.0.0.0:9090"}
-            - name: PLATFORMHUB_SECRET
-              valueFrom: {secretKeyRef: {name: platformhub-secrets, key: jwt-secret}}
+            - name: INFRAPILOT_SECRET
+              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: jwt-secret}}
             - name: DATABASE_URL
-              valueFrom: {secretKeyRef: {name: platformhub-secrets, key: database-url}}
+              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: database-url}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

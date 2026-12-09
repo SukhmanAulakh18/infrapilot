@@ -10,8 +10,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
-	"github.com/SukhmanAulakh18/platformhub/internal/service"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
 func newSvc() *service.Service {

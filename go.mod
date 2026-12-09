@@ -1,4 +1,4 @@
-module github.com/SukhmanAulakh18/platformhub
+module github.com/SukhmanAulakh18/infrapilot
 
 go 1.27.5
 

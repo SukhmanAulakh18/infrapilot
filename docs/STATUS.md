@@ -1,4 +1,4 @@
-# PlatformHub status
+# InfraPilot status
 
 Last updated after the audit that found and fixed two security bugs (see "Audit log" below).
 Numbers here are from `go test -cover ./...` and `git log`; re-run them before quoting.
@@ -37,7 +37,7 @@ Numbers here are from `go test -cover ./...` and `git log`; re-run them before q
 ## Gaps against the spec (honest list)
 
 - **State is in memory.** A restart loses everything. No Postgres store yet.
-- No runnable REST server binary (only `cmd/platformhub-mcp`).
+- No runnable REST server binary (only `cmd/infrapilot-mcp`).
 - No reconciler, Kafka change log, real Kafka/ES/Redis provisioning (Phase 3).
 - `plan_request` returns policy + approvals but not yet cost estimate or capacity impact.
 - Quotas are not enforced at submit time; `check_quota` shows tier limits only.

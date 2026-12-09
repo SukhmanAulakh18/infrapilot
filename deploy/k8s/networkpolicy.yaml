@@ -1,7 +1,7 @@
 # 1. Default deny everything in the namespace, both directions.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: default-deny-all, namespace: platformhub}
+metadata: {name: default-deny-all, namespace: infrapilot}
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -9,9 +9,9 @@ spec:
 # 2. API traffic only from the ingress controller's namespace.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: allow-api-from-ingress, namespace: platformhub}
+metadata: {name: allow-api-from-ingress, namespace: infrapilot}
 spec:
-  podSelector: {matchLabels: {app: platformhub}}
+  podSelector: {matchLabels: {app: infrapilot}}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -21,9 +21,9 @@ spec:
 # 3. Metrics only from the monitoring namespace.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: allow-metrics-from-monitoring, namespace: platformhub}
+metadata: {name: allow-metrics-from-monitoring, namespace: infrapilot}
 spec:
-  podSelector: {matchLabels: {app: platformhub}}
+  podSelector: {matchLabels: {app: infrapilot}}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -33,9 +33,9 @@ spec:
 # 4. Egress: DNS and Postgres only. No internet.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: allow-egress-dns-postgres, namespace: platformhub}
+metadata: {name: allow-egress-dns-postgres, namespace: infrapilot}
 spec:
-  podSelector: {matchLabels: {app: platformhub}}
+  podSelector: {matchLabels: {app: infrapilot}}
   policyTypes: [Egress]
   egress:
     - to:

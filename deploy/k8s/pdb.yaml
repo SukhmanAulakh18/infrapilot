@@ -1,9 +1,9 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: platformhub
-  namespace: platformhub
+  name: infrapilot
+  namespace: infrapilot
 spec:
   minAvailable: 1
   selector:
-    matchLabels: {app: platformhub}
+    matchLabels: {app: infrapilot}

@@ -1,6 +1,6 @@
 # Security model and known limits
 
-This document states what PlatformHub defends against and, just as importantly,
+This document states what InfraPilot defends against and, just as importantly,
 what it does not. Nothing here has been independently reviewed or penetration tested.
 
 ## Threat model
