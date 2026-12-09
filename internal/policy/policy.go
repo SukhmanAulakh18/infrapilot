@@ -52,12 +52,16 @@ type Request struct {
 	MinISR            int    `json:"min_isr,omitempty"`
 	RetentionDays     int    `json:"retention_days,omitempty"`
 	CleanupPolicy     string `json:"cleanup_policy,omitempty"`
+	// Expected sustained write rate; drives the storage and cost estimate.
+	ExpectedMBps float64 `json:"expected_mbps,omitempty"`
 
 	// Elasticsearch
-	ShardSizeGB float64  `json:"shard_size_gb,omitempty"`
-	Replicas    int      `json:"replicas,omitempty"`
-	ILMPolicy   string   `json:"ilm_policy,omitempty"`
-	AccessRoles []string `json:"access_roles,omitempty"` // index patterns the generated role would cover
+	ShardSizeGB float64 `json:"shard_size_gb,omitempty"`
+	Replicas    int     `json:"replicas,omitempty"`
+	ILMPolicy   string  `json:"ilm_policy,omitempty"`
+	// Expected primary data volume; replicas are added on top.
+	ExpectedStorageGB float64  `json:"expected_storage_gb,omitempty"`
+	AccessRoles       []string `json:"access_roles,omitempty"` // index patterns the generated role would cover
 
 	// Redis
 	MaxMemoryGB    float64  `json:"max_memory_gb,omitempty"`

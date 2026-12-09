@@ -1,0 +1,139 @@
+package service
+
+import (
+	"testing"
+	"time"
+
+	"pgregory.net/rapid"
+
+	"github.com/SukhmanAulakh18/platformhub/internal/policy"
+	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+)
+
+func kafkaSpec(tenant string, mbps float64) policy.Request {
+	return policy.Request{Type: policy.Kafka, Tenant: tenant, Env: policy.Prod, Name: tenant + ".orders.events",
+		Partitions: 6, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete", ExpectedMBps: mbps}
+}
+
+func devOf(tenant string) rbac.Principal {
+	return rbac.Principal{Subject: "dev-" + tenant, Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: tenant, Envs: rbac.AllEnvs}
+}
+
+// 0.1 MBps x 86400 s x 7 days / 1024 x RF 3 = ~177 GB.
+func TestPlanReportsCostAndCapacity(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000, KafkaUsedGB: 300})
+	pl, err := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0.1))
+	if err != nil || !pl.Decision.Allowed {
+		t.Fatalf("%+v %v", pl, err)
+	}
+	if pl.Capacity == nil || pl.Capacity.RequestGB < 176 || pl.Capacity.RequestGB > 178 {
+		t.Fatalf("request GB: %+v", pl.Capacity)
+	}
+	if pl.Capacity.AfterPct < 47 || pl.Capacity.AfterPct > 48 { // (300+177)/1000
+		t.Errorf("after pct %v", pl.Capacity.AfterPct)
+	}
+	if pl.Cost == nil || pl.Cost.Total <= 0 {
+		t.Errorf("cost missing: %+v", pl.Cost)
+	}
+}
+
+func TestMissingThroughputIsFlaggedNotSilent(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+	pl, _ := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0))
+	if len(pl.Notes) == 0 {
+		t.Error("a spec without expected_mbps must say its estimate excludes data volume")
+	}
+}
+
+func TestCapacityExceededDeniesWithFairShare(t *testing.T) {
+	s := New(map[string]string{"acme": "A", "globex": "B"}, time.Hour).
+		WithCluster(ClusterState{KafkaGB: 1000, KafkaUsedGB: 400}) // headroom to 85%: 450 GB
+	// globex (tier B) reserves 177 GB first.
+	if _, err := s.Submit(bg, devOf("globex"), kafkaSpec("globex", 0.1)); err != nil {
+		t.Fatal(err)
+	}
+	// acme (tier A) now asks for ~590 GB, which cannot fit.
+	pl, err := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0.33))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl.Decision.Allowed {
+		t.Fatal("over-capacity request allowed")
+	}
+	found := false
+	for _, v := range pl.Decision.Violations {
+		if v.Code == "capacity_exceeded" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("violations: %+v", pl.Decision.Violations)
+	}
+	// Weighted max-min: headroom 450 GB, acme weight 2 (tier A), globex weight 1
+	// (tier B). Both demands exceed their weighted share (300 and 150), so
+	// acme gets exactly 2/3 of the headroom.
+	if g := pl.Capacity.FairShareGB; g < 299 || g > 301 {
+		t.Errorf("acme fair share %v, want 300", g)
+	}
+}
+
+func TestQuotaPerTenant(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour)               // tier B Kafka quota: 1000 GB
+	pl, _ := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0.6)) // ~1063 GB
+	if pl.Decision.Allowed {
+		t.Fatal("request over the tenant quota allowed")
+	}
+	if pl.Decision.Violations[0].Code != "quota_exceeded" {
+		t.Errorf("%+v", pl.Decision.Violations)
+	}
+}
+
+func TestSubmitBlockedByCapacityAndPendingCountsAsReservation(t *testing.T) {
+	s := New(map[string]string{"acme": "A"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+	if _, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", 0.3)); err != nil { // ~532 GB of 850
+		t.Fatal(err)
+	}
+	_, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", 0.3)) // pending one is a reservation
+	if _, ok := err.(*PolicyError); !ok {
+		t.Fatalf("second submit should be refused by capacity, got %v", err)
+	}
+}
+
+// Two requests that each fit alone must never both be accepted when together
+// they exceed the watermark, even when submitted at the same instant.
+func TestConcurrentSubmitsCannotOverbook(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.IntRange(2, 12).Draw(t, "n")
+		s := New(map[string]string{"acme": "A"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+		done := make(chan bool, n)
+		for i := 0; i < n; i++ {
+			go func() { _, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", 0.3)); done <- err == nil }()
+		}
+		ok := 0
+		for i := 0; i < n; i++ {
+			if <-done {
+				ok++
+			}
+		}
+		rs, _ := s.store.ListRequests(bg)
+		var total float64
+		for _, r := range rs {
+			_, g, _ := footprint(r.Spec)
+			total += g
+		}
+		if len(rs) != ok || total > 850+1e-6 {
+			t.Fatalf("accepted %d, stored %d, reserved %.0f GB over the 850 GB limit", ok, len(rs), total)
+		}
+	})
+}
+
+func TestRedisAndESFootprints(t *testing.T) {
+	_, gb, _ := footprint(policy.Request{Type: policy.Redis, Env: policy.Prod, MaxMemoryGB: 4})
+	if gb != 8 {
+		t.Errorf("prod redis includes a replica: %v", gb)
+	}
+	_, gb, _ = footprint(policy.Request{Type: policy.ES, ExpectedStorageGB: 100, Replicas: 1})
+	if gb != 200 {
+		t.Errorf("es with one replica: %v", gb)
+	}
+}
