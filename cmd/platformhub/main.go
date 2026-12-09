@@ -1,0 +1,122 @@
+// Command platformhub runs the REST API.
+//
+// Configuration (environment only; nothing secret is ever a flag):
+//
+//	PLATFORMHUB_SECRET  JWT HS256 secret, at least 32 bytes (required)
+//	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
+//	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
+//	METRICS_ADDR        /metrics listen address (default 127.0.0.1:9090); kept on a
+//	                    separate port so it is never exposed through the API ingress
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/SukhmanAulakh18/platformhub/internal/auth"
+	"github.com/SukhmanAulakh18/platformhub/internal/httpapi"
+	"github.com/SukhmanAulakh18/platformhub/internal/metrics"
+	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
+	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/platformhub/internal/service"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// verifyLoop re-verifies the audit hash chain periodically and exports the
+// result, so a tampered history raises an alert instead of waiting for a human
+// to ask. The verifier is an internal read-only auditor identity.
+func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger) {
+	p := rbac.Principal{Subject: "system:audit-verifier", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.Auditor}, Envs: rbac.AllEnvs}
+	tick := time.NewTicker(5 * time.Minute)
+	defer tick.Stop()
+	for {
+		res, err := svc.VerifyAudit(ctx, p)
+		switch {
+		case err != nil:
+			log.Error("audit verify failed to run", "err", err)
+		case !res.OK:
+			reg.SetGauge("platformhub_audit_chain_ok", 0)
+			log.Error("AUDIT CHAIN BROKEN", "first_bad_index", res.FirstBad, "reason", res.Reason)
+		default:
+			reg.SetGauge("platformhub_audit_chain_ok", 1)
+			reg.SetGauge("platformhub_audit_entries", float64(res.Count))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	v, err := auth.NewVerifier([]byte(os.Getenv("PLATFORMHUB_SECRET")), "platformhub", "platformhub-api")
+	if err != nil {
+		return errors.New("PLATFORMHUB_SECRET: " + err.Error())
+	}
+
+	var svc *service.Service
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		st, err := service.NewPGStore(ctx, dsn)
+		if err != nil {
+			return errors.New("postgres: " + err.Error())
+		}
+		svc = service.NewWithStore(st, time.Hour)
+		log.Info("store", "kind", "postgres")
+	} else {
+		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+		log.Warn("store", "kind", "memory", "note", "state is lost on restart; set DATABASE_URL")
+	}
+
+	reg := metrics.New()
+	api := reg.Middleware(httpapi.New(svc, v, ratelimit.NewMemory(10, 20)))
+
+	apiSrv := &http.Server{Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", reg.Handler())
+	metSrv := &http.Server{Addr: env("METRICS_ADDR", "127.0.0.1:9090"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	go verifyLoop(ctx, svc, reg, log)
+
+	errc := make(chan error, 2)
+	for _, s := range []*http.Server{apiSrv, metSrv} {
+		go func() {
+			log.Info("listening", "addr", s.Addr)
+			errc <- s.ListenAndServe()
+		}()
+	}
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = metSrv.Shutdown(sctx)
+	return apiSrv.Shutdown(sctx)
+}
