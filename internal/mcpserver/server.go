@@ -95,9 +95,13 @@ type listOut struct {
 	Requests []reqView `json:"requests"`
 }
 
-func (s *srv) list(_ context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, listOut, error) {
+func (s *srv) list(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, listOut, error) {
 	out := listOut{Requests: []reqView{}}
-	for _, r := range s.svc.List(s.p) {
+	rs, err := s.svc.List(ctx, s.p)
+	if err != nil {
+		return nil, out, userErr(err)
+	}
+	for _, r := range rs {
 		out.Requests = append(out.Requests, view(r))
 	}
 	return nil, out, nil
@@ -113,17 +117,24 @@ type quotaOut struct {
 	Note     string      `json:"note"`
 }
 
-func (s *srv) quota(_ context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, quotaOut, error) {
+func (s *srv) quota(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, quotaOut, error) {
 	if err := rbac.Authorize(s.p, rbac.ReadResources, s.p.TenantID, ""); err != nil {
 		return nil, quotaOut{}, userErr(err)
 	}
-	tier, ok := s.svc.TierOf(s.p.TenantID)
+	tier, ok, err := s.svc.TierOf(ctx, s.p.TenantID)
+	if err != nil {
+		return nil, quotaOut{}, userErr(err)
+	}
 	if !ok {
 		return nil, quotaOut{}, errors.New("not found")
 	}
 	out := quotaOut{Tenant: s.p.TenantID, Tier: policy.Tiers[tier],
 		Note: "fair-share grants need live cluster usage and arrive with the reconciler (Phase 3)"}
-	for _, r := range s.svc.List(s.p) {
+	rs, err := s.svc.List(ctx, s.p)
+	if err != nil {
+		return nil, quotaOut{}, userErr(err)
+	}
+	for _, r := range rs {
 		switch r.Status {
 		case service.PendingApproval:
 			out.Pending++
@@ -136,8 +147,8 @@ func (s *srv) quota(_ context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.Cal
 
 // ---- plan_request / explain_denial / submit_request -------------------------
 
-func (s *srv) plan(_ context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, service.Plan, error) {
-	pl, err := s.svc.PlanRequest(s.p, spec)
+func (s *srv) plan(ctx context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, service.Plan, error) {
+	pl, err := s.svc.PlanRequest(ctx, s.p, spec)
 	if err != nil {
 		return nil, service.Plan{}, userErr(err)
 	}
@@ -149,8 +160,8 @@ type explainOut struct {
 	Fixes   []string `json:"fixes"`
 }
 
-func (s *srv) explain(_ context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, explainOut, error) {
-	pl, err := s.svc.PlanRequest(s.p, spec)
+func (s *srv) explain(ctx context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, explainOut, error) {
+	pl, err := s.svc.PlanRequest(ctx, s.p, spec)
 	if err != nil {
 		return nil, explainOut{}, userErr(err)
 	}
@@ -167,8 +178,8 @@ type submitOut struct {
 	Decision  *policy.Decision `json:"decision,omitempty"`
 }
 
-func (s *srv) submit(_ context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, submitOut, error) {
-	r, err := s.svc.Submit(s.p, spec)
+func (s *srv) submit(ctx context.Context, _ *mcp.CallToolRequest, spec policy.Request) (*mcp.CallToolResult, submitOut, error) {
+	r, err := s.svc.Submit(ctx, s.p, spec)
 	var pe *service.PolicyError
 	switch {
 	case errors.As(err, &pe):
@@ -184,8 +195,8 @@ type idIn struct {
 	ID string `json:"id" jsonschema:"request id, e.g. req-0001"`
 }
 
-func (s *srv) status(_ context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, reqView, error) {
-	r, err := s.svc.Status(s.p, in.ID)
+func (s *srv) status(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, reqView, error) {
+	r, err := s.svc.Status(ctx, s.p, in.ID)
 	if err != nil {
 		return nil, reqView{}, userErr(err)
 	}
@@ -207,9 +218,9 @@ type forecastOut struct {
 	Note    string `json:"note"`
 }
 
-func (s *srv) forecast(_ context.Context, _ *mcp.CallToolRequest, in forecastIn) (*mcp.CallToolResult, forecastOut, error) {
+func (s *srv) forecast(ctx context.Context, _ *mcp.CallToolRequest, in forecastIn) (*mcp.CallToolResult, forecastOut, error) {
 	if err := rbac.Authorize(s.p, rbac.ViewCapacity, "", ""); err != nil {
-		s.svc.Record(s.p.Subject, "forecast_capacity", "capacity", "deny", err.Error())
+		_ = s.svc.Record(ctx, s.p.Subject, "forecast_capacity", "capacity", "deny", err.Error())
 		return nil, forecastOut{}, userErr(err)
 	}
 	if in.Horizon < 1 || in.Horizon > 730 || len(in.Series) > 5000 {
@@ -220,6 +231,6 @@ func (s *srv) forecast(_ context.Context, _ *mcp.CallToolRequest, in forecastIn)
 		return nil, forecastOut{}, errors.New("need at least two full seasons of data")
 	}
 	e := m.TimeToExhaustion(in.Capacity, in.Horizon)
-	s.svc.Record(s.p.Subject, "forecast_capacity", "capacity", "allow", "")
+	_ = s.svc.Record(ctx, s.p.Subject, "forecast_capacity", "capacity", "allow", "")
 	return nil, forecastOut{e.P50, e.P95, "-1 means not reached within the horizon; P95 is the pessimistic case"}, nil
 }

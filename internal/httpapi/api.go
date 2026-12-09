@@ -99,7 +99,7 @@ func (a *API) plan(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	if !decode(w, r, &spec) {
 		return
 	}
-	pl, err := a.svc.PlanRequest(p, spec)
+	pl, err := a.svc.PlanRequest(r.Context(), p, spec)
 	if err != nil {
 		fail(w, err)
 		return
@@ -112,7 +112,7 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	if !decode(w, r, &spec) {
 		return
 	}
-	req, err := a.svc.Submit(p, spec)
+	req, err := a.svc.Submit(r.Context(), p, spec)
 	if err != nil {
 		fail(w, err)
 		return
@@ -121,7 +121,7 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	req, err := a.svc.Status(p, r.PathValue("id"))
+	req, err := a.svc.Status(r.Context(), p, r.PathValue("id"))
 	if err != nil {
 		fail(w, err)
 		return
@@ -130,7 +130,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 }
 
 func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	req, err := a.svc.Approve(p, r.PathValue("id"))
+	req, err := a.svc.Approve(r.Context(), p, r.PathValue("id"))
 	if err != nil {
 		fail(w, err)
 		return
@@ -138,8 +138,8 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) 
 	writeJSON(w, http.StatusOK, req)
 }
 
-func (a *API) audit(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
-	entries, err := a.svc.Audit(p)
+func (a *API) audit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	entries, err := a.svc.Audit(r.Context(), p)
 	if err != nil {
 		fail(w, err)
 		return
