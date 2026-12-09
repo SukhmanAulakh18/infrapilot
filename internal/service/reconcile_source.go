@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/reconciler"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 )
 
 // ApprovedSource adapts the service's store to reconciler.Source. It re-attaches

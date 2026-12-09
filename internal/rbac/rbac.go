@@ -1,4 +1,4 @@
-// Package rbac implements PlatformHub's role model, permission matrix and
+// Package rbac implements InfraPilot's role model, permission matrix and
 // the authorization rules from the spec (section 6): tenant isolation,
 // separation of duties, agents never approve/apply, deny by default.
 package rbac

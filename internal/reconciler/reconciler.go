@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 )
 
 // Desired is one approved request.

@@ -179,7 +179,7 @@ func TestCheckerCatchesWeakenedManifests(t *testing.T) {
 			for _, d := range ds {
 				if d["kind"] == "Deployment" {
 					c := asList(dig(d, "spec", "template", "spec", "containers"))[0].(map[string]any)
-					c["env"] = append(asList(c["env"]), map[string]any{"name": "PLATFORMHUB_SECRET", "value": "hunter2"})
+					c["env"] = append(asList(c["env"]), map[string]any{"name": "INFRAPILOT_SECRET", "value": "hunter2"})
 				}
 			}
 		},

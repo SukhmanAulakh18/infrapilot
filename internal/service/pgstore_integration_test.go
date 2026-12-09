@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 func pg(t *testing.T) *PGStore {
 	t.Helper()
-	dsn := os.Getenv("PLATFORMHUB_TEST_PG_DSN")
+	dsn := os.Getenv("INFRAPILOT_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("PLATFORMHUB_TEST_PG_DSN not set; run scripts/pg-test.sh")
+		t.Skip("INFRAPILOT_TEST_PG_DSN not set; run scripts/pg-test.sh")
 	}
 	ctx := context.Background()
 	st, err := NewPGStore(ctx, dsn)

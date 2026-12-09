@@ -14,17 +14,17 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
-	"github.com/SukhmanAulakh18/platformhub/internal/reconciler"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 )
 
 var ctx = context.Background()
 
 func client(t *testing.T) *redis.Client {
-	addr := os.Getenv("PLATFORMHUB_TEST_REDIS_ADDR")
+	addr := os.Getenv("INFRAPILOT_TEST_REDIS_ADDR")
 	if addr == "" {
-		t.Skip("PLATFORMHUB_TEST_REDIS_ADDR not set; run scripts/redis-test.sh")
+		t.Skip("INFRAPILOT_TEST_REDIS_ADDR not set; run scripts/redis-test.sh")
 	}
 	c := redis.NewClient(&redis.Options{Addr: addr})
 	if err := c.FlushAll(ctx).Err(); err != nil {

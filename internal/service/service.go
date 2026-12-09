@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/cost"
-	"github.com/SukhmanAulakh18/platformhub/internal/policy"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 type Status string

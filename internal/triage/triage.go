@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/mcpserver"
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
-	"github.com/SukhmanAulakh18/platformhub/internal/sizing"
+	"github.com/SukhmanAulakh18/infrapilot/internal/mcpserver"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/sizing"
 )
 
 type Cause string

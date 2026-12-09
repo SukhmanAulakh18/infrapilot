@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: platformhub
+  name: infrapilot
   labels:
     # Pod Security Admission: the strictest built-in profile, enforced.
     pod-security.kubernetes.io/enforce: restricted

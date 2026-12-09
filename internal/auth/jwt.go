@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 const MinSecretLen = 32

@@ -87,7 +87,7 @@ func (r *Registry) Handler() http.Handler {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		var b strings.Builder
-		b.WriteString("# HELP platformhub_http_requests_total HTTP requests by route and status class.\n# TYPE platformhub_http_requests_total counter\n")
+		b.WriteString("# HELP infrapilot_http_requests_total HTTP requests by route and status class.\n# TYPE infrapilot_http_requests_total counter\n")
 		keys := make([]string, 0, len(r.reqs))
 		for k := range r.reqs {
 			keys = append(keys, k)
@@ -95,9 +95,9 @@ func (r *Registry) Handler() http.Handler {
 		sort.Strings(keys)
 		for _, k := range keys {
 			route, class, _ := strings.Cut(k, "|")
-			fmt.Fprintf(&b, "platformhub_http_requests_total{route=%q,class=%q} %d\n", route, class, r.reqs[k])
+			fmt.Fprintf(&b, "infrapilot_http_requests_total{route=%q,class=%q} %d\n", route, class, r.reqs[k])
 		}
-		b.WriteString("# HELP platformhub_http_request_duration_seconds Request latency.\n# TYPE platformhub_http_request_duration_seconds histogram\n")
+		b.WriteString("# HELP infrapilot_http_request_duration_seconds Request latency.\n# TYPE infrapilot_http_request_duration_seconds histogram\n")
 		routes := make([]string, 0, len(r.hist))
 		for k := range r.hist {
 			routes = append(routes, k)
@@ -106,13 +106,13 @@ func (r *Registry) Handler() http.Handler {
 		for _, route := range routes {
 			h := r.hist[route]
 			for i, le := range buckets {
-				fmt.Fprintf(&b, "platformhub_http_request_duration_seconds_bucket{route=%q,le=\"%g\"} %d\n", route, le, h.counts[i])
+				fmt.Fprintf(&b, "infrapilot_http_request_duration_seconds_bucket{route=%q,le=\"%g\"} %d\n", route, le, h.counts[i])
 			}
-			fmt.Fprintf(&b, "platformhub_http_request_duration_seconds_bucket{route=%q,le=\"+Inf\"} %d\n", route, h.n)
-			fmt.Fprintf(&b, "platformhub_http_request_duration_seconds_sum{route=%q} %g\n", route, h.sum)
-			fmt.Fprintf(&b, "platformhub_http_request_duration_seconds_count{route=%q} %d\n", route, h.n)
+			fmt.Fprintf(&b, "infrapilot_http_request_duration_seconds_bucket{route=%q,le=\"+Inf\"} %d\n", route, h.n)
+			fmt.Fprintf(&b, "infrapilot_http_request_duration_seconds_sum{route=%q} %g\n", route, h.sum)
+			fmt.Fprintf(&b, "infrapilot_http_request_duration_seconds_count{route=%q} %d\n", route, h.n)
 		}
-		fmt.Fprintf(&b, "# TYPE platformhub_uptime_seconds gauge\nplatformhub_uptime_seconds %d\n", int(time.Since(r.start).Seconds()))
+		fmt.Fprintf(&b, "# TYPE infrapilot_uptime_seconds gauge\ninfrapilot_uptime_seconds %d\n", int(time.Since(r.start).Seconds()))
 		gn := make([]string, 0, len(r.gauges))
 		for k := range r.gauges {
 			gn = append(gn, k)
