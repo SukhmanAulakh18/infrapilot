@@ -124,23 +124,25 @@ func Authorize(p Principal, perm Permission, targetTenant string, env Env) error
 	if env != "" && len(p.Envs) > 0 && !hasEnv(p.Envs, env) {
 		return fmt.Errorf("%w: environment %s not allowed", ErrDenied, env)
 	}
-	denied := true
+	// Any role that grants the permission for this target wins, regardless
+	// of role order. A grant that exists only for another tenant's scope
+	// looks like "not found" so tenants cannot probe each other.
+	wrongTenant := false
 	for _, r := range p.Roles {
 		g, ok := roleGrants[r][perm]
 		if !ok {
 			continue
 		}
 		if g.scope == scopeOwnTenant && p.TenantID != targetTenant {
-			// Role grants it, but only for the caller's own tenant.
-			return ErrNotFound
+			wrongTenant = true
+			continue
 		}
-		denied = false
-		break
+		return nil
 	}
-	if denied {
-		return fmt.Errorf("%w: no role grants %s", ErrDenied, perm)
+	if wrongTenant {
+		return ErrNotFound
 	}
-	return nil
+	return fmt.Errorf("%w: no role grants %s", ErrDenied, perm)
 }
 
 // CanApprove enforces separation of duties on top of Authorize: nobody
