@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platformhub
+  namespace: platformhub
+  labels: {app: platformhub}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: platformhub}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: platformhub}
+    spec:
+      serviceAccountName: platformhub
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: platformhub}
+      containers:
+        - name: platformhub
+          # Pin by digest in real deployments; a tag is shown here for readability.
+          image: ghcr.io/sukhmanaulakh18/platformhub:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9090}
+          env:
+            - {name: LISTEN_ADDR, value: "0.0.0.0:8080"}
+            - {name: METRICS_ADDR, value: "0.0.0.0:9090"}
+            - name: PLATFORMHUB_SECRET
+              valueFrom: {secretKeyRef: {name: platformhub-secrets, key: jwt-secret}}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: platformhub-secrets, key: database-url}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10

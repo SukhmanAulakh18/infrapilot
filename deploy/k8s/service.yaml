@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: platformhub
+  namespace: platformhub
+spec:
+  selector: {app: platformhub}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+# Metrics (9090) are deliberately NOT in this Service: Prometheus scrapes pod
+# IPs directly, so the metrics port is never reachable through the API ingress.
