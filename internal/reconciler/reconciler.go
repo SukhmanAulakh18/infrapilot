@@ -41,11 +41,18 @@ var ErrStaleToken = errors.New("stale fencing token")
 
 // Backend is the platform being managed (Kafka, Elasticsearch, Redis).
 type Backend interface {
-	// Has reports whether the resource for this request already exists.
-	Has(ctx context.Context, id string) (bool, error)
+	// Has reports whether the resource for this request already exists, by
+	// asking the platform itself (not by consulting our own records).
+	Has(ctx context.Context, d Desired) (bool, error)
 	// Apply creates the resource. It must be idempotent per ID and must reject
 	// a token lower than the highest it has seen with ErrStaleToken.
 	Apply(ctx context.Context, token uint64, d Desired) error
+}
+
+// Fence rejects writers holding a stale token. Advance atomically records the
+// highest token seen and returns ErrStaleToken if the caller's is lower.
+type Fence interface {
+	Advance(ctx context.Context, token uint64) error
 }
 
 type Dead struct {
@@ -92,7 +99,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		if r.dead[d.ID] {
 			continue
 		}
-		has, err := r.Be.Has(ctx, d.ID)
+		has, err := r.Be.Has(ctx, d)
 		if err != nil {
 			res.Failed = append(res.Failed, d.ID)
 			continue

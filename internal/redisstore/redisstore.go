@@ -48,10 +48,8 @@ return 1
 
 func key(d reconciler.Desired) string { return "ph:ns:" + d.Spec.Tenant + ":" + d.Spec.Name }
 
-// Has implements reconciler.Backend. The reconciler passes only an ID, so the
-// ID is also recorded under an index key.
-func (b *Backend) Has(ctx context.Context, id string) (bool, error) {
-	n, err := b.R.Exists(ctx, "ph:id:"+id).Result()
+func (b *Backend) Has(ctx context.Context, d reconciler.Desired) (bool, error) {
+	n, err := b.R.Exists(ctx, key(d)).Result()
 	return n == 1, err
 }
 
@@ -71,9 +69,36 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	case -1:
 		return reconciler.ErrStaleToken
 	case 0, 1:
-		return b.R.Set(ctx, "ph:id:"+d.ID, key(d), 0).Err() // index for Has
+		return nil
 	}
 	return errors.New("unexpected script result")
 }
 
 var _ reconciler.Backend = (*Backend)(nil)
+
+// Fence is the shared, atomic fencing store used by every backend.
+type Fence struct {
+	C    redis.Scripter
+	Name string
+}
+
+const fenceScript = `
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local tok = tonumber(ARGV[1])
+if tok < cur then return -1 end
+redis.call('SET', KEYS[1], tok)
+return 1
+`
+
+func (f Fence) Advance(ctx context.Context, token uint64) error {
+	r, err := f.C.Eval(ctx, fenceScript, []string{"ph:fence:" + f.Name}, token).Int64()
+	if err != nil {
+		return err
+	}
+	if r == -1 {
+		return reconciler.ErrStaleToken
+	}
+	return nil
+}
+
+var _ reconciler.Fence = Fence{}

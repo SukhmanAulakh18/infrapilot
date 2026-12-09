@@ -14,4 +14,4 @@ for i in $(seq 1 40); do
   sleep 0.25
 done
 export INFRAPILOT_TEST_REDIS_ADDR="127.0.0.1:$PORT"
-go test -race -count=1 -tags integration ./internal/redisstore/... "$@"
+go test -p 1 -race -count=1 -tags integration ./internal/redisstore/... ./internal/lock/... "$@"

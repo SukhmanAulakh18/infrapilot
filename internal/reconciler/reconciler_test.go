@@ -43,10 +43,10 @@ type fake struct {
 
 func newFake() *fake { return &fake{res: map[string]bool{}, creates: map[string]int{}} }
 
-func (f *fake) Has(_ context.Context, id string) (bool, error) {
+func (f *fake) Has(_ context.Context, d Desired) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.res[id], nil
+	return f.res[d.ID], nil
 }
 
 func (f *fake) Apply(_ context.Context, tok uint64, d Desired) error {
