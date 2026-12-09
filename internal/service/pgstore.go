@@ -1,0 +1,209 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Schema is applied idempotently by Migrate. The audit table is append-only:
+// a trigger rejects UPDATE, DELETE and TRUNCATE, so even a compromised
+// application role cannot rewrite history (a superuser still can: see
+// SECURITY.md). Production should additionally REVOKE UPDATE, DELETE.
+const Schema = `
+CREATE TABLE IF NOT EXISTS tenants (
+  id   text PRIMARY KEY,
+  tier text NOT NULL
+);
+CREATE SEQUENCE IF NOT EXISTS request_seq;
+CREATE TABLE IF NOT EXISTS requests (
+  id        text PRIMARY KEY,
+  tenant    text NOT NULL REFERENCES tenants(id),
+  requester text NOT NULL,
+  spec      jsonb NOT NULL,
+  status    text NOT NULL,
+  approvers text[] NOT NULL DEFAULT '{}',
+  needed    int NOT NULL,
+  created   timestamptz NOT NULL,
+  expires   timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS requests_tenant_idx ON requests(tenant);
+CREATE TABLE IF NOT EXISTS audit (
+  id         bigserial PRIMARY KEY,
+  ts         timestamptz NOT NULL,
+  actor      text NOT NULL,
+  action     text NOT NULL,
+  target     text NOT NULL,
+  outcome    text NOT NULL CHECK (outcome IN ('allow','deny')),
+  request_id text NOT NULL DEFAULT '',
+  detail     text NOT NULL DEFAULT ''
+);
+CREATE OR REPLACE FUNCTION audit_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'audit is append-only';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS audit_no_update ON audit;
+CREATE TRIGGER audit_no_update BEFORE UPDATE OR DELETE ON audit
+  FOR EACH ROW EXECUTE FUNCTION audit_append_only();
+DROP TRIGGER IF EXISTS audit_no_truncate ON audit;
+CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit
+  FOR EACH STATEMENT EXECUTE FUNCTION audit_append_only();
+`
+
+type PGStore struct{ pool *pgxpool.Pool }
+
+// NewPGStore connects and applies the schema.
+func NewPGStore(ctx context.Context, dsn string) (*PGStore, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("connect postgres: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping postgres: %w", err)
+	}
+	if _, err := pool.Exec(ctx, Schema); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return &PGStore{pool}, nil
+}
+
+func (s *PGStore) Close() { s.pool.Close() }
+
+// UpsertTenant seeds or changes a tenant's tier (an operator action).
+func (s *PGStore) UpsertTenant(ctx context.Context, id, tier string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO tenants(id,tier) VALUES($1,$2)
+		ON CONFLICT (id) DO UPDATE SET tier=EXCLUDED.tier`, id, tier)
+	return err
+}
+
+func (s *PGStore) TierOf(ctx context.Context, tenant string) (string, bool, error) {
+	var tier string
+	err := s.pool.QueryRow(ctx, `SELECT tier FROM tenants WHERE id=$1`, tenant).Scan(&tier)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return tier, err == nil, err
+}
+
+const cols = `id, tenant, requester, spec, status, approvers, needed, created, expires`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scan(row scanner) (Request, error) {
+	var r Request
+	var spec []byte
+	var status string
+	if err := row.Scan(&r.ID, &r.Tenant, &r.Requester, &spec, &status, &r.Approvers, &r.Needed, &r.Created, &r.Expires); err != nil {
+		return Request{}, err
+	}
+	r.Status = Status(status)
+	if err := json.Unmarshal(spec, &r.Spec); err != nil {
+		return Request{}, fmt.Errorf("decode spec: %w", err)
+	}
+	if r.Approvers == nil {
+		r.Approvers = []string{}
+	}
+	return r, nil
+}
+
+func (s *PGStore) CreateRequest(ctx context.Context, r *Request) error {
+	var n int64
+	if err := s.pool.QueryRow(ctx, `SELECT nextval('request_seq')`).Scan(&n); err != nil {
+		return err
+	}
+	r.ID = fmt.Sprintf("req-%04d", n)
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return err
+	}
+	if r.Approvers == nil {
+		r.Approvers = []string{}
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO requests(`+cols+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		r.ID, r.Tenant, r.Requester, spec, string(r.Status), r.Approvers, r.Needed, r.Created, r.Expires)
+	return err
+}
+
+func (s *PGStore) GetRequest(ctx context.Context, id string) (Request, bool, error) {
+	r, err := scan(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM requests WHERE id=$1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Request{}, false, nil
+	}
+	return r, err == nil, err
+}
+
+// UpdateRequest locks the row (SELECT ... FOR UPDATE) for the duration of fn,
+// so concurrent approvals serialize even across API replicas.
+func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request) error) (Request, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Request{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	r, err := scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM requests WHERE id=$1 FOR UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Request{}, ErrNotFound
+	}
+	if err != nil {
+		return Request{}, err
+	}
+	if err := fn(&r); err != nil {
+		return Request{}, err
+	}
+	spec, err := json.Marshal(r.Spec)
+	if err != nil {
+		return Request{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE requests SET spec=$2, status=$3, approvers=$4 WHERE id=$1`,
+		id, spec, string(r.Status), r.Approvers); err != nil {
+		return Request{}, err
+	}
+	return r, tx.Commit(ctx)
+}
+
+func (s *PGStore) ListRequests(ctx context.Context) ([]Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM requests ORDER BY created, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Request
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *PGStore) AppendAudit(ctx context.Context, e AuditEntry) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO audit(ts,actor,action,target,outcome,request_id,detail)
+		VALUES($1,$2,$3,$4,$5,$6,$7)`, e.TS, e.Actor, e.Action, e.Target, e.Outcome, e.RequestID, e.Detail)
+	return err
+}
+
+func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,ts,actor,action,target,outcome,request_id,detail FROM audit ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Target, &e.Outcome, &e.RequestID, &e.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
