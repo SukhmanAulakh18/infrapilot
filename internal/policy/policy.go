@@ -194,9 +194,12 @@ func esSizing(r Request, _ Tier) []Violation {
 
 func esAccess(r Request, _ Tier) []Violation {
 	prefix := r.Tenant + "-"
+	// Exactly one pattern: "<tenant>-*" or "<tenant>-<name>[*]". Commas,
+	// spaces, slashes, newlines and mid-pattern wildcards are all rejected.
+	ok := regexp.MustCompile("^" + regexp.QuoteMeta(prefix) + `(\*|[a-z0-9][a-z0-9._-]*\*?)$`)
 	var vs []Violation
 	for _, p := range r.AccessRoles {
-		if p == "*" || strings.HasPrefix(p, "*") || !strings.HasPrefix(p, prefix) {
+		if r.Tenant == "" || !ok.MatchString(p) {
 			vs = append(vs, Violation{"es_access_scope", fmt.Sprintf("access pattern %q is not limited to %s*", p, prefix), fmt.Sprintf("restrict access to %s*", prefix)})
 		}
 	}
