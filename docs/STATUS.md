@@ -90,8 +90,8 @@ crash/stale-instance property test; consumer-lag triage slice with bounded execu
 
 ## Next up
 
-1. Real adapters: Redis first (image is local), then Kafka and Elasticsearch (ask before pulling).
-2. Run the Lua rate limiter against real Redis; run the reconciler lock against it.
+1. Kafka and Elasticsearch adapters (images not local: ask before pulling). Redis is done.
+2. Real distributed lock (leader election) issuing the fencing token.
 3. Make audit write atomic with the state change (one transaction).
 4. Publish the audit head hash externally; asymmetric JWT.
 5. CI job for the Postgres integration tests; build and scan the image.

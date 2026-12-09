@@ -66,7 +66,7 @@ packing and forecasting use **synthetic** workloads and say so in `docs/DESIGN.m
 
 ## Not built yet
 
-Real Kafka/Elasticsearch/Redis adapters; a container image (the Dockerfile has not
-been built here); the Redis rate-limit Lua script has never run against a real
-Redis; no LLM is called anywhere (agent behaviour is deterministic by design);
+Kafka and Elasticsearch adapters (Redis is real: shared rate limiter and namespace
+backend, tested with `./scripts/redis-test.sh`); a container image (the Dockerfile has
+not been built here); no LLM is called anywhere (agent behaviour is deterministic by design);
 no UI or CLI binary beyond the MCP server.
