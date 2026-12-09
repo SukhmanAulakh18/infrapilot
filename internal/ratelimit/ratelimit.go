@@ -1,0 +1,102 @@
+// Package ratelimit provides a per-key token bucket (spec 4.5). The Redis
+// implementation runs the whole refill-and-take step in one Lua script so it
+// is atomic across API replicas. The in-memory implementation has identical
+// semantics and is used in tests and single-node dev.
+package ratelimit
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type Limiter interface {
+	// Allow takes `cost` tokens from key's bucket. It reports whether the
+	// request may proceed.
+	Allow(ctx context.Context, key string, cost int) (bool, error)
+}
+
+// ---- in-memory ---------------------------------------------------------
+
+type bucket struct {
+	tokens float64
+	last   time.Time
+}
+
+type Memory struct {
+	rate  float64 // tokens per second
+	burst float64
+	now   func() time.Time
+	mu    sync.Mutex
+	b     map[string]*bucket
+}
+
+func NewMemory(ratePerSec, burst float64) *Memory {
+	return &Memory{rate: ratePerSec, burst: burst, now: time.Now, b: map[string]*bucket{}}
+}
+
+func (m *Memory) Allow(_ context.Context, key string, cost int) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	b, ok := m.b[key]
+	if !ok {
+		b = &bucket{tokens: m.burst, last: now}
+		m.b[key] = b
+	}
+	b.tokens = min(m.burst, b.tokens+now.Sub(b.last).Seconds()*m.rate)
+	b.last = now
+	if b.tokens < float64(cost) {
+		return false, nil
+	}
+	b.tokens -= float64(cost)
+	return true, nil
+}
+
+// ---- Redis -------------------------------------------------------------
+
+// Script is the atomic token bucket. KEYS[1]=bucket key.
+// ARGV: rate (tokens/s), burst, now (ms), cost. Returns 1 if allowed, else 0.
+// NOT yet exercised against a real Redis; Phase 3 integration tests must.
+const Script = `
+local rate  = tonumber(ARGV[1])
+local burst = tonumber(ARGV[2])
+local now   = tonumber(ARGV[3])
+local cost  = tonumber(ARGV[4])
+local d = redis.call('HMGET', KEYS[1], 't', 'ts')
+local tokens = tonumber(d[1])
+local ts = tonumber(d[2])
+if tokens == nil then tokens = burst; ts = now end
+tokens = math.min(burst, tokens + math.max(0, now - ts) / 1000 * rate)
+local ok = 0
+if tokens >= cost then tokens = tokens - cost; ok = 1 end
+redis.call('HSET', KEYS[1], 't', tokens, 'ts', now)
+redis.call('PEXPIRE', KEYS[1], math.ceil(burst / rate * 1000) * 2)
+return ok
+`
+
+// Evaler is the one Redis call we need; adapt go-redis's Eval to it.
+type Evaler interface {
+	Eval(ctx context.Context, script string, keys []string, args ...any) (int64, error)
+}
+
+type Redis struct {
+	c     Evaler
+	rate  float64
+	burst float64
+	now   func() time.Time
+	pfx   string
+}
+
+func NewRedis(c Evaler, ratePerSec, burst float64) *Redis {
+	return &Redis{c: c, rate: ratePerSec, burst: burst, now: time.Now, pfx: "ph:rl:"}
+}
+
+func (r *Redis) Allow(ctx context.Context, key string, cost int) (bool, error) {
+	res, err := r.c.Eval(ctx, Script, []string{r.pfx + key}, r.rate, r.burst, r.now().UnixMilli(), cost)
+	if err != nil {
+		return false, fmt.Errorf("rate limit eval: %w", err) // caller decides fail-open/closed
+	}
+	return res == 1, nil
+}
