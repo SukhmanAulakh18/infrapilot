@@ -86,6 +86,11 @@ func (m *MemStore) AppendAudit(_ context.Context, e AuditEntry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e.ID = len(m.audit) + 1
+	e.TS = NormalizeTS(e.TS)
+	if n := len(m.audit); n > 0 {
+		e.PrevHash = m.audit[n-1].Hash
+	}
+	e.Hash = ChainHash(e.PrevHash, e)
 	m.audit = append(m.audit, e)
 	return nil
 }

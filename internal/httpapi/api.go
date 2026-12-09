@@ -34,6 +34,7 @@ func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Hand
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("GET /v1/audit", a.authed(a.audit))
+	mux.HandleFunc("GET /v1/audit/verify", a.authed(a.auditVerify))
 	return secure(mux)
 }
 
@@ -145,6 +146,15 @@ func (a *API) audit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
+}
+
+func (a *API) auditVerify(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	res, err := a.svc.VerifyAudit(r.Context(), p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func fail(w http.ResponseWriter, err error) {

@@ -40,8 +40,12 @@ CREATE TABLE IF NOT EXISTS audit (
   target     text NOT NULL,
   outcome    text NOT NULL CHECK (outcome IN ('allow','deny')),
   request_id text NOT NULL DEFAULT '',
-  detail     text NOT NULL DEFAULT ''
+  detail     text NOT NULL DEFAULT '',
+  prev_hash  text NOT NULL DEFAULT '',
+  hash       text NOT NULL DEFAULT ''
 );
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN IF NOT EXISTS hash text NOT NULL DEFAULT '';
 CREATE OR REPLACE FUNCTION audit_append_only() RETURNS trigger AS $$
 BEGIN
   RAISE EXCEPTION 'audit is append-only';
@@ -185,14 +189,34 @@ func (s *PGStore) ListRequests(ctx context.Context) ([]Request, error) {
 	return out, rows.Err()
 }
 
+// AppendAudit extends the hash chain. An advisory transaction lock serializes
+// appenders so two replicas cannot both link to the same previous entry.
 func (s *PGStore) AppendAudit(ctx context.Context, e AuditEntry) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO audit(ts,actor,action,target,outcome,request_id,detail)
-		VALUES($1,$2,$3,$4,$5,$6,$7)`, e.TS, e.Actor, e.Action, e.Target, e.Outcome, e.RequestID, e.Detail)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7001)`); err != nil {
+		return err
+	}
+	var prev string
+	err = tx.QueryRow(ctx, `SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	e.TS = NormalizeTS(e.TS)
+	e.PrevHash = prev
+	e.Hash = ChainHash(prev, e)
+	if _, err := tx.Exec(ctx, `INSERT INTO audit(ts,actor,action,target,outcome,request_id,detail,prev_hash,hash)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, e.TS, e.Actor, e.Action, e.Target, e.Outcome, e.RequestID, e.Detail, e.PrevHash, e.Hash); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,ts,actor,action,target,outcome,request_id,detail FROM audit ORDER BY id`)
+	rows, err := s.pool.Query(ctx, `SELECT id,ts,actor,action,target,outcome,request_id,detail,prev_hash,hash FROM audit ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +224,7 @@ func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
 	var out []AuditEntry
 	for rows.Next() {
 		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Target, &e.Outcome, &e.RequestID, &e.Detail); err != nil {
+		if err := rows.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Target, &e.Outcome, &e.RequestID, &e.Detail, &e.PrevHash, &e.Hash); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
