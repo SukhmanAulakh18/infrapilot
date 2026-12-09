@@ -4,6 +4,7 @@
 //
 //	PLATFORMHUB_SECRET  JWT HS256 secret, at least 32 bytes (required)
 //	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
+//	REDIS_ADDR          shared rate limiter across replicas; if unset, per-process (optional)
 //	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
 //	METRICS_ADDR        /metrics listen address (default 127.0.0.1:9090); kept on a
 //	                    separate port so it is never exposed through the API ingress
@@ -12,6 +13,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/redis/go-redis/v9"
 	"log/slog"
 	"net/http"
 	"os"
@@ -24,6 +26,7 @@ import (
 	"github.com/SukhmanAulakh18/platformhub/internal/metrics"
 	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
 	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
+	"github.com/SukhmanAulakh18/platformhub/internal/redisstore"
 	"github.com/SukhmanAulakh18/platformhub/internal/service"
 )
 
@@ -92,7 +95,13 @@ func run(log *slog.Logger) error {
 	}
 
 	reg := metrics.New()
-	api := reg.Middleware(httpapi.New(svc, v, ratelimit.NewMemory(10, 20)))
+	var rl ratelimit.Limiter = ratelimit.NewMemory(10, 20)
+	if addr := os.Getenv("REDIS_ADDR"); addr != "" {
+		rc := redis.NewClient(&redis.Options{Addr: addr, Password: os.Getenv("REDIS_PASSWORD")})
+		rl = ratelimit.NewRedis(redisstore.Evaler{C: rc}, 10, 20) // shared across replicas
+		log.Info("rate limiter", "kind", "redis", "addr", addr)
+	}
+	api := reg.Middleware(httpapi.New(svc, v, rl))
 
 	apiSrv := &http.Server{Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

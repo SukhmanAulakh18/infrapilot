@@ -1,0 +1,210 @@
+//go:build integration
+
+package redisstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"github.com/SukhmanAulakh18/platformhub/internal/policy"
+	"github.com/SukhmanAulakh18/platformhub/internal/ratelimit"
+	"github.com/SukhmanAulakh18/platformhub/internal/reconciler"
+)
+
+var ctx = context.Background()
+
+func client(t *testing.T) *redis.Client {
+	addr := os.Getenv("PLATFORMHUB_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("PLATFORMHUB_TEST_REDIS_ADDR not set; run scripts/redis-test.sh")
+	}
+	c := redis.NewClient(&redis.Options{Addr: addr})
+	if err := c.FlushAll(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func TestLuaLimiterBurstThenDeny(t *testing.T) {
+	c := client(t)
+	rl := ratelimit.NewRedis(Evaler{c}, 1, 5)
+	for i := 0; i < 5; i++ {
+		if ok, err := rl.Allow(ctx, "a", 1); err != nil || !ok {
+			t.Fatalf("request %d within burst: ok=%v err=%v", i, ok, err)
+		}
+	}
+	if ok, _ := rl.Allow(ctx, "a", 1); ok {
+		t.Fatal("6th request should be denied")
+	}
+	if ok, _ := rl.Allow(ctx, "other", 1); !ok {
+		t.Fatal("a different key has its own bucket")
+	}
+}
+
+// Fractional refill must survive being stored in Redis: 2 tokens/s for 0.7s is
+// 1.4 tokens, so exactly one request is allowed.
+func TestLuaLimiterFractionalRefill(t *testing.T) {
+	c := client(t)
+	rl := ratelimit.NewRedis(Evaler{c}, 2, 1)
+	if ok, _ := rl.Allow(ctx, "f", 1); !ok {
+		t.Fatal("first")
+	}
+	if ok, _ := rl.Allow(ctx, "f", 1); ok {
+		t.Fatal("bucket should be empty")
+	}
+	time.Sleep(700 * time.Millisecond)
+	if ok, _ := rl.Allow(ctx, "f", 1); !ok {
+		t.Fatal("should have refilled to one token")
+	}
+	if ok, _ := rl.Allow(ctx, "f", 1); ok {
+		t.Fatal("only one token should have refilled")
+	}
+}
+
+// The script is atomic: 100 concurrent callers against a burst of 10 and a
+// negligible refill rate get exactly 10 successes.
+func TestLuaLimiterIsAtomicUnderConcurrency(t *testing.T) {
+	c := client(t)
+	rl := ratelimit.NewRedis(Evaler{c}, 0.001, 10)
+	var ok atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if a, err := rl.Allow(ctx, "shared", 1); err == nil && a {
+				ok.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if ok.Load() != 10 {
+		t.Fatalf("allowed %d, want exactly 10", ok.Load())
+	}
+}
+
+func TestLuaLimiterBucketsExpire(t *testing.T) {
+	c := client(t)
+	rl := ratelimit.NewRedis(Evaler{c}, 10, 10)
+	rl.Allow(ctx, "e", 1)
+	ttl, err := c.PTTL(ctx, "ph:rl:e").Result()
+	if err != nil || ttl <= 0 || ttl > 3*time.Second {
+		t.Fatalf("idle buckets must expire so memory is bounded: ttl=%v err=%v", ttl, err)
+	}
+}
+
+func redisSpec(name string) policy.Request {
+	return policy.Request{Type: policy.Redis, Tenant: "acme", Tier: "B", Env: policy.Dev, Name: "acme:" + name,
+		MaxMemoryGB: 2, EvictionPolicy: "allkeys-lru"}
+}
+
+func TestBackendApplyIsIdempotentAndRecordsLimits(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	d := reconciler.Desired{ID: "req-1", Spec: redisSpec("sessions")}
+	if has, _ := b.Has(ctx, "req-1"); has {
+		t.Fatal("should not exist yet")
+	}
+	for i := 0; i < 3; i++ {
+		if err := b.Apply(ctx, 1, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if has, _ := b.Has(ctx, "req-1"); !has {
+		t.Fatal("should exist")
+	}
+	h, _ := c.HGetAll(ctx, "ph:ns:acme:acme:sessions").Result()
+	if h["request_id"] != "req-1" || h["max_memory_gb"] != "2" || h["eviction"] != "allkeys-lru" {
+		t.Fatalf("stored: %v", h)
+	}
+	if n, _ := c.DBSize(ctx).Result(); n != 3 { // fence + namespace + id index
+		t.Errorf("unexpected key count %d", n)
+	}
+}
+
+func TestBackendRejectsOtherTypes(t *testing.T) {
+	b := New(client(t))
+	if err := b.Apply(ctx, 1, reconciler.Desired{ID: "x", Spec: policy.Request{Type: policy.Kafka}}); err == nil {
+		t.Fatal("redis backend must not apply a kafka spec")
+	}
+}
+
+// A stale instance is rejected by the atomic fence, with nothing written.
+func TestBackendFencingRejectsStaleToken(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	if err := b.Apply(ctx, 5, reconciler.Desired{ID: "new", Spec: redisSpec("a")}); err != nil {
+		t.Fatal(err)
+	}
+	err := b.Apply(ctx, 3, reconciler.Desired{ID: "old", Spec: redisSpec("b")})
+	if !errors.Is(err, reconciler.ErrStaleToken) {
+		t.Fatalf("err=%v", err)
+	}
+	if ex, _ := c.Exists(ctx, "ph:ns:acme:acme:b", "ph:id:old").Result(); ex != 0 {
+		t.Fatal("stale write leaked into Redis")
+	}
+}
+
+// Two instances race with different tokens. Whatever the interleaving, the
+// fence ends at the higher token and no write is accepted below it afterwards.
+func TestBackendFencingUnderRace(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		c := client(t)
+		b := New(c)
+		var wg sync.WaitGroup
+		for tok := uint64(1); tok <= 2; tok++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := 0; i < 10; i++ {
+					_ = b.Apply(ctx, tok, reconciler.Desired{ID: fmt.Sprintf("t%d-%d", tok, i), Spec: redisSpec(fmt.Sprintf("n%d-%d", tok, i))})
+				}
+			}()
+		}
+		wg.Wait()
+		if f, _ := c.Get(ctx, fenceKey).Result(); f != "2" {
+			t.Fatalf("fence=%s, want 2", f)
+		}
+		if err := b.Apply(ctx, 1, reconciler.Desired{ID: "late", Spec: redisSpec("late")}); !errors.Is(err, reconciler.ErrStaleToken) {
+			t.Fatalf("late stale write accepted: %v", err)
+		}
+	}
+}
+
+type fixedSrc []reconciler.Desired
+
+func (f fixedSrc) Approved(context.Context) ([]reconciler.Desired, error) { return f, nil }
+
+// The whole reconciler against real Redis, including a "crash" (new instance,
+// no memory) mid-way: it converges and creates nothing twice.
+func TestReconcilerConvergesAgainstRealRedis(t *testing.T) {
+	c := client(t)
+	var ds fixedSrc
+	for i := 0; i < 8; i++ {
+		ds = append(ds, reconciler.Desired{ID: fmt.Sprintf("r%d", i), Spec: redisSpec(fmt.Sprintf("ns%d", i))})
+	}
+	r1 := reconciler.New(ds[:4], New(c), 1, 3) // first instance only sees half, then dies
+	if res, _ := r1.Pass(ctx); len(res.Applied) != 4 {
+		t.Fatalf("%+v", res)
+	}
+	r2 := reconciler.New(ds, New(c), 2, 3) // restarted with a higher token
+	res, _ := r2.Pass(ctx)
+	if len(res.Applied) != 4 || res.Existing != 4 {
+		t.Fatalf("restart should apply only the 4 missing: %+v", res)
+	}
+	if res, _ := r2.Pass(ctx); len(res.Applied) != 0 || res.Existing != 8 {
+		t.Fatalf("steady state: %+v", res)
+	}
+	if res, _ := r1.Pass(ctx); !res.Fenced && len(res.Applied) != 0 {
+		t.Fatalf("old instance must not write: %+v", res)
+	}
+}

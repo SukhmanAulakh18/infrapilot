@@ -31,16 +31,19 @@ what it does not. Nothing here has been independently reviewed or penetration te
    a test documents the limit.
 3. **Capacity check is atomic only inside one process.** With several API replicas two
    requests could each pass. Needs a database-level lock or reservation row.
-4. **Rate limiter is per process and never evicts idle keys.** The Redis variant's Lua
-   script has not been run against a real Redis.
+4. **The in-memory rate limiter is per process and never evicts idle keys.** Set
+   `REDIS_ADDR` for the shared limiter; its Lua script is now tested against real Redis
+   (burst, fractional refill, 100-way atomicity, key expiry). A Redis outage makes the API
+   fail closed (requests rejected).
 5. **Static cluster capacity.** Capacity, tier quotas and unit prices are placeholders,
    not live metrics.
 6. **JWT is HS256 with a shared secret.** Anyone holding the secret can mint any identity.
    Production should use asymmetric keys from an identity provider, with rotation.
 7. **No TLS termination in the binary**; it expects an ingress or mesh.
 8. **The container image has not been built or scanned** in this environment.
-9. **The reconciler talks to a fake backend**; real adapters and a real distributed lock
-   are not written, so fencing is proven against the interface, not against a lock service.
+9. **Only the Redis reconciler backend is real** (namespace registration with atomic
+   fencing, tested against real Redis). Kafka and Elasticsearch backends are not written, and
+   the Redis backend records approved limits rather than configuring a managed Redis service.
 10. **Approver agent check is redundant by design** in triage (RBAC already rejects agents);
     removing the explicit check does not fail a test.
 
