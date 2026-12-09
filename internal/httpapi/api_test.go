@@ -36,7 +36,7 @@ func newEnv(t *testing.T, rl ratelimit.Limiter) *env {
 }
 
 func (e *env) token(sub string, kind rbac.Kind, tenant string, roles ...rbac.Role) string {
-	tok, err := e.ver.Issue(auth.Claims{Sub: sub, Kind: kind, Roles: roles, Tenant: tenant}, time.Hour)
+	tok, err := e.ver.Issue(auth.Claims{Sub: sub, Kind: kind, Roles: roles, Tenant: tenant, Envs: rbac.AllEnvs}, time.Hour)
 	if err != nil {
 		e.t.Fatal(err)
 	}

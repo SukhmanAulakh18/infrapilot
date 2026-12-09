@@ -92,6 +92,9 @@ var agentAllowed = map[Permission]bool{
 
 type Env string
 
+// AllEnvs is a convenience for principals (and tests) that may use every environment.
+var AllEnvs = []Env{EnvDev, EnvProd}
+
 const (
 	EnvDev  Env = "dev"
 	EnvProd Env = "prod"
@@ -121,7 +124,8 @@ func Authorize(p Principal, perm Permission, targetTenant string, env Env) error
 	if p.Kind == KindAgent && !agentAllowed[perm] {
 		return fmt.Errorf("%w: agents may not use %s", ErrDenied, perm)
 	}
-	if env != "" && len(p.Envs) > 0 && !hasEnv(p.Envs, env) {
+	// Deny by default: an empty Envs list grants no environment at all.
+	if env != "" && !hasEnv(p.Envs, env) {
 		return fmt.Errorf("%w: environment %s not allowed", ErrDenied, env)
 	}
 	// Any role that grants the permission for this target wins, regardless

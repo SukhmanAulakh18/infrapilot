@@ -29,7 +29,7 @@ func has(list []Permission, p Permission) bool {
 func TestMatrix(t *testing.T) {
 	for _, role := range AllRoles {
 		for _, perm := range AllPermissions {
-			p := Principal{Subject: "u", Kind: KindHuman, Roles: []Role{role}, TenantID: "acme"}
+			p := Principal{Subject: "u", Kind: KindHuman, Envs: AllEnvs, Roles: []Role{role}, TenantID: "acme"}
 			want := has(expected[role], perm)
 
 			err := Authorize(p, perm, "acme", EnvDev)
@@ -55,7 +55,7 @@ func TestMatrix(t *testing.T) {
 }
 
 func TestAdminCannotApprove(t *testing.T) {
-	p := Principal{Subject: "root", Kind: KindHuman, Roles: []Role{Admin}}
+	p := Principal{Subject: "root", Kind: KindHuman, Envs: AllEnvs, Roles: []Role{Admin}}
 	for _, env := range []Env{EnvDev, EnvProd} {
 		if err := CanApprove(p, "someone", "acme", env); err == nil {
 			t.Fatalf("admin approved in %s", env)
@@ -64,7 +64,7 @@ func TestAdminCannotApprove(t *testing.T) {
 }
 
 func TestTenantAdminCannotApproveProd(t *testing.T) {
-	p := Principal{Subject: "ta", Kind: KindHuman, Roles: []Role{TenantAdmin}, TenantID: "acme"}
+	p := Principal{Subject: "ta", Kind: KindHuman, Envs: AllEnvs, Roles: []Role{TenantAdmin}, TenantID: "acme"}
 	if err := CanApprove(p, "dev1", "acme", EnvProd); err == nil {
 		t.Fatal("tenant admin approved prod")
 	}
@@ -74,7 +74,7 @@ func TestTenantAdminCannotApproveProd(t *testing.T) {
 }
 
 func TestSelfApprovalDenied(t *testing.T) {
-	p := Principal{Subject: "pa", Kind: KindHuman, Roles: []Role{PlatformApprover}}
+	p := Principal{Subject: "pa", Kind: KindHuman, Envs: AllEnvs, Roles: []Role{PlatformApprover}}
 	if err := CanApprove(p, "pa", "acme", EnvProd); err == nil {
 		t.Fatal("self-approval allowed")
 	}
@@ -84,14 +84,14 @@ func TestSelfApprovalDenied(t *testing.T) {
 func TestAgentNeverApprovesOrApplies(t *testing.T) {
 	roles := [][]Role{{PlatformApprover}, {Admin}, {TenantAdmin}, {PlatformApprover, Admin, TenantAdmin}}
 	for _, rs := range roles {
-		p := Principal{Subject: "bot", Kind: KindAgent, Roles: rs, TenantID: "acme"}
+		p := Principal{Subject: "bot", Kind: KindAgent, Envs: AllEnvs, Roles: rs, TenantID: "acme"}
 		for _, perm := range []Permission{ApproveNonProd, ApproveProd, Apply, ManageRoles, Rebalance, ReadAudit} {
 			if err := Authorize(p, perm, "acme", EnvDev); err == nil {
 				t.Errorf("agent with %v got %s", rs, perm)
 			}
 		}
 	}
-	dev := Principal{Subject: "bot", Kind: KindAgent, Roles: []Role{TenantDeveloper}, TenantID: "acme"}
+	dev := Principal{Subject: "bot", Kind: KindAgent, Envs: AllEnvs, Roles: []Role{TenantDeveloper}, TenantID: "acme"}
 	if err := Authorize(dev, CreateRequest, "acme", EnvDev); err != nil {
 		t.Fatalf("agent developer should propose: %v", err)
 	}
@@ -108,10 +108,10 @@ func TestDenyByDefault(t *testing.T) {
 	if err := Authorize(Principal{Subject: "x", Kind: KindHuman}, ReadResources, "acme", EnvDev); err == nil {
 		t.Fatal("principal with no roles was allowed")
 	}
-	if err := Authorize(Principal{Kind: KindHuman, Roles: []Role{Admin}}, ManageRoles, "", EnvDev); err == nil {
+	if err := Authorize(Principal{Kind: KindHuman, Envs: AllEnvs, Roles: []Role{Admin}}, ManageRoles, "", EnvDev); err == nil {
 		t.Fatal("empty subject was allowed")
 	}
-	if err := Authorize(Principal{Subject: "x", Kind: KindHuman, Roles: []Role{"made-up"}}, ReadResources, "", EnvDev); err == nil {
+	if err := Authorize(Principal{Subject: "x", Kind: KindHuman, Envs: AllEnvs, Roles: []Role{"made-up"}}, ReadResources, "", EnvDev); err == nil {
 		t.Fatal("unknown role was allowed")
 	}
 }

@@ -60,7 +60,7 @@ func topic(rf int, name string) map[string]any {
 		"partitions": 12, "replication_factor": rf, "min_isr": 2, "retention_days": 7, "cleanup_policy": "delete"}
 }
 
-var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
+var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 
 // The tool surface is exactly the seven read/propose tools. No approve,
 // apply or delete, ever.
@@ -132,7 +132,7 @@ func TestAgentCannotForecastOrReadOtherTenants(t *testing.T) {
 
 	// a request in acme is invisible to globex
 	call(t, cs, "submit_request", topic(3, "acme.orders.events"))
-	other := connect(t, svc, rbac.Principal{Subject: "gil-agent", Kind: rbac.KindAgent, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "globex"})
+	other := connect(t, svc, rbac.Principal{Subject: "gil-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "globex"})
 	if _, isErr := call(t, other, "request_status", map[string]any{"id": "req-0001"}); !isErr {
 		t.Error("cross-tenant status leaked")
 	}
@@ -144,7 +144,7 @@ func TestAgentCannotForecastOrReadOtherTenants(t *testing.T) {
 // An agent token claiming operator + approver roles still cannot approve
 // (there is no tool) and the forecast tool works only for the operator role.
 func TestOperatorForecast(t *testing.T) {
-	op := rbac.Principal{Subject: "olga", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformOperator}}
+	op := rbac.Principal{Subject: "olga", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.PlatformOperator}}
 	cs := connect(t, newSvc(), op)
 	series := make([]float64, 70)
 	for i := range series {
@@ -171,7 +171,7 @@ func TestOperatorForecast(t *testing.T) {
 // control-free data in untrusted_name.
 func TestUntrustedTextHandling(t *testing.T) {
 	svc := newSvc()
-	human := rbac.Principal{Subject: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
+	human := rbac.Principal{Subject: "dana", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 	// Names must pass policy to be stored, so exercise Sanitize directly for
 	// the hostile strings and the list view for the stored one.
 	cs := connect(t, svc, human)
