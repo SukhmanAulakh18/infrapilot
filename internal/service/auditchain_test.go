@@ -134,3 +134,28 @@ func TestServiceVerifyAudit(t *testing.T) {
 		t.Errorf("broken chain not logged: %+v", last)
 	}
 }
+
+func TestApprovedSourceOnlyReturnsApprovedAndReattachesTier(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	pending, _ := s.Submit(bg, dev, goodSpec(policy.Prod))
+	done, _ := s.Submit(bg, dev, goodSpec(policy.Dev))
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	if _, err := s.Approve(bg, approver, done.ID); err != nil {
+		t.Fatal(err)
+	}
+	// simulate a store that does not persist Tier (Postgres JSON drops it)
+	s.store.(*MemStore).mu.Lock()
+	for id, r := range s.store.(*MemStore).reqs {
+		r.Spec.Tier = ""
+		s.store.(*MemStore).reqs[id] = r
+	}
+	s.store.(*MemStore).mu.Unlock()
+
+	got, err := s.ApprovedSource().Approved(bg)
+	if err != nil || len(got) != 1 || got[0].ID != done.ID {
+		t.Fatalf("%+v %v (pending was %s)", got, err, pending.ID)
+	}
+	if got[0].Spec.Tier != "B" {
+		t.Errorf("tier not re-attached: %q", got[0].Spec.Tier)
+	}
+}
