@@ -44,8 +44,6 @@ Numbers here are from `go test -cover ./...` and `git log`; re-run them before q
 - No break-glass elevation, no audit mirror to Elasticsearch, no metrics, no Dockerfile or
   Kubernetes manifests, no README or SECURITY.md.
 - Rate limiter's in-memory map never evicts old keys (unbounded growth).
-- A principal with an empty `Envs` list can use every environment. Deliberate for now, but
-  deny-by-default would say the opposite. Your call.
 - Coverage is lowest in `service` (61%) and `mcpserver` (77%).
 - CI was written but its first run happened only when the repo was pushed; check the Actions tab.
 
@@ -63,8 +61,8 @@ Numbers here are from `go test -cover ./...` and `git log`; re-run them before q
 ## Things only you can do or decide
 
 - [ ] Check the Actions tab on GitHub: did the first CI runs pass? (gitleaks may need setup.)
-- [ ] Decide non-prod approval: one approver (current), or auto-approve for developers.
-- [ ] Decide `Envs` empty = all environments, or none.
+- [x] Decided: non-prod needs one approver (tenant-admin or platform-approver); no auto-approve.
+- [x] Decided: a token with no `Envs` can use no environment (deny by default). Tokens must list them.
 - [ ] Replace placeholder tier limits and unit prices with ones you can defend.
 - [ ] Decide to use ponytail / graphify (neither installed). Both edit agent config; read first.
 - [ ] Run the demo yourself once Phase 3 exists, so every claim in your README is something you ran.

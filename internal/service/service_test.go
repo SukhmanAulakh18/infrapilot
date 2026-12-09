@@ -15,9 +15,9 @@ func goodSpec(env policy.Env) policy.Request {
 }
 
 var (
-	dev  = rbac.Principal{Subject: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
-	tadm = rbac.Principal{Subject: "tom", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantAdmin}, TenantID: "acme"}
-	pa1  = rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}}
+	dev  = rbac.Principal{Subject: "dana", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
+	tadm = rbac.Principal{Subject: "tom", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantAdmin}, TenantID: "acme"}
+	pa1  = rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.PlatformApprover}}
 )
 
 func TestApprovalExpires(t *testing.T) {
@@ -57,7 +57,7 @@ func TestNonProdNeedsOneApproval(t *testing.T) {
 
 func TestUnknownTenantIsNotFound(t *testing.T) {
 	s := New(map[string]string{"acme": "B"}, time.Hour)
-	ghost := rbac.Principal{Subject: "ops", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformOperator}}
+	ghost := rbac.Principal{Subject: "ops", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.PlatformOperator}}
 	spec := goodSpec(policy.Dev)
 	spec.Tenant = "nobody"
 	if _, err := s.Submit(ghost, spec); !errors.Is(err, ErrUnknownTen) {
@@ -72,7 +72,7 @@ func TestAuditRecordsEveryDecision(t *testing.T) {
 	s.Submit(dev, bad)                   // policy deny
 	s.Submit(dev, goodSpec(policy.Prod)) // allow
 	s.Approve(tadm, "req-0001")          // tenant admin on prod: deny
-	aud := rbac.Principal{Subject: "ada", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.Auditor}}
+	aud := rbac.Principal{Subject: "ada", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.Auditor}}
 	entries, err := s.Audit(aud)
 	// 3 decisions above, plus the audit read itself (reading audit is audited).
 	if err != nil || len(entries) != 4 {
