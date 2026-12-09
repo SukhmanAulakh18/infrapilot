@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
+	"github.com/SukhmanAulakh18/platformhub/internal/cost"
 	"github.com/SukhmanAulakh18/platformhub/internal/policy"
 	"github.com/SukhmanAulakh18/platformhub/internal/rbac"
 )
@@ -62,13 +64,26 @@ func (e *PolicyError) Error() string { return "request violates policy" }
 type Plan struct {
 	Decision          policy.Decision `json:"decision"`
 	RequiredApprovals int             `json:"required_approvals"`
+	// Present when the spec passed policy: what it would cost (showback, not
+	// billing), what it does to cluster capacity, and any caveats.
+	Cost     *cost.Line      `json:"monthly_cost_showback,omitempty"`
+	Capacity *CapacityReport `json:"capacity,omitempty"`
+	Notes    []string        `json:"notes,omitempty"`
 }
 
 type Service struct {
-	store Store
-	now   func() time.Time
-	ttl   time.Duration
+	store   Store
+	now     func() time.Time
+	ttl     time.Duration
+	cluster ClusterState
+	// submitMu makes "check capacity, then reserve" atomic within one process.
+	// Across several API replicas a database-level lock would be needed
+	// (documented as a known limit in SECURITY.md).
+	submitMu sync.Mutex
 }
+
+// WithCluster sets the capacity the planner checks requests against.
+func (s *Service) WithCluster(c ClusterState) *Service { s.cluster = c; return s }
 
 // New builds a service over an in-memory store (tests, dev).
 func New(tenantTiers map[string]string, approvalTTL time.Duration) *Service {
@@ -122,15 +137,37 @@ func (s *Service) PlanRequest(ctx context.Context, p rbac.Principal, spec policy
 	if err != nil {
 		return Plan{}, err
 	}
-	d := policy.Evaluate(spec)
+	pl, err := s.evaluate(ctx, spec)
+	if err != nil {
+		return Plan{}, err
+	}
 	out := "allow"
-	if !d.Allowed {
+	if !pl.Decision.Allowed {
 		out = "deny"
 	}
 	if err := s.log(ctx, p.Subject, "plan", spec.Name, out, "", ""); err != nil {
 		return Plan{}, err
 	}
-	return Plan{Decision: d, RequiredApprovals: needed(spec.Env)}, nil
+	return pl, nil
+}
+
+// evaluate runs policy, and for policy-valid specs also cost, capacity,
+// quota and fair share. Any capacity or quota problem is a denial too.
+func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, error) {
+	d := policy.Evaluate(spec)
+	pl := Plan{Decision: d, RequiredApprovals: needed(spec.Env)}
+	if !d.Allowed {
+		return pl, nil
+	}
+	rep, line, notes, vs, err := s.assess(ctx, spec)
+	if err != nil {
+		return Plan{}, err
+	}
+	pl.Cost, pl.Capacity, pl.Notes = &line, rep, notes
+	if len(vs) > 0 {
+		pl.Decision = policy.Decision{Violations: vs}
+	}
+	return pl, nil
 }
 
 func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Request) (*Request, error) {
@@ -138,11 +175,19 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 	if err != nil {
 		return nil, err
 	}
-	if d := policy.Evaluate(spec); !d.Allowed {
+	// Check-then-reserve must be atomic, or two requests that each fit could
+	// together overflow the cluster.
+	s.submitMu.Lock()
+	defer s.submitMu.Unlock()
+	pl, err := s.evaluate(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	if !pl.Decision.Allowed {
 		if err := s.log(ctx, p.Subject, "submit", spec.Name, "deny", "", "policy"); err != nil {
 			return nil, err
 		}
-		return nil, &PolicyError{d}
+		return nil, &PolicyError{pl.Decision}
 	}
 	r := &Request{
 		Tenant: spec.Tenant, Requester: p.Subject, Spec: spec, Status: PendingApproval,
