@@ -1,12 +1,13 @@
 // Package service is the request workflow: plan, submit, approve, with
 // RBAC, policy, separation of duties, the two-person prod rule, expiring
 // approvals and an audit entry for every allow and deny (spec 6.3, 8).
+// Persistence is behind the Store interface (memory or Postgres).
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/SukhmanAulakh18/platformhub/internal/policy"
@@ -62,21 +63,24 @@ type Plan struct {
 }
 
 type Service struct {
-	mu      sync.Mutex
-	tiers   map[string]string // tenant -> tier (server-side truth)
-	reqs    map[string]*Request
-	audit   []AuditEntry
-	now     func() time.Time
-	ttl     time.Duration
-	nextReq int
+	store Store
+	now   func() time.Time
+	ttl   time.Duration
 }
 
+// New builds a service over an in-memory store (tests, dev).
 func New(tenantTiers map[string]string, approvalTTL time.Duration) *Service {
-	return &Service{tiers: tenantTiers, reqs: map[string]*Request{}, now: time.Now, ttl: approvalTTL}
+	return NewWithStore(NewMemStore(tenantTiers), approvalTTL)
 }
 
-func (s *Service) log(actor, action, target, outcome, reqID, detail string) {
-	s.audit = append(s.audit, AuditEntry{ID: len(s.audit) + 1, TS: s.now(), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail})
+func NewWithStore(st Store, approvalTTL time.Duration) *Service {
+	return &Service{store: st, now: time.Now, ttl: approvalTTL}
+}
+
+// log writes an audit entry and returns the write error: callers that change
+// state must not report success if the audit write failed.
+func (s *Service) log(ctx context.Context, actor, action, target, outcome, reqID, detail string) error {
+	return s.store.AppendAudit(ctx, AuditEntry{TS: s.now(), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail})
 }
 
 func renv(e policy.Env) rbac.Env { return rbac.Env(e) }
@@ -88,15 +92,22 @@ func needed(env policy.Env) int {
 	return 1
 }
 
-// check authorizes and normalises a spec. Caller holds s.mu.
-func (s *Service) check(p rbac.Principal, action string, spec policy.Request) (policy.Request, error) {
+// check authorizes and normalises a spec.
+func (s *Service) check(ctx context.Context, p rbac.Principal, action string, spec policy.Request) (policy.Request, error) {
 	if err := rbac.Authorize(p, rbac.CreateRequest, spec.Tenant, renv(spec.Env)); err != nil {
-		s.log(p.Subject, action, spec.Name, "deny", "", err.Error())
+		if lerr := s.log(ctx, p.Subject, action, spec.Name, "deny", "", err.Error()); lerr != nil {
+			return spec, lerr
+		}
 		return spec, err
 	}
-	tier, ok := s.tiers[spec.Tenant]
+	tier, ok, err := s.store.TierOf(ctx, spec.Tenant)
+	if err != nil {
+		return spec, err
+	}
 	if !ok {
-		s.log(p.Subject, action, spec.Name, "deny", "", "unknown tenant")
+		if lerr := s.log(ctx, p.Subject, action, spec.Name, "deny", "", "unknown tenant"); lerr != nil {
+			return spec, lerr
+		}
 		return spec, ErrUnknownTen
 	}
 	spec.Tier = tier // never trust the client's tier
@@ -104,10 +115,8 @@ func (s *Service) check(p rbac.Principal, action string, spec policy.Request) (p
 }
 
 // PlanRequest is the dry run: nothing is created.
-func (s *Service) PlanRequest(p rbac.Principal, spec policy.Request) (Plan, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	spec, err := s.check(p, "plan", spec)
+func (s *Service) PlanRequest(ctx context.Context, p rbac.Principal, spec policy.Request) (Plan, error) {
+	spec, err := s.check(ctx, p, "plan", spec)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -116,35 +125,43 @@ func (s *Service) PlanRequest(p rbac.Principal, spec policy.Request) (Plan, erro
 	if !d.Allowed {
 		out = "deny"
 	}
-	s.log(p.Subject, "plan", spec.Name, out, "", "")
+	if err := s.log(ctx, p.Subject, "plan", spec.Name, out, "", ""); err != nil {
+		return Plan{}, err
+	}
 	return Plan{Decision: d, RequiredApprovals: needed(spec.Env)}, nil
 }
 
-func (s *Service) Submit(p rbac.Principal, spec policy.Request) (*Request, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	spec, err := s.check(p, "submit", spec)
+func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Request) (*Request, error) {
+	spec, err := s.check(ctx, p, "submit", spec)
 	if err != nil {
 		return nil, err
 	}
 	if d := policy.Evaluate(spec); !d.Allowed {
-		s.log(p.Subject, "submit", spec.Name, "deny", "", "policy")
+		if err := s.log(ctx, p.Subject, "submit", spec.Name, "deny", "", "policy"); err != nil {
+			return nil, err
+		}
 		return nil, &PolicyError{d}
 	}
-	s.nextReq++
 	r := &Request{
-		ID: fmt.Sprintf("req-%04d", s.nextReq), Tenant: spec.Tenant, Requester: p.Subject, Spec: spec,
-		Status: PendingApproval, Needed: needed(spec.Env), Created: s.now(), Expires: s.now().Add(s.ttl),
+		Tenant: spec.Tenant, Requester: p.Subject, Spec: spec, Status: PendingApproval,
+		Needed: needed(spec.Env), Created: s.now(), Expires: s.now().Add(s.ttl),
 	}
-	s.reqs[r.ID] = r
-	s.log(p.Subject, "submit", spec.Name, "allow", r.ID, "")
-	cp := *r
-	return &cp, nil
+	if err := s.store.CreateRequest(ctx, r); err != nil {
+		return nil, err
+	}
+	if err := s.log(ctx, p.Subject, "submit", spec.Name, "allow", r.ID, ""); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
-// get returns a request the principal may see; cross-tenant looks like not found.
-func (s *Service) get(p rbac.Principal, id string) (*Request, error) {
-	r, ok := s.reqs[id]
+// get returns a request the principal may see; cross-tenant looks like not
+// found. A pending request past its expiry is moved to Expired here.
+func (s *Service) get(ctx context.Context, p rbac.Principal, id string) (*Request, error) {
+	r, ok, err := s.store.GetRequest(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, ErrNotFound
 	}
@@ -155,92 +172,111 @@ func (s *Service) get(p rbac.Principal, id string) (*Request, error) {
 		return nil, ErrNotFound
 	}
 	if r.Status == PendingApproval && !s.now().Before(r.Expires) {
-		r.Status = Expired
-		s.log("system", "expire", r.Spec.Name, "allow", r.ID, "approval window elapsed")
+		upd, err := s.store.UpdateRequest(ctx, id, func(w *Request) error {
+			if w.Status == PendingApproval {
+				w.Status = Expired
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		r = upd
+		if err := s.log(ctx, "system", "expire", r.Spec.Name, "allow", r.ID, "approval window elapsed"); err != nil {
+			return nil, err
+		}
+	}
+	return &r, nil
+}
+
+func (s *Service) Status(ctx context.Context, p rbac.Principal, id string) (*Request, error) {
+	r, err := s.get(ctx, p, id)
+	if err != nil {
+		if lerr := s.log(ctx, p.Subject, "status", id, "deny", id, err.Error()); lerr != nil {
+			return nil, lerr
+		}
+		return nil, err
 	}
 	return r, nil
 }
 
-func (s *Service) Status(p rbac.Principal, id string) (*Request, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.get(p, id)
-	if err != nil {
-		s.log(p.Subject, "status", id, "deny", id, err.Error())
+func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Request, error) {
+	deny := func(target, detail string, err error) (*Request, error) {
+		if lerr := s.log(ctx, p.Subject, "approve", target, "deny", id, detail); lerr != nil {
+			return nil, lerr
+		}
 		return nil, err
 	}
-	cp := *r
-	return &cp, nil
-}
-
-func (s *Service) Approve(p rbac.Principal, id string) (*Request, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.get(p, id)
+	r, err := s.get(ctx, p, id)
 	if err != nil {
-		s.log(p.Subject, "approve", id, "deny", id, err.Error())
-		return nil, err
+		return deny(id, err.Error(), err)
 	}
 	if err := rbac.CanApprove(p, r.Requester, r.Tenant, renv(r.Spec.Env)); err != nil {
-		s.log(p.Subject, "approve", r.Spec.Name, "deny", id, err.Error())
+		return deny(r.Spec.Name, err.Error(), err)
+	}
+	// The final checks run under the store's lock so two concurrent approvals
+	// cannot both act on stale state.
+	upd, err := s.store.UpdateRequest(ctx, id, func(w *Request) error {
+		if w.Status != PendingApproval {
+			return fmt.Errorf("%w: request is %s", ErrConflict, w.Status)
+		}
+		for _, a := range w.Approvers {
+			if a == p.Subject {
+				return fmt.Errorf("%w: already approved by %s", ErrConflict, a)
+			}
+		}
+		w.Approvers = append(w.Approvers, p.Subject)
+		if w.Spec.Env != policy.Prod || rbac.ProdQuorum(w.Requester, w.Approvers) {
+			w.Status = Approved
+		}
+		return nil
+	})
+	if err != nil {
+		return deny(r.Spec.Name, err.Error(), err)
+	}
+	if err := s.log(ctx, p.Subject, "approve", upd.Spec.Name, "allow", id, string(upd.Status)); err != nil {
 		return nil, err
 	}
-	if r.Status != PendingApproval {
-		s.log(p.Subject, "approve", r.Spec.Name, "deny", id, "status "+string(r.Status))
-		return nil, fmt.Errorf("%w: request is %s", ErrConflict, r.Status)
-	}
-	for _, a := range r.Approvers {
-		if a == p.Subject {
-			s.log(p.Subject, "approve", r.Spec.Name, "deny", id, "duplicate approval")
-			return nil, fmt.Errorf("%w: already approved by %s", ErrConflict, a)
-		}
-	}
-	r.Approvers = append(r.Approvers, p.Subject)
-	if r.Spec.Env != policy.Prod || rbac.ProdQuorum(r.Requester, r.Approvers) {
-		r.Status = Approved
-	}
-	s.log(p.Subject, "approve", r.Spec.Name, "allow", id, string(r.Status))
-	cp := *r
-	return &cp, nil
+	return &upd, nil
 }
 
-func (s *Service) Audit(p rbac.Principal) ([]AuditEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) Audit(ctx context.Context, p rbac.Principal) ([]AuditEntry, error) {
 	if err := rbac.Authorize(p, rbac.ReadAudit, "", ""); err != nil {
-		s.log(p.Subject, "audit.read", "audit", "deny", "", err.Error())
+		if lerr := s.log(ctx, p.Subject, "audit.read", "audit", "deny", "", err.Error()); lerr != nil {
+			return nil, lerr
+		}
 		return nil, err
 	}
-	s.log(p.Subject, "audit.read", "audit", "allow", "", "")
-	return append([]AuditEntry(nil), s.audit...), nil
+	if err := s.log(ctx, p.Subject, "audit.read", "audit", "allow", "", ""); err != nil {
+		return nil, err
+	}
+	return s.store.ListAudit(ctx)
 }
 
 // List returns requests the principal may read (tenant-filtered), oldest first.
-func (s *Service) List(p rbac.Principal) []Request {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error) {
+	all, err := s.store.ListRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Request
-	for i := 1; i <= s.nextReq; i++ {
-		r := s.reqs[fmt.Sprintf("req-%04d", i)]
-		if r != nil && rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
-			out = append(out, *r)
+	for _, r := range all {
+		if rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
+			out = append(out, r)
 		}
 	}
-	s.log(p.Subject, "list", "requests", "allow", "", "")
-	return out
+	if err := s.log(ctx, p.Subject, "list", "requests", "allow", "", ""); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Record writes an audit entry on behalf of another component (e.g. MCP).
-func (s *Service) Record(actor, action, target, outcome, detail string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.log(actor, action, target, outcome, "", detail)
+func (s *Service) Record(ctx context.Context, actor, action, target, outcome, detail string) error {
+	return s.log(ctx, actor, action, target, outcome, "", detail)
 }
 
 // TierOf returns a tenant's tier.
-func (s *Service) TierOf(tenant string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.tiers[tenant]
-	return t, ok
+func (s *Service) TierOf(ctx context.Context, tenant string) (string, bool, error) {
+	return s.store.TierOf(ctx, tenant)
 }
