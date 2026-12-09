@@ -230,3 +230,17 @@ func TestRateLimit(t *testing.T) {
 		t.Errorf("other identity throttled: %d", code)
 	}
 }
+
+func TestAuditVerifyEndpoint(t *testing.T) {
+	e := newEnv(t, nil)
+	dev := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	aud := e.token("ada", rbac.KindHuman, "", rbac.Auditor)
+	e.do("POST", "/v1/requests", dev, topic(3))
+	if code, _ := e.do("GET", "/v1/audit/verify", dev, nil); code != 403 {
+		t.Errorf("developer verify: %d", code)
+	}
+	code, body := e.do("GET", "/v1/audit/verify", aud, nil)
+	if code != 200 || body["ok"] != true || body["head_hash"] == "" {
+		t.Errorf("auditor verify: %d %v", code, body)
+	}
+}

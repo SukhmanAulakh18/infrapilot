@@ -133,3 +133,59 @@ func TestPGUnknownTenantAndMissingRequest(t *testing.T) {
 		t.Errorf("update missing: %v", err)
 	}
 }
+
+// Forty concurrent writers must still produce one linear, valid chain, and a
+// timestamp must survive the Postgres round trip with the same hash.
+func TestPGAuditChainUnderConcurrency(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			e := AuditEntry{TS: time.Now(), Actor: fmt.Sprintf("w%02d", i), Action: "x", Target: "t", Outcome: "allow"}
+			if err := st.AppendAudit(ctx, e); err != nil {
+				t.Errorf("append: %v", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	es, err := st.ListAudit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := VerifyChain(es); !r.OK {
+		t.Fatalf("chain broken after concurrent appends: %+v", r)
+	}
+}
+
+// A database superuser can bypass the append-only trigger. The hash chain is
+// what makes that visible afterwards.
+func TestPGSuperuserTamperingIsDetected(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		_ = st.AppendAudit(ctx, AuditEntry{TS: time.Now(), Actor: "honest", Action: "x", Target: "t", Outcome: "allow"})
+	}
+	es, _ := st.ListAudit(ctx)
+	if !VerifyChain(es).OK {
+		t.Fatal("chain should start intact")
+	}
+	victim := es[len(es)-3].ID
+	for _, q := range []string{
+		`ALTER TABLE audit DISABLE TRIGGER audit_no_update`,
+		fmt.Sprintf(`UPDATE audit SET actor='mallory' WHERE id=%d`, victim),
+		`ALTER TABLE audit ENABLE TRIGGER audit_no_update`,
+	} {
+		if _, err := st.pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	es, _ = st.ListAudit(ctx)
+	r := VerifyChain(es)
+	if r.OK {
+		t.Fatal("superuser edit went undetected")
+	}
+	t.Logf("detected: %s", r.Reason)
+}

@@ -43,6 +43,8 @@ type AuditEntry struct {
 	Outcome   string    `json:"outcome"` // allow | deny
 	RequestID string    `json:"request_id,omitempty"`
 	Detail    string    `json:"detail,omitempty"`
+	PrevHash  string    `json:"prev_hash"`
+	Hash      string    `json:"hash"`
 }
 
 var (
@@ -80,7 +82,7 @@ func NewWithStore(st Store, approvalTTL time.Duration) *Service {
 // log writes an audit entry and returns the write error: callers that change
 // state must not report success if the audit write failed.
 func (s *Service) log(ctx context.Context, actor, action, target, outcome, reqID, detail string) error {
-	return s.store.AppendAudit(ctx, AuditEntry{TS: s.now(), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail})
+	return s.store.AppendAudit(ctx, AuditEntry{TS: NormalizeTS(s.now()), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail})
 }
 
 func renv(e policy.Env) rbac.Env { return rbac.Env(e) }
@@ -251,6 +253,29 @@ func (s *Service) Audit(ctx context.Context, p rbac.Principal) ([]AuditEntry, er
 		return nil, err
 	}
 	return s.store.ListAudit(ctx)
+}
+
+// VerifyAudit walks the audit hash chain and reports whether history is intact.
+func (s *Service) VerifyAudit(ctx context.Context, p rbac.Principal) (VerifyResult, error) {
+	if err := rbac.Authorize(p, rbac.ReadAudit, "", ""); err != nil {
+		if lerr := s.log(ctx, p.Subject, "audit.verify", "audit", "deny", "", err.Error()); lerr != nil {
+			return VerifyResult{}, lerr
+		}
+		return VerifyResult{}, err
+	}
+	es, err := s.store.ListAudit(ctx)
+	if err != nil {
+		return VerifyResult{}, err
+	}
+	res := VerifyChain(es)
+	out := "allow"
+	if !res.OK {
+		out = "deny" // a broken chain is itself a security event
+	}
+	if err := s.log(ctx, p.Subject, "audit.verify", "audit", out, "", res.Reason); err != nil {
+		return VerifyResult{}, err
+	}
+	return res, nil
 }
 
 // List returns requests the principal may read (tenant-filtered), oldest first.
