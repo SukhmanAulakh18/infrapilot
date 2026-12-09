@@ -1,0 +1,47 @@
+# 1. Default deny everything in the namespace, both directions.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-all, namespace: platformhub}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# 2. API traffic only from the ingress controller's namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-api-from-ingress, namespace: platformhub}
+spec:
+  podSelector: {matchLabels: {app: platformhub}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# 3. Metrics only from the monitoring namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-metrics-from-monitoring, namespace: platformhub}
+spec:
+  podSelector: {matchLabels: {app: platformhub}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports: [{port: 9090, protocol: TCP}]
+---
+# 4. Egress: DNS and Postgres only. No internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-egress-dns-postgres, namespace: platformhub}
+spec:
+  podSelector: {matchLabels: {app: platformhub}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {app: postgres}}
+      ports: [{port: 5432, protocol: TCP}]
