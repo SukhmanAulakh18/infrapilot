@@ -19,6 +19,7 @@ type Tenant struct {
 //  2. sum(grants) <= capacity (and == min(capacity, sum(demand)))
 //  3. max-min: a tenant below its demand never gets less per unit weight
 //     than any other tenant.
+//
 // Invalid tenants (weight <= 0, negative demand) get 0.
 func Allocate(capacity float64, tenants []Tenant) map[string]float64 {
 	grants := make(map[string]float64, len(tenants))

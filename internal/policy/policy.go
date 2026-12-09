@@ -1,0 +1,240 @@
+// Package policy is the policy-as-code engine (spec section 5). Rules are
+// small pure functions. Every denial carries a machine-readable code, a
+// message and a human fix suggestion. Deny by default: unknown resource
+// types and unknown tiers are rejected.
+package policy
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+type Env string
+
+const (
+	Dev  Env = "dev"
+	Prod Env = "prod"
+)
+
+type ResourceType string
+
+const (
+	Kafka ResourceType = "kafka_topic"
+	ES    ResourceType = "es_index"
+	Redis ResourceType = "redis_namespace"
+)
+
+// Tier caps. Config, not code, in production; kept here for the prototype.
+type Tier struct {
+	Name             string
+	MaxPartitions    int
+	MaxRetentionDays int
+	MaxRedisMemoryGB float64
+}
+
+var Tiers = map[string]Tier{
+	"A": {"A", 48, 90, 32},
+	"B": {"B", 12, 30, 8},
+}
+
+// Request is the typed spec being checked. Only fields for its Type are used.
+type Request struct {
+	Type   ResourceType
+	Tenant string
+	Env    Env
+	Tier   string
+	Name   string // full name as requested
+
+	// Kafka
+	Partitions        int
+	ReplicationFactor int
+	MinISR            int
+	RetentionDays     int
+	CleanupPolicy     string
+
+	// Elasticsearch
+	ShardSizeGB float64
+	Replicas    int
+	ILMPolicy   string
+	AccessRoles []string // index patterns the generated role would cover
+
+	// Redis
+	MaxMemoryGB    float64
+	EvictionPolicy string
+	Commands       []string // commands/categories requested for the ACL user
+
+	Operation string // empty = create/update; "delete_cluster" etc. are forbidden
+}
+
+type Violation struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Fix     string `json:"fix"`
+}
+
+type Decision struct {
+	Allowed    bool        `json:"allowed"`
+	Violations []Violation `json:"violations,omitempty"`
+}
+
+type Rule func(Request, Tier) []Violation
+
+// Evaluate runs every rule for the request type. Anything not explicitly
+// recognised is denied.
+func Evaluate(r Request) Decision {
+	tier, ok := Tiers[r.Tier]
+	if !ok {
+		return deny(Violation{"unknown_tier", fmt.Sprintf("tier %q is not defined", r.Tier), "use tier A or B"})
+	}
+	var rules []Rule
+	switch r.Type {
+	case Kafka:
+		rules = []Rule{forbiddenOps, kafkaNaming, kafkaDurability, kafkaLimits, kafkaCleanup}
+	case ES:
+		rules = []Rule{forbiddenOps, esNaming, esSizing, esAccess}
+	case Redis:
+		rules = []Rule{forbiddenOps, redisNaming, redisMemory, redisCommands}
+	default:
+		return deny(Violation{"unknown_type", fmt.Sprintf("resource type %q is not supported", r.Type), "use kafka_topic, es_index or redis_namespace"})
+	}
+	var vs []Violation
+	for _, rule := range rules {
+		vs = append(vs, rule(r, tier)...)
+	}
+	if len(vs) > 0 {
+		return Decision{Violations: vs}
+	}
+	return Decision{Allowed: true}
+}
+
+func deny(v Violation) Decision { return Decision{Violations: []Violation{v}} }
+
+var forbidden = map[string]bool{"delete_cluster": true, "drop_all": true, "flushall": true}
+
+func forbiddenOps(r Request, _ Tier) []Violation {
+	if forbidden[strings.ToLower(r.Operation)] {
+		return []Violation{{"forbidden_operation", fmt.Sprintf("operation %q is never allowed", r.Operation), "contact the platform team; this cannot be self-served"}}
+	}
+	return nil
+}
+
+// ---- Kafka -------------------------------------------------------------
+
+// <tenant>.<domain>.<name>, lowercase, digits, dash.
+var segment = `[a-z0-9][a-z0-9-]*`
+
+func kafkaNaming(r Request, _ Tier) []Violation {
+	re := regexp.MustCompile("^" + regexp.QuoteMeta(r.Tenant) + `\.` + segment + `\.` + segment + "$")
+	if r.Tenant == "" || !re.MatchString(r.Name) {
+		return []Violation{{"kafka_naming", fmt.Sprintf("topic %q must match <tenant>.<domain>.<name>", r.Name), fmt.Sprintf("rename to %s.<domain>.<name>", r.Tenant)}}
+	}
+	return nil
+}
+
+func kafkaDurability(r Request, _ Tier) []Violation {
+	if r.Env != Prod {
+		return nil
+	}
+	var vs []Violation
+	if r.ReplicationFactor < 3 {
+		vs = append(vs, Violation{"kafka_replication", fmt.Sprintf("prod replication factor is %d, minimum is 3", r.ReplicationFactor), "set replication factor to 3"})
+	}
+	if r.MinISR < 2 {
+		vs = append(vs, Violation{"kafka_min_isr", fmt.Sprintf("prod min.insync.replicas is %d, minimum is 2", r.MinISR), "set min.insync.replicas to 2"})
+	}
+	return vs
+}
+
+func kafkaLimits(r Request, t Tier) []Violation {
+	var vs []Violation
+	if r.Partitions < 1 {
+		vs = append(vs, Violation{"kafka_partitions", "partitions must be at least 1", "request at least 1 partition"})
+	}
+	if r.Partitions > t.MaxPartitions {
+		vs = append(vs, Violation{"kafka_partitions", fmt.Sprintf("%d partitions exceeds tier %s limit of %d", r.Partitions, t.Name, t.MaxPartitions), fmt.Sprintf("reduce partitions to %d or request a higher tier", t.MaxPartitions)})
+	}
+	if r.RetentionDays < 1 || r.RetentionDays > t.MaxRetentionDays {
+		vs = append(vs, Violation{"kafka_retention", fmt.Sprintf("retention %d days is outside 1..%d for tier %s", r.RetentionDays, t.MaxRetentionDays, t.Name), fmt.Sprintf("use at most %d days", t.MaxRetentionDays)})
+	}
+	return vs
+}
+
+func kafkaCleanup(r Request, _ Tier) []Violation {
+	switch r.CleanupPolicy {
+	case "delete", "compact", "compact,delete":
+		return nil
+	}
+	return []Violation{{"kafka_cleanup", fmt.Sprintf("cleanup.policy %q is not allowed", r.CleanupPolicy), "use delete, compact or compact,delete"}}
+}
+
+// ---- Elasticsearch -----------------------------------------------------
+
+func esNaming(r Request, _ Tier) []Violation {
+	re := regexp.MustCompile("^" + regexp.QuoteMeta(r.Tenant) + `-` + segment + "$")
+	if r.Tenant == "" || !re.MatchString(r.Name) {
+		return []Violation{{"es_naming", fmt.Sprintf("index %q must match <tenant>-<name>", r.Name), fmt.Sprintf("rename to %s-<name>", r.Tenant)}}
+	}
+	return nil
+}
+
+func esSizing(r Request, _ Tier) []Violation {
+	var vs []Violation
+	if r.ShardSizeGB < 10 || r.ShardSizeGB > 50 {
+		vs = append(vs, Violation{"es_shard_size", fmt.Sprintf("target shard size %.1f GB is outside 10-50 GB", r.ShardSizeGB), "size shards between 10 and 50 GB"})
+	}
+	if r.Env == Prod && r.Replicas < 1 {
+		vs = append(vs, Violation{"es_replicas", "prod needs at least 1 replica", "set replicas to 1 or more"})
+	}
+	if r.ILMPolicy == "" {
+		vs = append(vs, Violation{"es_ilm", "an ILM policy is required", "attach an ILM policy for rollover and retention"})
+	}
+	return vs
+}
+
+func esAccess(r Request, _ Tier) []Violation {
+	prefix := r.Tenant + "-"
+	var vs []Violation
+	for _, p := range r.AccessRoles {
+		if p == "*" || strings.HasPrefix(p, "*") || !strings.HasPrefix(p, prefix) {
+			vs = append(vs, Violation{"es_access_scope", fmt.Sprintf("access pattern %q is not limited to %s*", p, prefix), fmt.Sprintf("restrict access to %s*", prefix)})
+		}
+	}
+	return vs
+}
+
+// ---- Redis -------------------------------------------------------------
+
+func redisNaming(r Request, _ Tier) []Violation {
+	if r.Tenant == "" || r.Name != r.Tenant+":*" && !strings.HasPrefix(r.Name, r.Tenant+":") {
+		return []Violation{{"redis_naming", fmt.Sprintf("key prefix %q must start with %s:", r.Name, r.Tenant), fmt.Sprintf("use the prefix %s:", r.Tenant)}}
+	}
+	return nil
+}
+
+var evictionAllow = map[string]bool{"allkeys-lru": true, "volatile-lru": true, "allkeys-lfu": true, "volatile-ttl": true}
+
+func redisMemory(r Request, t Tier) []Violation {
+	var vs []Violation
+	if r.MaxMemoryGB <= 0 {
+		vs = append(vs, Violation{"redis_maxmemory", "maxmemory is required", "set maxmemory in GB"})
+	} else if r.MaxMemoryGB > t.MaxRedisMemoryGB {
+		vs = append(vs, Violation{"redis_maxmemory", fmt.Sprintf("%.1f GB exceeds tier %s limit of %.1f GB", r.MaxMemoryGB, t.Name, t.MaxRedisMemoryGB), fmt.Sprintf("reduce to %.1f GB or request a higher tier", t.MaxRedisMemoryGB)})
+	}
+	if !evictionAllow[r.EvictionPolicy] {
+		vs = append(vs, Violation{"redis_eviction", fmt.Sprintf("eviction policy %q is not in the allowlist", r.EvictionPolicy), "use allkeys-lru, volatile-lru, allkeys-lfu or volatile-ttl"})
+	}
+	return vs
+}
+
+var dangerous = map[string]bool{"flushall": true, "flushdb": true, "keys": true, "config": true, "debug": true, "shutdown": true, "@dangerous": true, "@admin": true}
+
+func redisCommands(r Request, _ Tier) []Violation {
+	var vs []Violation
+	for _, c := range r.Commands {
+		if dangerous[strings.ToLower(strings.TrimPrefix(c, "+"))] {
+			vs = append(vs, Violation{"redis_dangerous_command", fmt.Sprintf("command %q can never be granted", c), "remove it; the platform always grants -@dangerous"})
+		}
+	}
+	return vs
+}

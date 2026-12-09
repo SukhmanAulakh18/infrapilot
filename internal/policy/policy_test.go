@@ -1,0 +1,88 @@
+package policy
+
+import "testing"
+
+func goodTopic() Request {
+	return Request{Type: Kafka, Tenant: "acme", Env: Prod, Tier: "B", Name: "acme.orders.events",
+		Partitions: 12, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete"}
+}
+func goodIndex() Request {
+	return Request{Type: ES, Tenant: "acme", Env: Prod, Tier: "B", Name: "acme-audit",
+		ShardSizeGB: 30, Replicas: 1, ILMPolicy: "audit-90d", AccessRoles: []string{"acme-*"}}
+}
+func goodRedis() Request {
+	return Request{Type: Redis, Tenant: "acme", Env: Prod, Tier: "B", Name: "acme:*",
+		MaxMemoryGB: 4, EvictionPolicy: "allkeys-lru", Commands: []string{"+get", "+set"}}
+}
+
+func TestPolicyTable(t *testing.T) {
+	mut := func(r Request, f func(*Request)) Request { f(&r); return r }
+	cases := []struct {
+		name string
+		req  Request
+		code string // "" = expect allow
+	}{
+		{"topic ok", goodTopic(), ""},
+		{"topic rf2 prod", mut(goodTopic(), func(r *Request) { r.ReplicationFactor = 2 }), "kafka_replication"},
+		{"topic rf2 dev ok", mut(goodTopic(), func(r *Request) { r.Env = Dev; r.ReplicationFactor = 2; r.MinISR = 1 }), ""},
+		{"topic min isr 1 prod", mut(goodTopic(), func(r *Request) { r.MinISR = 1 }), "kafka_min_isr"},
+		{"topic too many partitions", mut(goodTopic(), func(r *Request) { r.Partitions = 24 }), "kafka_partitions"},
+		{"topic tier A allows 24", mut(goodTopic(), func(r *Request) { r.Partitions = 24; r.Tier = "A" }), ""},
+		{"topic retention too long", mut(goodTopic(), func(r *Request) { r.RetentionDays = 60 }), "kafka_retention"},
+		{"topic bad name", mut(goodTopic(), func(r *Request) { r.Name = "orders" }), "kafka_naming"},
+		{"topic other tenant prefix", mut(goodTopic(), func(r *Request) { r.Name = "evil.orders.events" }), "kafka_naming"},
+		{"topic odd cleanup", mut(goodTopic(), func(r *Request) { r.CleanupPolicy = "compact,weird" }), "kafka_cleanup"},
+		{"index ok", goodIndex(), ""},
+		{"index bad name", mut(goodIndex(), func(r *Request) { r.Name = "audit" }), "es_naming"},
+		{"index tiny shards", mut(goodIndex(), func(r *Request) { r.ShardSizeGB = 1 }), "es_shard_size"},
+		{"index no replica prod", mut(goodIndex(), func(r *Request) { r.Replicas = 0 }), "es_replicas"},
+		{"index no ilm", mut(goodIndex(), func(r *Request) { r.ILMPolicy = "" }), "es_ilm"},
+		{"index wildcard role", mut(goodIndex(), func(r *Request) { r.AccessRoles = []string{"*"} }), "es_access_scope"},
+		{"index other tenant role", mut(goodIndex(), func(r *Request) { r.AccessRoles = []string{"other-*"} }), "es_access_scope"},
+		{"redis ok", goodRedis(), ""},
+		{"redis no maxmemory", mut(goodRedis(), func(r *Request) { r.MaxMemoryGB = 0 }), "redis_maxmemory"},
+		{"redis over tier", mut(goodRedis(), func(r *Request) { r.MaxMemoryGB = 16 }), "redis_maxmemory"},
+		{"redis noeviction", mut(goodRedis(), func(r *Request) { r.EvictionPolicy = "noeviction" }), "redis_eviction"},
+		{"redis KEYS", mut(goodRedis(), func(r *Request) { r.Commands = []string{"+keys"} }), "redis_dangerous_command"},
+		{"redis @dangerous", mut(goodRedis(), func(r *Request) { r.Commands = []string{"+@dangerous"} }), "redis_dangerous_command"},
+		{"redis wrong prefix", mut(goodRedis(), func(r *Request) { r.Name = "other:*" }), "redis_naming"},
+		{"delete cluster", mut(goodTopic(), func(r *Request) { r.Operation = "delete_cluster" }), "forbidden_operation"},
+		{"unknown tier", mut(goodTopic(), func(r *Request) { r.Tier = "Z" }), "unknown_tier"},
+		{"unknown type", Request{Type: "s3_bucket", Tier: "A"}, "unknown_type"},
+		{"zero value denied", Request{}, "unknown_tier"},
+	}
+	for _, c := range cases {
+		d := Evaluate(c.req)
+		if c.code == "" {
+			if !d.Allowed {
+				t.Errorf("%s: want allow, got %+v", c.name, d.Violations)
+			}
+			continue
+		}
+		if d.Allowed {
+			t.Errorf("%s: want deny %s, got allow", c.name, c.code)
+			continue
+		}
+		found := false
+		for _, v := range d.Violations {
+			if v.Code == c.code {
+				found = true
+			}
+			if v.Fix == "" || v.Message == "" {
+				t.Errorf("%s: violation %s lacks message or fix", c.name, v.Code)
+			}
+		}
+		if !found {
+			t.Errorf("%s: want code %s, got %+v", c.name, c.code, d.Violations)
+		}
+	}
+}
+
+// Denials aggregate: a request with several problems reports all of them.
+func TestMultipleViolations(t *testing.T) {
+	r := goodTopic()
+	r.ReplicationFactor, r.MinISR, r.Partitions = 1, 1, 100
+	if n := len(Evaluate(r).Violations); n != 3 {
+		t.Fatalf("want 3 violations, got %d", n)
+	}
+}
