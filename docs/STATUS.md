@@ -71,6 +71,27 @@ Numbers here are from `go test -cover ./...` and `git log`; re-run them before q
       reconcile, why agents cannot approve, why cross-tenant returns "not found".
 - [ ] Optional: GitHub branch protection and secret scanning on the repo.
 
+## Later findings
+
+5. **Tier is not persisted (design consequence, handled):** `Tier` is `json:"-"`, so a spec
+   loaded from Postgres has no tier and would fail a policy re-check. The reconciler source
+   re-attaches it from the authoritative lookup; a test pins this.
+6. **A mutation survived:** removing triage's explicit "approver must be human" check does
+   not fail a test because RBAC rejects agents first. Kept as defence in depth, documented.
+7. **My own wrong expectation:** a capacity test assumed unweighted fair share; weighted
+   max-min correctly gave the tier-A tenant 2/3. The code was right, the test was wrong.
+
+## Done since the last status
+
+Stateful invariant fuzzer; hash-chained audit with verify endpoint and Postgres tamper test;
+cost, capacity, quota and fair share in `plan`/`submit`; runnable server with metrics and SLO
+alerts; Dockerfile and hardened manifests with enforced-posture tests; reconciler with
+crash/stale-instance property test; consumer-lag triage slice with bounded executor.
+
 ## Next up
 
-Postgres store -> runnable API server -> README + SECURITY.md -> Phase 3 reconciler on `kind`.
+1. Real adapters: Redis first (image is local), then Kafka and Elasticsearch (ask before pulling).
+2. Run the Lua rate limiter against real Redis; run the reconciler lock against it.
+3. Make audit write atomic with the state change (one transaction).
+4. Publish the audit head hash externally; asymmetric JWT.
+5. CI job for the Postgres integration tests; build and scan the image.
