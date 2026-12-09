@@ -214,3 +214,33 @@ func (s *Service) Audit(p rbac.Principal) ([]AuditEntry, error) {
 	s.log(p.Subject, "audit.read", "audit", "allow", "", "")
 	return append([]AuditEntry(nil), s.audit...), nil
 }
+
+// List returns requests the principal may read (tenant-filtered), oldest first.
+func (s *Service) List(p rbac.Principal) []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Request
+	for i := 1; i <= s.nextReq; i++ {
+		r := s.reqs[fmt.Sprintf("req-%04d", i)]
+		if r != nil && rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
+			out = append(out, *r)
+		}
+	}
+	s.log(p.Subject, "list", "requests", "allow", "", "")
+	return out
+}
+
+// Record writes an audit entry on behalf of another component (e.g. MCP).
+func (s *Service) Record(actor, action, target, outcome, detail string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log(actor, action, target, outcome, "", detail)
+}
+
+// TierOf returns a tenant's tier.
+func (s *Service) TierOf(tenant string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tiers[tenant]
+	return t, ok
+}
