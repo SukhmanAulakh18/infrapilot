@@ -96,8 +96,13 @@ func NewWithStore(st Store, approvalTTL time.Duration) *Service {
 
 // log writes an audit entry and returns the write error: callers that change
 // state must not report success if the audit write failed.
+func (s *Service) entry(actor, action, target, outcome, reqID, detail string) AuditEntry {
+	return AuditEntry{TS: NormalizeTS(s.now()), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail}
+}
+
+// log records an audit entry that is not tied to a state change (denials, reads).
 func (s *Service) log(ctx context.Context, actor, action, target, outcome, reqID, detail string) error {
-	return s.store.AppendAudit(ctx, AuditEntry{TS: NormalizeTS(s.now()), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail})
+	return s.store.AppendAudit(ctx, s.entry(actor, action, target, outcome, reqID, detail))
 }
 
 func renv(e policy.Env) rbac.Env { return rbac.Env(e) }
@@ -200,10 +205,10 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 		Tenant: spec.Tenant, Requester: p.Subject, Spec: spec, Status: PendingApproval,
 		Needed: needed(spec.Env), Created: s.now(), Expires: s.now().Add(s.ttl),
 	}
-	if err := s.store.CreateRequest(ctx, r); err != nil {
-		return nil, err
-	}
-	if err := s.log(ctx, p.Subject, "submit", spec.Name, "allow", r.ID, ""); err != nil {
+	// The audit entry is written in the same transaction as the request.
+	if err := s.store.CreateRequest(ctx, r, func(c Request) AuditEntry {
+		return s.entry(p.Subject, "submit", spec.Name, "allow", c.ID, "")
+	}); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -226,19 +231,23 @@ func (s *Service) get(ctx context.Context, p rbac.Principal, id string) (*Reques
 		return nil, ErrNotFound
 	}
 	if r.Status == PendingApproval && !s.now().Before(r.Expires) {
+		expired := false // only the call that performs the transition is audited
 		upd, err := s.store.UpdateRequest(ctx, id, func(w *Request) error {
 			if w.Status == PendingApproval {
-				w.Status = Expired
+				w.Status, expired = Expired, true
 			}
 			return nil
+		}, func(u Request) *AuditEntry {
+			if !expired {
+				return nil
+			}
+			e := s.entry("system", "expire", u.Spec.Name, "allow", u.ID, "approval window elapsed")
+			return &e
 		})
 		if err != nil {
 			return nil, err
 		}
 		r = upd
-		if err := s.log(ctx, "system", "expire", r.Spec.Name, "allow", r.ID, "approval window elapsed"); err != nil {
-			return nil, err
-		}
 	}
 	return &r, nil
 }
@@ -284,12 +293,15 @@ func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Re
 			w.Status = Approved
 		}
 		return nil
+	}, func(u Request) *AuditEntry {
+		e := s.entry(p.Subject, "approve", u.Spec.Name, "allow", id, string(u.Status))
+		return &e
 	})
+	if errors.Is(err, ErrAuditWrite) {
+		return nil, err // not a policy denial: the approval was rolled back
+	}
 	if err != nil {
 		return deny(r.Spec.Name, err.Error(), err)
-	}
-	if err := s.log(ctx, p.Subject, "approve", upd.Spec.Name, "allow", id, string(upd.Status)); err != nil {
-		return nil, err
 	}
 	return &upd, nil
 }

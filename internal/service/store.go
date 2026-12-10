@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -10,12 +11,16 @@ import (
 // read-modify-write so concurrent approvals (even across API replicas)
 // cannot both pass a check against stale state.
 type Store interface {
-	// CreateRequest assigns r.ID and stores r.
-	CreateRequest(ctx context.Context, r *Request) error
+	// CreateRequest assigns r.ID, stores r, and writes the audit entry built by
+	// audit(r) in the SAME transaction: either both persist or neither does.
+	CreateRequest(ctx context.Context, r *Request, audit func(Request) AuditEntry) error
 	GetRequest(ctx context.Context, id string) (Request, bool, error)
 	// UpdateRequest runs fn on the current row under a lock; if fn returns
-	// an error nothing is written and the error is returned unchanged.
-	UpdateRequest(ctx context.Context, id string, fn func(*Request) error) (Request, error)
+	// an error nothing is written and the error is returned unchanged. If audit
+	// is non-nil and returns an entry for the updated request, that entry is
+	// written in the same transaction as the update; if the entry cannot be
+	// written the update is rolled back. A nil audit or nil entry writes none.
+	UpdateRequest(ctx context.Context, id string, fn func(*Request) error, audit func(Request) *AuditEntry) (Request, error)
 	ListRequests(ctx context.Context) ([]Request, error)
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context) ([]AuditEntry, error)
@@ -42,13 +47,42 @@ func NewMemStore(tenantTiers map[string]string) *MemStore {
 	return &MemStore{tiers: tenantTiers, reqs: map[string]*Request{}}
 }
 
-func (m *MemStore) CreateRequest(_ context.Context, r *Request) error {
+// ErrAuditWrite means the audit entry could not be written, so the state change
+// it belonged to was rolled back. It is an infrastructure failure, not a denial.
+var ErrAuditWrite = errors.New("audit write failed; change rolled back")
+
+func validOutcome(o string) bool { return o == "allow" || o == "deny" }
+
+// appendLocked extends the hash chain; the caller holds m.mu. The outcome check
+// mirrors the database CHECK constraint so both stores reject the same input.
+func (m *MemStore) appendLocked(e AuditEntry) error {
+	if !validOutcome(e.Outcome) {
+		return fmt.Errorf("%w: invalid audit outcome %q", ErrAuditWrite, e.Outcome)
+	}
+	e.ID = len(m.audit) + 1
+	e.TS = NormalizeTS(e.TS)
+	if n := len(m.audit); n > 0 {
+		e.PrevHash = m.audit[n-1].Hash
+	}
+	e.Hash = ChainHash(e.PrevHash, e)
+	m.audit = append(m.audit, e)
+	return nil
+}
+
+func (m *MemStore) CreateRequest(_ context.Context, r *Request, audit func(Request) AuditEntry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.next++
-	r.ID = fmt.Sprintf("req-%04d", m.next)
+	id := fmt.Sprintf("req-%04d", m.next+1)
 	cp := *r
-	m.reqs[r.ID] = &cp
+	cp.ID = id
+	if audit != nil {
+		if err := m.appendLocked(audit(cp)); err != nil {
+			return err // nothing was stored
+		}
+	}
+	m.next++
+	r.ID = id
+	m.reqs[id] = &cp
 	return nil
 }
 
@@ -62,7 +96,7 @@ func (m *MemStore) GetRequest(_ context.Context, id string) (Request, bool, erro
 	return clone(*r), true, nil
 }
 
-func (m *MemStore) UpdateRequest(_ context.Context, id string, fn func(*Request) error) (Request, error) {
+func (m *MemStore) UpdateRequest(_ context.Context, id string, fn func(*Request) error, audit func(Request) *AuditEntry) (Request, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cur, ok := m.reqs[id]
@@ -72,6 +106,13 @@ func (m *MemStore) UpdateRequest(_ context.Context, id string, fn func(*Request)
 	work := clone(*cur)
 	if err := fn(&work); err != nil {
 		return Request{}, err
+	}
+	if audit != nil {
+		if e := audit(clone(work)); e != nil {
+			if err := m.appendLocked(*e); err != nil {
+				return Request{}, err // the update is not applied
+			}
+		}
 	}
 	m.reqs[id] = &work
 	return clone(work), nil
@@ -92,14 +133,7 @@ func (m *MemStore) ListRequests(_ context.Context) ([]Request, error) {
 func (m *MemStore) AppendAudit(_ context.Context, e AuditEntry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	e.ID = len(m.audit) + 1
-	e.TS = NormalizeTS(e.TS)
-	if n := len(m.audit); n > 0 {
-		e.PrevHash = m.audit[n-1].Hash
-	}
-	e.Hash = ChainHash(e.PrevHash, e)
-	m.audit = append(m.audit, e)
-	return nil
+	return m.appendLocked(e)
 }
 
 func (m *MemStore) ListAudit(_ context.Context) ([]AuditEntry, error) {

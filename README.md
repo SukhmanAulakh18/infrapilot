@@ -216,7 +216,7 @@ already exists" as an error value rather than a response field.
 | Container image | Dockerfile written; not built or scanned in this environment. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
-Known limits (audit atomicity, truncation of the newest audit entries, HS256 shared secret,
+Known limits (truncation of the newest audit entries, HS256 shared secret,
 single-Redis lock, placeholder capacity and prices) are listed with their mitigations in
 [SECURITY.md](SECURITY.md). Do not describe InfraPilot as a production Kafka or Elasticsearch
 provisioner until the backends have been exercised against real clusters outside CI.
@@ -250,8 +250,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
    clusters, and add configuration drift detection and repair.
-2. Write the audit entry in the same database transaction as the state change, and publish the
-   chain's head hash outside the database to detect truncation.
+2. Publish the audit chain's head hash outside the database to detect truncation.
 3. Replace the shared-secret HS256 tokens with asymmetric tokens from an identity provider.
 4. Build and scan the container image in CI; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report

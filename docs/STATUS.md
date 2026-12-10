@@ -19,7 +19,7 @@ containers in CI, but not yet against production-like clusters.
 | Fair share, packing, forecasting, sizing, cost | `alloc`, `placement`, `forecast`, `sizing`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
 | Quota, capacity, cost in `plan` / `submit` | `service` | Done | Pending and approved requests reserve capacity; cross-replica exclusion by Postgres advisory lock |
 | Approval workflow | `service` | Done | One approver non-prod, two distinct approvers prod, expiry, self-approval refused |
-| Audit | `service`, `pgstore` | Done | SHA-256 hash chain, verify endpoint, 5-minute server-side verification with alert, append-only trigger |
+| Audit | `service`, `pgstore` | Done | State changes and their audit entries commit atomically; SHA-256 hash chain, verify endpoint, 5-minute server-side verification with alert, append-only trigger |
 | Storage | `pgstore`, `store` | Done | Row-locked updates; 30 concurrent approvers give one winner on both stores |
 | REST API | `httpapi`, `cmd/infrapilot` | Done | JWT auth, per-subject rate limit (fails closed), strict JSON, 64 KiB cap |
 | Agent interface | `mcpserver`, `cmd/infrapilot-mcp` | Done | Seven tools, no approve/apply/delete; untrusted text sanitized and flagged |
@@ -73,7 +73,8 @@ nothing because RBAC already rejects non-human approvers. Both layers are kept.
 | 6 | Second apply of an existing Kafka topic failed on a real broker (the client returns "already exists" as the error value) | CI integration job | Handled in the adapter; unit test for error recognition |
 | 7 | A spec reloaded from storage had no tier and failed the reconciler's policy re-check | Reconciler tests | Tier is never persisted by design; the reconciler's source re-attaches it from the authoritative lookup |
 | 8 | A fairness property that I wrote (max-min beats first-come-first-served on Jain's index) was false | `rapid` counterexample | Replaced by a true property; Jain's index reported as a metric only |
-| 9 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
+| 9 | Audit entry was written after the state change, so a crash or audit failure could leave them inconsistent | Roadmap | Written in the same transaction; failure rolls back the change; failing-write tests on both stores |
+| 10 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
 
 The external review's other points were checked against the code and found accurate, with one
 exception worth recording: a committed `rapid` failure file was a stale artefact from an early
@@ -95,9 +96,8 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
    add configuration drift detection and repair.
-2. Write the audit entry in the same transaction as the state change.
-3. Publish the audit chain head outside the database to detect truncation.
-4. Replace shared-secret HS256 with asymmetric tokens from an identity provider.
-5. Build, scan and publish the container image; add a Helm chart.
-6. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
-7. Optional: a language-model step that phrases explanations only.
+2. Publish the audit chain head outside the database to detect truncation.
+3. Replace shared-secret HS256 with asymmetric tokens from an identity provider.
+4. Build, scan and publish the container image; add a Helm chart.
+5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
+6. Optional: a language-model step that phrases explanations only.
