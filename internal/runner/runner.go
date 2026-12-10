@@ -46,6 +46,9 @@ func Run(ctx context.Context, l Locker, build func(token uint64) *reconciler.Rec
 			for _, d := range res.Dead {
 				log.Error("DEAD LETTER: needs a human", "request", d.ID, "reason", d.Reason)
 			}
+			for _, dr := range res.Drifted {
+				log.Warn("DRIFT: live settings differ from what was approved (not auto-repaired)", "request", dr.ID, "diffs", dr.Diffs)
+			}
 			if res.Fenced {
 				log.Warn("fenced by a newer leader; standing down")
 				cur = nil

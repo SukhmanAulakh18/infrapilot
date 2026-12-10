@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -43,6 +44,14 @@ func (f *fakeAdmin) CreateTopic(_ context.Context, p int32, rf int16, cfg map[st
 func (f *fakeAdmin) TopicExists(_ context.Context, t string) (bool, error) {
 	_, ok := f.topics[t]
 	return ok, nil
+}
+
+func (f *fakeAdmin) TopicState(_ context.Context, t string) (TopicState, error) {
+	c, ok := f.topics[t]
+	if !ok {
+		return TopicState{}, errors.New("no such topic")
+	}
+	return TopicState{Partitions: c.p, RF: c.rf, Configs: c.cfg}, nil
 }
 
 type fence struct{ max uint64 }
@@ -119,5 +128,47 @@ func TestAlreadyExistsIsRecognizedPlainOrWrapped(t *testing.T) {
 	}
 	if IsAlreadyExists(kerr.InvalidReplicationFactor) || IsAlreadyExists(nil) {
 		t.Fatal("other errors must not be swallowed")
+	}
+}
+
+func TestDriftIsReportedPerSettingAndCleanTopicReportsNone(t *testing.T) {
+	b, a, _ := setup()
+	d := reconciler.Desired{ID: "r1", Spec: spec()}
+	if err := b.Apply(context.Background(), 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, err := b.Drift(context.Background(), d); err != nil || len(diffs) != 0 {
+		t.Fatalf("freshly applied topic must not drift: %v %v", diffs, err)
+	}
+	c := a.topics[d.Spec.Name]
+	c.p, c.cfg["min.insync.replicas"], c.cfg["retention.ms"] = 6, "1", "1"
+	a.topics[d.Spec.Name] = c
+	diffs, _ := b.Drift(context.Background(), d)
+	joined := strings.Join(diffs, "|")
+	for _, want := range []string{"partitions: approved 12, live 6", "min.insync.replicas", "retention.ms"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %v", want, diffs)
+		}
+	}
+	if len(diffs) != 3 {
+		t.Errorf("expected exactly 3 diffs, got %v", diffs)
+	}
+}
+
+func TestReconcilerSurfacesDriftWithoutRepairingIt(t *testing.T) {
+	b, a, _ := setup()
+	d := reconciler.Desired{ID: "r1", Spec: spec()}
+	_ = b.Apply(context.Background(), 1, d)
+	c := a.topics[d.Spec.Name]
+	c.p = 3
+	a.topics[d.Spec.Name] = c
+	calls := a.calls
+	src := reconciler.SourceFunc(func(context.Context) ([]reconciler.Desired, error) { return []reconciler.Desired{d}, nil })
+	res, err := reconciler.New(src, b, 1, 3).Pass(context.Background())
+	if err != nil || len(res.Drifted) != 1 || res.Drifted[0].ID != "r1" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if a.calls != calls || a.topics[d.Spec.Name].p != 3 {
+		t.Fatal("drift must be reported, never auto-repaired")
 	}
 }

@@ -36,6 +36,11 @@ type Source interface {
 	Approved(ctx context.Context) ([]Desired, error)
 }
 
+// SourceFunc adapts a function to Source.
+type SourceFunc func(context.Context) ([]Desired, error)
+
+func (f SourceFunc) Approved(ctx context.Context) ([]Desired, error) { return f(ctx) }
+
 // ErrStaleToken is returned by a backend that has seen a newer token.
 var ErrStaleToken = errors.New("stale fencing token")
 
@@ -60,9 +65,25 @@ type Dead struct {
 	Reason string
 }
 
+// DriftDetector is an optional Backend capability: report how an existing
+// resource differs from what was approved. Detection only. Repair is deliberately
+// not automatic: Kafka cannot shrink partitions, changing replication needs a
+// partition reassignment, and silently overwriting a setting someone changed
+// during an incident would be worse than reporting it.
+type DriftDetector interface {
+	Drift(ctx context.Context, d Desired) ([]string, error)
+}
+
+// Drifted names an approved resource whose live settings differ from approval.
+type Drifted struct {
+	ID    string
+	Diffs []string
+}
+
 type Result struct {
 	Applied  []string
 	Existing int
+	Drifted  []Drifted
 	Failed   []string
 	Dead     []Dead
 	Fenced   bool // this instance was superseded and stopped
@@ -106,6 +127,11 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		}
 		if has {
 			res.Existing++
+			if dd, ok := r.Be.(DriftDetector); ok {
+				if diffs, err := dd.Drift(ctx, d); err == nil && len(diffs) > 0 {
+					res.Drifted = append(res.Drifted, Drifted{ID: d.ID, Diffs: diffs})
+				}
+			}
 			continue
 		}
 		if dec := policy.Evaluate(d.Spec); !dec.Allowed {

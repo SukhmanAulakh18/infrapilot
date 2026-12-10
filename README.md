@@ -229,7 +229,7 @@ already exists" as an error value rather than a response field.
 |---|---|
 | Authentication, RBAC, policy, quota, capacity, approvals, audit chain | Implemented. Unit, property and Postgres tested. |
 | Redis rate limiter, leader lock, fencing, namespace backend | Implemented. Tested against real Redis locally and in CI. |
-| Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. No drift repair. |
+| Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift in partitions, replication and configs is detected and logged, not repaired. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
 | Incident triage | Runs on a deterministic simulator, not a live cluster. |
 | Container image | Dockerfile written; not built or scanned in this environment. |
@@ -268,7 +268,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 ## Roadmap
 
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
-   clusters, and add configuration drift detection and repair.
+   clusters, and add drift checks for Elasticsearch and Redis and an approval-gated repair.
 2. Ship audit anchors to retention-locked object storage (local anchor file exists).
 3. Accept tokens from an identity provider through a JWKS endpoint with key rotation (Ed25519 verification is already in place).
 4. Build and scan the container image in CI; add a Helm chart.
