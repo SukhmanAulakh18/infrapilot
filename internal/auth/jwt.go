@@ -13,6 +13,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -22,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
@@ -53,11 +55,24 @@ type Claims struct {
 type Verifier struct {
 	alg    string // "HS256" or "EdDSA": the only algorithm this verifier accepts
 	secret []byte
-	pub    ed25519.PublicKey
-	priv   ed25519.PrivateKey // nil for a verify-only verifier
+	keys   atomic.Pointer[KeySet] // EdDSA: trusted public keys by key id; swapped atomically on rotation
+	kid    string                 // key id stamped into issued tokens
+	priv   ed25519.PrivateKey     // nil for a verify-only verifier
 	iss    string
 	aud    string
 	now    func() time.Time
+}
+
+// PublicKeys returns the trusted keys of an EdDSA verifier.
+func (v *Verifier) PublicKeys() (KeySet, bool) {
+	if v.alg != "EdDSA" {
+		return nil, false
+	}
+	out := KeySet{}
+	for k, p := range *v.keys.Load() {
+		out[k] = p
+	}
+	return out, true
 }
 
 // ErrNoSigningKey is returned by Issue on a verify-only verifier.
@@ -75,7 +90,33 @@ func NewEdVerifier(pub ed25519.PublicKey, iss, aud string) (*Verifier, error) {
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, errors.New("invalid Ed25519 public key length")
 	}
-	return &Verifier{alg: "EdDSA", pub: pub, iss: iss, aud: aud, now: time.Now}, nil
+	v := &Verifier{alg: "EdDSA", iss: iss, aud: aud, now: time.Now}
+	v.keys.Store(&KeySet{KeyID(pub): pub})
+	return v, nil
+}
+
+// NewJWKSVerifier builds a verify-only EdDSA verifier over a rotating key set.
+func NewJWKSVerifier(ks KeySet, iss, aud string) (*Verifier, error) {
+	if len(ks) == 0 {
+		return nil, errors.New("key set is empty")
+	}
+	v := &Verifier{alg: "EdDSA", iss: iss, aud: aud, now: time.Now}
+	v.keys.Store(&ks)
+	return v, nil
+}
+
+// SetKeys atomically replaces the trusted keys (rotation or revocation). An
+// empty set is refused: it would lock everyone out and is far more likely a
+// broken fetch than an intention.
+func (v *Verifier) SetKeys(ks KeySet) error {
+	if v.alg != "EdDSA" {
+		return errors.New("only an EdDSA verifier has a key set")
+	}
+	if len(ks) == 0 {
+		return errors.New("refusing to install an empty key set")
+	}
+	v.keys.Store(&ks)
+	return nil
 }
 
 // NewEdIssuer builds a verifier that can also issue, from a private key.
@@ -88,6 +129,7 @@ func NewEdIssuer(priv ed25519.PrivateKey, iss, aud string) (*Verifier, error) {
 		return nil, err
 	}
 	v.priv = priv
+	v.kid = KeyID(v.keys.Load().only())
 	return v, nil
 }
 
@@ -101,14 +143,32 @@ func GenerateKeyPair() (pub, priv string, err error) {
 	return base64.StdEncoding.EncodeToString(pk), base64.StdEncoding.EncodeToString(sk), nil
 }
 
-// FromEnv builds the verifier every binary uses. INFRAPILOT_PUBLIC_KEY selects
-// EdDSA (verify only); INFRAPILOT_SECRET selects HS256. Setting both is an error:
-// an ambiguous configuration is how algorithm confusion starts.
+// FromEnv builds the verifier every binary uses. Exactly one of:
+//   - INFRAPILOT_JWKS: path or URL of a key set (rotation; see WatchJWKS)
+//   - INFRAPILOT_PUBLIC_KEY: one base64 Ed25519 public key
+//   - INFRAPILOT_SECRET: HS256 shared secret (development)
+//
+// More than one is an error: an ambiguous configuration is how algorithm
+// confusion starts.
 func FromEnv(getenv func(string) string, iss, aud string) (*Verifier, error) {
-	pub, secret := getenv("INFRAPILOT_PUBLIC_KEY"), getenv("INFRAPILOT_SECRET")
+	jwks, pub, secret := getenv("INFRAPILOT_JWKS"), getenv("INFRAPILOT_PUBLIC_KEY"), getenv("INFRAPILOT_SECRET")
+	n := 0
+	for _, s := range []string{jwks, pub, secret} {
+		if s != "" {
+			n++
+		}
+	}
 	switch {
-	case pub != "" && secret != "":
-		return nil, errors.New("set either INFRAPILOT_PUBLIC_KEY or INFRAPILOT_SECRET, not both")
+	case n > 1:
+		return nil, errors.New("set exactly one of INFRAPILOT_JWKS, INFRAPILOT_PUBLIC_KEY, INFRAPILOT_SECRET")
+	case jwks != "":
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ks, err := LoadJWKS(ctx, jwks)
+		if err != nil {
+			return nil, err
+		}
+		return NewJWKSVerifier(ks, iss, aud)
 	case pub != "":
 		raw, err := base64.StdEncoding.DecodeString(pub)
 		if err != nil {
@@ -118,7 +178,7 @@ func FromEnv(getenv func(string) string, iss, aud string) (*Verifier, error) {
 	case secret != "":
 		return NewVerifier([]byte(secret), iss, aud)
 	}
-	return nil, errors.New("set INFRAPILOT_PUBLIC_KEY (recommended) or INFRAPILOT_SECRET")
+	return nil, errors.New("set INFRAPILOT_JWKS or INFRAPILOT_PUBLIC_KEY (recommended), or INFRAPILOT_SECRET for development")
 }
 
 var enc = base64.RawURLEncoding
@@ -133,9 +193,10 @@ func (v *Verifier) sign(signingInput string) []byte {
 }
 
 // validSig checks a signature without leaking timing information.
-func (v *Verifier) validSig(signingInput string, sig []byte) bool {
+func (v *Verifier) validSig(kid, signingInput string, sig []byte) bool {
 	if v.alg == "EdDSA" {
-		return len(sig) == ed25519.SignatureSize && ed25519.Verify(v.pub, []byte(signingInput), sig)
+		pub, ok := v.keys.Load().lookup(kid)
+		return ok && len(sig) == ed25519.SignatureSize && ed25519.Verify(pub, []byte(signingInput), sig)
 	}
 	return hmac.Equal(sig, v.sign(signingInput))
 }
@@ -148,7 +209,7 @@ func (v *Verifier) Issue(c Claims, ttl time.Duration) (string, error) {
 	c.Iss, c.Aud = v.iss, v.aud
 	c.Iat = v.now().Unix()
 	c.Exp = v.now().Add(ttl).Unix()
-	hdr, _ := json.Marshal(map[string]string{"alg": v.alg, "typ": "JWT"})
+	hdr, _ := json.Marshal(map[string]string{"alg": v.alg, "typ": "JWT", "kid": v.kid})
 	body, err := json.Marshal(c)
 	if err != nil {
 		return "", err
@@ -172,12 +233,13 @@ func (v *Verifier) Verify(token string) (rbac.Principal, error) {
 	}
 	var hdr struct {
 		Alg string `json:"alg"`
+		Kid string `json:"kid"`
 	}
 	if json.Unmarshal(hdrB, &hdr) != nil || hdr.Alg != v.alg {
 		return rbac.Principal{}, ErrInvalidToken
 	}
 	sig, err := enc.DecodeString(parts[2])
-	if err != nil || !v.validSig(parts[0]+"."+parts[1], sig) {
+	if err != nil || !v.validSig(hdr.Kid, parts[0]+"."+parts[1], sig) {
 		return rbac.Principal{}, ErrInvalidToken
 	}
 	bodyB, err := enc.DecodeString(parts[1])

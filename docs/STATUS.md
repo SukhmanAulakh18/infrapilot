@@ -13,7 +13,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Area | Package(s) | State | Evidence |
 |---|---|---|---|
-| Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. No JWKS or rotation yet |
+| Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. JWKS key sets with rotation; no revocation list |
 | Authorization | `rbac` | Done | Role by permission by own/other-tenant matrix; cross-tenant is "not found"; only humans approve; agent tokens cannot hold approve or apply |
 | Policy | `policy` | Done | Kafka, Elasticsearch and Redis rules; deny by default; every denial has a code, message and fix |
 | Fair share, packing, forecasting, sizing, cost | `alloc`, `placement`, `forecast`, `sizing`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
@@ -97,7 +97,7 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
    add an approval-gated drift repair.
 2. Ship audit anchors to retention-locked object storage (local file implemented).
-3. Accept tokens from an identity provider via JWKS, with key rotation.
+3. Add a token revocation list; RS256/ES256 for providers without Ed25519.
 4. Publish the container image to a registry and sign it; add a Helm chart.
 5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
 6. Optional: a language-model step that phrases explanations only.
