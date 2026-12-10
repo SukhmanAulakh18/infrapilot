@@ -232,7 +232,7 @@ already exists" as an error value rather than a response field.
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift in partitions, replication and configs is detected and logged, not repaired. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
 | Incident triage | Runs on a deterministic simulator, not a live cluster. |
-| Container image | Dockerfile written; not built or scanned in this environment. |
+| Container image | Built and Trivy-scanned in CI on every push; not run locally, not published or signed. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
 Known limits (anchor storage location, HS256 shared secret,
@@ -271,7 +271,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
    clusters, and add drift checks for Elasticsearch and Redis and an approval-gated repair.
 2. Ship audit anchors to retention-locked object storage (local anchor file exists).
 3. Accept tokens from an identity provider through a JWKS endpoint with key rotation (Ed25519 verification is already in place).
-4. Build and scan the container image in CI; add a Helm chart.
+4. Publish and sign the container image; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
    as the fallback.
 
