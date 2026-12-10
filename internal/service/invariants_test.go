@@ -38,6 +38,8 @@ var cast = []rbac.Principal{
 	actor("gil", rbac.KindHuman, "globex", rbac.TenantDeveloper),
 	actor("gus", rbac.KindHuman, "globex", rbac.TenantAdmin),
 	actor("ops", rbac.KindHuman, "", rbac.PlatformOperator),
+	// a service-kind token claiming every approving role (review finding)
+	actor("svc-approver", rbac.KindService, "acme", rbac.PlatformApprover, rbac.Admin, rbac.TenantAdmin),
 }
 
 func specFor(tenant string, env policy.Env, valid bool) policy.Request {
