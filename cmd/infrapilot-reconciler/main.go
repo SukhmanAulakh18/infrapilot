@@ -1,0 +1,101 @@
+// Command infrapilot-reconciler applies approved requests to Kafka,
+// Elasticsearch and Redis. Run any number of replicas: only the one holding
+// the Redis leader lock reconciles, and every write carries its fencing token.
+//
+//	DATABASE_URL         Postgres DSN (required): source of approved requests
+//	REDIS_ADDR           Redis for the leader lock, fencing and Redis namespaces (required)
+//	REDIS_PASSWORD       optional
+//	KAFKA_BROKERS        comma-separated brokers; Kafka requests dead-letter if unset
+//	ES_URL, ES_API_KEY   Elasticsearch base URL / API key; ES requests dead-letter if unset
+//	RECONCILE_INTERVAL   default 15s
+//	INSTANCE_ID          default hostname-pid
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/SukhmanAulakh18/infrapilot/internal/backends"
+	"github.com/SukhmanAulakh18/infrapilot/internal/esstore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/kafkastore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/lock"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
+	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/runner"
+	"github.com/SukhmanAulakh18/infrapilot/internal/service"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	dsn, raddr := os.Getenv("DATABASE_URL"), os.Getenv("REDIS_ADDR")
+	if dsn == "" || raddr == "" {
+		return errors.New("DATABASE_URL and REDIS_ADDR are required")
+	}
+	st, err := service.NewPGStore(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	svc := service.NewWithStore(st, time.Hour)
+
+	rc := redis.NewClient(&redis.Options{Addr: raddr, Password: os.Getenv("REDIS_PASSWORD")})
+	if err := rc.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("redis: %w", err)
+	}
+
+	router := backends.Router{Redis: redisstore.New(rc)}
+	if b := os.Getenv("KAFKA_BROKERS"); b != "" {
+		cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(b, ",")...))
+		if err != nil {
+			return fmt.Errorf("kafka: %w", err)
+		}
+		defer cl.Close()
+		router.Kafka = &kafkastore.Backend{Adm: kafkastore.FranzAdmin{C: kadm.NewClient(cl)}, Fence: redisstore.Fence{C: rc, Name: "kafka"}}
+		log.Info("backend enabled", "type", "kafka")
+	}
+	if u := os.Getenv("ES_URL"); u != "" {
+		router.ES = esstore.New(u, os.Getenv("ES_API_KEY"), redisstore.Fence{C: rc, Name: "es"})
+		log.Info("backend enabled", "type", "elasticsearch")
+	}
+
+	id := os.Getenv("INSTANCE_ID")
+	if id == "" {
+		h, _ := os.Hostname()
+		id = fmt.Sprintf("%s-%d", h, os.Getpid())
+	}
+	interval := 15 * time.Second
+	if v := os.Getenv("RECONCILE_INTERVAL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			interval = d
+		}
+	}
+	// The lease must outlive several intervals so one slow pass does not hand
+	// leadership away, yet be short enough for fast failover.
+	l := lock.Lock{C: rc, Name: "reconciler", Owner: id, TTL: 4 * interval}
+
+	log.Info("starting", "instance", id, "interval", interval.String())
+	runner.Run(ctx, l, func(token uint64) *reconciler.Reconciler {
+		return reconciler.New(svc.ApprovedSource(), router, token, 5)
+	}, interval, log)
+	return nil
+}
