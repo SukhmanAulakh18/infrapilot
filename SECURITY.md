@@ -18,6 +18,8 @@ what it does not. Nothing here has been independently reviewed or penetration te
 | Rewriting or deleting audit history | Append-only trigger; hash chain detects what the trigger cannot (superuser) | Postgres tamper test |
 | Weakened deployment posture | Manifest invariants enforced in CI as tests | deploycheck + 7 negative cases |
 | Stale or crashed reconciler overwriting newer work | Fencing tokens; level-triggered convergence | reconciler property test |
+| Service or agent token used as an approver | `CanApprove` requires a human token; fuzzer includes a service-kind actor claiming every approver role | external-review finding; failing test first |
+| Long-lived or future-dated tokens | `exp - iat <= 24h`, `iat` not in the future (1 min skew) | auth tests |
 | Over-large or malformed requests | 64 KiB cap, strict JSON, per-subject rate limit that fails closed | httpapi tests |
 
 ## Known limits (read these)
@@ -29,19 +31,20 @@ what it does not. Nothing here has been independently reviewed or penetration te
    prefix is still a valid chain. The head hash must be published somewhere the database
    owner cannot write (a separate log, object-lock bucket or ticket). Not implemented;
    a test documents the limit.
-3. **Capacity check is atomic only inside one process.** With several API replicas two
-   requests could each pass. Needs a database-level lock or reservation row.
+3. **Capacity check across replicas** is serialized by a Postgres advisory lock (tested: two replicas, 20 concurrent submits, exactly one accepted; without the lock it overbooked 3 of 3 runs). With the in-memory store (dev) it is per process only.
 4. **The in-memory rate limiter is per process and never evicts idle keys.** Set
    `REDIS_ADDR` for the shared limiter; its Lua script is now tested against real Redis
    (burst, fractional refill, 100-way atomicity, key expiry). A Redis outage makes the API
    fail closed (requests rejected).
-5. **Static cluster capacity.** Capacity, tier quotas and unit prices are placeholders,
+5. **Fencing is check-then-write for Kafka and Elasticsearch** (the Redis backend fences atomically in a script). A paused old leader could pass the check and write after a newer leader took over; the writes are idempotent and derived only from an approved request, so the worst case repeats authorized work. Existing topics/templates with different settings are not repaired (no drift detection).
+5b. **Static cluster capacity.** Capacity, tier quotas and unit prices are placeholders,
    not live metrics.
-6. **JWT is HS256 with a shared secret.** Anyone holding the secret can mint any identity.
-   Production should use asymmetric keys from an identity provider, with rotation.
+6. **JWT is HS256 with a shared secret.** Anyone holding the secret can mint any identity
+   (tokens are capped at 24 hours, which limits but does not remove that). `cmd/infrapilot-token`
+   is a dev-only issuer. Production should use asymmetric keys from an identity provider.
 7. **No TLS termination in the binary**; it expects an ingress or mesh.
 8. **The container image has not been built or scanned** in this environment.
-9. **Only the Redis reconciler backend is real** (namespace registration with atomic
+9. **Only the Redis reconciler backend is proven end to end** (namespace registration with atomic
    fencing, tested against real Redis). Kafka and Elasticsearch backends are not written, and
    the Redis backend records approved limits rather than configuring a managed Redis service.
 10. **Approver agent check is redundant by design** in triage (RBAC already rejects agents);

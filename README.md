@@ -51,22 +51,46 @@ Design rationale and rejected alternatives: [docs/DESIGN.md](docs/DESIGN.md).
 ```bash
 export INFRAPILOT_SECRET="$(openssl rand -hex 32)"   # >= 32 bytes, required
 go run ./cmd/infrapilot                              # in-memory store, dev only
-# DATABASE_URL=postgres://... switches to Postgres
+# DATABASE_URL=postgres://... switches to Postgres; REDIS_ADDR=... shares the rate limiter
 # API on 127.0.0.1:8080, /metrics on 127.0.0.1:9090 (a separate port by design)
+```
+
+In another terminal, mint a dev-only token and call it:
+
+```bash
+TOKEN=$(go run ./cmd/infrapilot-token -sub dana -roles tenant-developer -tenant acme)
+curl -s -X POST localhost:8080/v1/plan -H "Authorization: Bearer $TOKEN" -d '{
+  "type":"kafka_topic","tenant":"acme","env":"prod","name":"acme.orders.events",
+  "partitions":6,"replication_factor":1,"min_isr":1,"retention_days":7,"cleanup_policy":"delete"}'
+# -> denied, with a concrete fix for each violation
 ```
 
 ```bash
 go test -race ./...            # unit + property + fuzzer tests, no services needed
-./scripts/pg-test.sh -v        # Postgres integration tests in a throwaway container
+./scripts/pg-test.sh -v        # Postgres tests in a throwaway container (local image)
+./scripts/redis-test.sh -v     # Redis limiter, lock and backend tests (local image)
+./scripts/e2e-test.sh -v       # submit -> approve -> leader reconciles, Postgres + Redis
 ```
+
+CI also runs Kafka and Elasticsearch integration tests against real service
+containers (the `integration` job); those two have not been run on a developer
+machine. Tokens live at most 24 hours (`auth.MaxTTL`).
 
 Numbers you can regenerate: `go test -v ./... | grep -c -- '--- PASS'` gives 91
 results (including subtests), plus 6 Postgres integration tests. Benchmarks on
 packing and forecasting use **synthetic** workloads and say so in `docs/DESIGN.md`.
 
-## Not built yet
+## Real vs simulated (read before quoting this)
 
-Kafka and Elasticsearch adapters (Redis is real: shared rate limiter and namespace
-backend, tested with `./scripts/redis-test.sh`); a container image (the Dockerfile has
-not been built here); no LLM is called anywhere (agent behaviour is deterministic by design);
-no UI or CLI binary beyond the MCP server.
+| Part | State |
+|---|---|
+| Control plane: auth, RBAC, policy, quota, capacity, approvals, audit | Real, unit and property tested, Postgres-tested |
+| Redis: shared rate limiter, leader lock, fencing, namespace backend | Real, tested against real Redis |
+| Kafka topic backend, Elasticsearch index-template backend | Written; unit-tested with fakes; real-service tests run in CI only |
+| Reconciler binary (`cmd/infrapilot-reconciler`) | Builds; the Redis path is proven end to end, Kafka/ES paths rely on CI |
+| Incident triage | Runs on a deterministic simulator, not a live cluster |
+| Container image | Dockerfile written, never built here |
+| Language model | None is called anywhere |
+
+Do not describe this as a Kafka or Elasticsearch provisioner until those two
+backends have been exercised against real clusters outside CI.

@@ -6,8 +6,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -57,8 +57,8 @@ jobs:
       INFRAPILOT_TEST_ES_URL: http://127.0.0.1:9200
       INFRAPILOT_TEST_KAFKA_BROKERS: 127.0.0.1:9092
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: wait for Kafka
@@ -73,16 +73,15 @@ jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
-      - uses: gitleaks/gitleaks-action@v2
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 && govulncheck ./...
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: returntocorp/semgrep-action@v1
-        with:
-          config: p/golang
+      # returntocorp/semgrep-action is deprecated upstream; run the pinned CLI.
+      - run: python3 -m pip install --user semgrep==1.189.0 && ~/.local/bin/semgrep scan --config p/golang --error --quiet .
