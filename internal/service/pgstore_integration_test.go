@@ -189,3 +189,39 @@ func TestPGSuperuserTamperingIsDetected(t *testing.T) {
 	}
 	t.Logf("detected: %s", r.Reason)
 }
+
+// Two API replicas (two Services, each with its own in-process mutex) over one
+// database: 20 concurrent submits that each fit alone but not together must
+// never overbook the cluster.
+func TestPGCapacityCannotBeOverbookedAcrossReplicas(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	if err := st.UpsertTenant(ctx, "capco", "A"); err != nil {
+		t.Fatal(err)
+	}
+	cluster := ClusterState{KafkaGB: 1000} // 850 GB usable; each request is ~532 GB, so exactly one fits
+	a := NewWithStore(st, time.Hour).WithCluster(cluster)
+	b := NewWithStore(st, time.Hour).WithCluster(cluster)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok := 0
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			svc := a
+			if i%2 == 1 {
+				svc = b
+			}
+			if _, err := svc.Submit(ctx, devOf("capco"), kafkaSpec("capco", 0.3)); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok != 1 {
+		t.Fatalf("%d requests accepted across replicas; exactly 1 fits", ok)
+	}
+}
