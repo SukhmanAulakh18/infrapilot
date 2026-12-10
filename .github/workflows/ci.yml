@@ -66,8 +66,10 @@ jobs:
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && break; sleep 2; done
       # e2e first: it needs a database with no other approved requests in it.
       - run: go test -p 1 -race -count=1 -tags integration ./internal/e2e/...
-      # shared Redis and Postgres: packages must run one at a time (-p 1)
-      - run: go test -p 1 -race -count=1 -tags integration ./...
+      # shared Redis and Postgres: packages must run one at a time (-p 1).
+      # e2e is excluded here: its database must be empty, and the step above
+      # already ran it.
+      - run: go test -p 1 -race -count=1 -tags integration $(go list ./... | grep -v /internal/e2e)
   security:
     runs-on: ubuntu-latest
     steps:

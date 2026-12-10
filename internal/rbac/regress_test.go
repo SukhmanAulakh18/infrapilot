@@ -30,3 +30,21 @@ func TestEmptyEnvsGrantsNothing(t *testing.T) {
 		t.Error("dev-listed principal allowed in prod")
 	}
 }
+
+// Found by external review: CanApprove blocked only agent tokens, so a
+// service-kind token holding an approver role could approve, and count toward
+// the two-person prod quorum. Approval is for humans.
+func TestOnlyHumansCanApprove(t *testing.T) {
+	for _, kind := range []Kind{KindService, KindAgent} {
+		p := Principal{Subject: "bot", Kind: kind, Roles: []Role{PlatformApprover, TenantAdmin, Admin}, TenantID: "acme", Envs: AllEnvs}
+		for _, env := range []Env{EnvDev, EnvProd} {
+			if err := CanApprove(p, "someone-else", "acme", env); err == nil {
+				t.Errorf("%s token approved in %s", kind, env)
+			}
+		}
+	}
+	human := Principal{Subject: "pat", Kind: KindHuman, Roles: []Role{PlatformApprover}, Envs: AllEnvs}
+	if err := CanApprove(human, "dana", "acme", EnvProd); err != nil {
+		t.Errorf("a human approver must still be able to approve: %v", err)
+	}
+}

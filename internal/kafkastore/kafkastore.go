@@ -66,14 +66,19 @@ type FranzAdmin struct{ C *kadm.Client }
 
 func (f FranzAdmin) CreateTopic(ctx context.Context, p int32, rf int16, cfg map[string]*string, topic string) error {
 	resp, err := f.C.CreateTopic(ctx, p, rf, cfg, topic)
-	if err != nil {
-		return err
-	}
-	if resp.Err != nil && !errors.Is(resp.Err, kerr.TopicAlreadyExists) {
-		return fmt.Errorf("create topic %q: %w", topic, resp.Err)
+	// kadm reports a per-topic failure as the returned error AND in resp.Err.
+	// Real brokers showed that "already exists" arrives as the former, so both
+	// must be inspected or a second apply fails instead of being a no-op.
+	for _, e := range []error{err, resp.Err} {
+		if e != nil && !IsAlreadyExists(e) {
+			return fmt.Errorf("create topic %q: %w", topic, e)
+		}
 	}
 	return nil
 }
+
+// IsAlreadyExists reports whether err means the topic is already there.
+func IsAlreadyExists(err error) bool { return errors.Is(err, kerr.TopicAlreadyExists) }
 
 func (f FranzAdmin) TopicExists(ctx context.Context, topic string) (bool, error) {
 	ds, err := f.C.ListTopics(ctx, topic)

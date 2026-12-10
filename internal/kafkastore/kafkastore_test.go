@@ -3,7 +3,10 @@ package kafkastore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+
+	"github.com/twmb/franz-go/pkg/kerr"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
@@ -107,5 +110,14 @@ func TestRefusesOtherTypesAndSurfacesBrokerErrors(t *testing.T) {
 	a.fail = errors.New("not enough brokers")
 	if err := b.Apply(ctx, 1, reconciler.Desired{ID: "r", Spec: spec()}); err == nil {
 		t.Fatal("broker error swallowed")
+	}
+}
+
+func TestAlreadyExistsIsRecognizedPlainOrWrapped(t *testing.T) {
+	if !IsAlreadyExists(kerr.TopicAlreadyExists) || !IsAlreadyExists(fmt.Errorf("x: %w", kerr.TopicAlreadyExists)) {
+		t.Fatal("already-exists must be recognized")
+	}
+	if IsAlreadyExists(kerr.InvalidReplicationFactor) || IsAlreadyExists(nil) {
+		t.Fatal("other errors must not be swallowed")
 	}
 }

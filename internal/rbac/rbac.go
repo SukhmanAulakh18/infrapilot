@@ -150,8 +150,12 @@ func Authorize(p Principal, perm Permission, targetTenant string, env Env) error
 }
 
 // CanApprove enforces separation of duties on top of Authorize: nobody
-// approves their own request, and prod needs a platform-approver.
+// approves their own request, only humans approve (not agents, not service
+// tokens), and prod needs a platform-approver.
 func CanApprove(p Principal, requester string, tenant string, env Env) error {
+	if p.Kind != KindHuman {
+		return fmt.Errorf("%w: only humans may approve (token kind %q)", ErrDenied, p.Kind)
+	}
 	if p.Subject == requester {
 		return fmt.Errorf("%w: self-approval is not allowed", ErrDenied)
 	}
