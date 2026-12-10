@@ -47,7 +47,8 @@ func (f *fakeES) handler() http.Handler {
 				w.WriteHeader(404)
 				return
 			}
-			w.Write([]byte(`{}`))
+			// same envelope as a real cluster: {"index_templates":[{"name","index_template"}]}
+			json.NewEncoder(w).Encode(map[string]any{"index_templates": []any{map[string]any{"name": name, "index_template": f.templates[name]}}})
 		case "PUT":
 			if f.failPut {
 				w.WriteHeader(500)
@@ -149,5 +150,50 @@ func TestTemplateNameIsSafeAndDeterministic(t *testing.T) {
 		if strings.ContainsAny(got, "/?#* ,") || !strings.HasPrefix(got, "ip-") {
 			t.Errorf("%q is not a safe path segment", got)
 		}
+	}
+}
+
+func TestDriftNoneWhenFreshThenReportedPerSetting(t *testing.T) {
+	b, f, _ := setup(t)
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("fresh template drifted: %v %v", diffs, err)
+	}
+	tpl := f.templates["ip-acme-logs"]
+	st := tpl["template"].(map[string]any)["settings"].(map[string]any)
+	st["number_of_replicas"], st["index.lifecycle.name"] = float64(0), "keep-forever"
+	tpl["index_patterns"] = []any{"*"} // someone widened the pattern
+	diffs, err := b.Drift(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := strings.Join(diffs, "|")
+	for _, w := range []string{"index_patterns", "number_of_replicas: approved 1", "lifecycle.name: approved logs-30d"} {
+		if !strings.Contains(j, w) {
+			t.Errorf("missing %q in %v", w, diffs)
+		}
+	}
+	if len(diffs) != 3 {
+		t.Errorf("want exactly 3 diffs, got %v", diffs)
+	}
+}
+
+// Real clusters return settings nested under "index" with string values.
+func TestFlattenHandlesNestedStringSettingsFromARealCluster(t *testing.T) {
+	var m map[string]any
+	_ = json.Unmarshal([]byte(`{"index":{"number_of_shards":"4","number_of_replicas":"1","lifecycle":{"name":"logs-30d"}}}`), &m)
+	got := flatten("", m)
+	if got["index.number_of_shards"] != "4" || got["index.lifecycle.name"] != "logs-30d" || got["index.number_of_replicas"] != "1" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestDriftOnMissingTemplateIsAnErrorNotACleanBill(t *testing.T) {
+	b, _, _ := setup(t)
+	if diffs, err := b.Drift(ctx, reconciler.Desired{ID: "x", Spec: esSpec("nope-*")}); err == nil {
+		t.Fatalf("a missing template must not report 'no drift': %v", diffs)
 	}
 }

@@ -127,4 +127,80 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	return nil
 }
 
-var _ reconciler.Backend = (*Backend)(nil)
+// Drift lists how the live template differs from the approved one: index
+// patterns, shard count, replicas and the ILM policy reference. Detection only.
+func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, error) {
+	code, body, err := b.do(ctx, http.MethodGet, "/_index_template/"+url.PathEscape(TemplateName(d.Spec.Name)), nil)
+	if err != nil {
+		return nil, err
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("elasticsearch GET template: status %d: %.200s", code, body)
+	}
+	var doc struct {
+		Templates []struct {
+			T struct {
+				Patterns []string `json:"index_patterns"`
+				Template struct {
+					Settings map[string]any `json:"settings"`
+				} `json:"template"`
+			} `json:"index_template"`
+		} `json:"index_templates"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil || len(doc.Templates) != 1 {
+		return nil, fmt.Errorf("unexpected template response: %v", err)
+	}
+	live := flatten("", doc.Templates[0].T.Template.Settings)
+	var out []string
+	if got := strings.Join(doc.Templates[0].T.Patterns, ","); got != d.Spec.Name {
+		out = append(out, fmt.Sprintf("index_patterns: approved %q, live %q", d.Spec.Name, got))
+	}
+	want := map[string]string{
+		"index.number_of_shards":   fmt.Sprint(shards(d.Spec)),
+		"index.number_of_replicas": fmt.Sprint(d.Spec.Replicas),
+	}
+	if d.Spec.ILMPolicy != "" {
+		want["index.lifecycle.name"] = d.Spec.ILMPolicy
+	}
+	for _, k := range []string{"index.lifecycle.name", "index.number_of_replicas", "index.number_of_shards"} {
+		w, ok := want[k]
+		if !ok {
+			continue
+		}
+		if l := live[k]; l != w {
+			out = append(out, fmt.Sprintf("%s: approved %s, live %q", strings.TrimPrefix(k, "index."), w, l))
+		}
+	}
+	return out, nil
+}
+
+// flatten turns ES's nested or dotted settings into one "index.x.y" -> string
+// map, so both response shapes compare the same way.
+func flatten(prefix string, m map[string]any) map[string]string {
+	out := map[string]string{}
+	var walk func(p string, v any)
+	walk = func(p string, v any) {
+		if sub, ok := v.(map[string]any); ok {
+			for k, x := range sub {
+				if p == "" {
+					walk(k, x)
+				} else {
+					walk(p+"."+k, x)
+				}
+			}
+			return
+		}
+		key := p
+		if !strings.HasPrefix(key, "index.") {
+			key = "index." + key
+		}
+		out[key] = fmt.Sprint(v)
+	}
+	walk(prefix, m)
+	return out
+}
+
+var (
+	_ reconciler.Backend       = (*Backend)(nil)
+	_ reconciler.DriftDetector = (*Backend)(nil)
+)

@@ -49,4 +49,13 @@ func TestRealElasticsearchTemplateAppliesToNewIndices(t *testing.T) {
 		t.Fatalf("new index did not inherit approved settings: %s", s)
 	}
 	_, _, _ = b.do(ctx, http.MethodDelete, "/"+idx, nil)
+	// Drift against a real cluster, whose response shape differs from the fake.
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("fresh template drifted on a real cluster: %v %v", diffs, err)
+	}
+	d2 := d
+	d2.Spec.Replicas = 2 // pretend the approval said 2 while the cluster has 1
+	if diffs, err := b.Drift(ctx, d2); err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "number_of_replicas") {
+		t.Fatalf("expected one replicas drift, got %v (%v)", diffs, err)
+	}
 }

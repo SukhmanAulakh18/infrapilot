@@ -52,12 +52,13 @@ Each limit lists its impact and what would close it.
    and then write after a newer leader took over. Writes are idempotent and derived only from
    an approved request, so the worst case repeats authorized work. *Closes with:* a fence the
    backend itself enforces.
-5. **Drift is detected for Kafka topics only, and never repaired.** The reconciler reports when a
-   live topic's partitions, replication factor or configs differ from what was approved
-   (log line `DRIFT`, `Result.Drifted`). Elasticsearch templates and Redis keys have no drift
-   check, and repair is intentionally manual: partitions cannot shrink, replication changes
-   need reassignment, and overwriting an incident-time change silently would be worse.
-   *Closes with:* drift checks for the other backends and an approval-gated repair request.
+5. **Drift is detected for all three backends and never repaired.** The reconciler reports when a
+   live Kafka topic (partitions, replication, configs), Elasticsearch template (patterns,
+   shards, replicas, ILM reference) or Redis namespace (tenant, env, memory, eviction) differs
+   from what was approved (log line `DRIFT`, `Result.Drifted`). Repair is intentionally
+   manual: partitions cannot shrink, replication changes need reassignment, and overwriting an
+   incident-time change silently would be worse. Settings outside those listed, and resources
+   created outside this system, are not inspected. *Closes with:* an approval-gated repair request.
 6. **The leader lock uses a single Redis.** If Redis failover loses the key, two instances may
    briefly believe they lead. Fencing keeps this from corrupting state, but it is not a
    consensus lock.

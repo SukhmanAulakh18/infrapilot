@@ -27,7 +27,7 @@ containers in CI, but not yet against production-like clusters.
 | Leader election and fencing | `lock`, `redisstore` | Done | Real Redis: exclusivity, token rises on handover, owner-only release, 40-way contention |
 | Reconciler | `reconciler`, `runner`, `backends`, `cmd/infrapilot-reconciler` | Done | Property test converges under failures, crashes and stale instances; policy re-checked before apply; dead-letter after repeated failure |
 | Redis backend | `redisstore` | Verified | Real Redis locally and in CI; atomic fencing script |
-| Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired), Kafka only |
+| Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
 | Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI (not run locally or published) |
@@ -95,7 +95,7 @@ run (test data lacked a tier), replayed green, and was removed.
 Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstanding work:
 
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
-   add drift checks for Elasticsearch and Redis and an approval-gated repair.
+   add an approval-gated drift repair.
 2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. Accept tokens from an identity provider via JWKS, with key rotation.
 4. Publish the container image to a registry and sign it; add a Helm chart.
