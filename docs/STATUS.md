@@ -30,20 +30,20 @@ containers in CI, but not yet against production-like clusters.
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired), Kafka only |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; **image never built or scanned** |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI (not run locally or published) |
 
 ## Verification
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 111 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 127 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
-| Supply chain | CI `security` job | `govulncheck`, `gitleaks`, `semgrep`; actions pinned to commit SHAs |
+| Supply chain | CI `security` and `image` jobs | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-23 integration tests in total. Tests are mutation-checked: each safety rule below was
+24 integration tests in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |
@@ -98,6 +98,6 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
    add drift checks for Elasticsearch and Redis and an approval-gated repair.
 2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. Accept tokens from an identity provider via JWKS, with key rotation.
-4. Build, scan and publish the container image; add a Helm chart.
+4. Publish the container image to a registry and sign it; add a Helm chart.
 5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
 6. Optional: a language-model step that phrases explanations only.

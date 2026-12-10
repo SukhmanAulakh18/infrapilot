@@ -66,7 +66,9 @@ Each limit lists its impact and what would close it.
 8. **Placeholder economics.** Cluster capacity, tier quotas and unit prices are static
    placeholders, not live metrics.
 9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
-10. **The container image has not been built or scanned** in this environment.
+10. **The image is built and scanned in CI but not published or signed.** Trivy fails the build on
+    HIGH or CRITICAL findings that have a fix; unfixed findings are ignored. *Closes with:*
+    publishing to a registry with a signed provenance attestation.
 11. **Kafka and Elasticsearch backends are verified against real services in CI only**, not
     against multi-broker or multi-node clusters.
 12. **Incident triage runs on a simulator**, not on a live cluster.
