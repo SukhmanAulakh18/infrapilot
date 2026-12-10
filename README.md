@@ -148,6 +148,7 @@ Configuration is environment only. Secrets are never flags.
 
 | Variable | Used by | Meaning |
 |---|---|---|
+| `AUDIT_ANCHOR_FILE` | API | Append-only file of audit anchors; enables truncation detection. Put it outside the database owner's reach. |
 | `INFRAPILOT_PUBLIC_KEY` | API, MCP | Base64 Ed25519 public key; selects EdDSA, the server cannot mint tokens. Recommended. |
 | `INFRAPILOT_SECRET` | API, MCP, token tool | HS256 shared secret (32+ bytes) for development. Exactly one of this and the public key. |
 | `INFRAPILOT_PRIVATE_KEY` | token tool only | Base64 Ed25519 private key. Never give it to the server. |
@@ -234,7 +235,7 @@ already exists" as an error value rather than a response field.
 | Container image | Dockerfile written; not built or scanned in this environment. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
-Known limits (truncation of the newest audit entries, HS256 shared secret,
+Known limits (anchor storage location, HS256 shared secret,
 single-Redis lock, placeholder capacity and prices) are listed with their mitigations in
 [SECURITY.md](SECURITY.md). Do not describe InfraPilot as a production Kafka or Elasticsearch
 provisioner until the backends have been exercised against real clusters outside CI.
@@ -268,7 +269,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
    clusters, and add configuration drift detection and repair.
-2. Publish the audit chain's head hash outside the database to detect truncation.
+2. Ship audit anchors to retention-locked object storage (local anchor file exists).
 3. Accept tokens from an identity provider through a JWKS endpoint with key rotation (Ed25519 verification is already in place).
 4. Build and scan the container image in CI; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
