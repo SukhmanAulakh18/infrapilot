@@ -217,3 +217,38 @@ func setCtr(ds []doc, key string, val any) {
 		}
 	}
 }
+
+// Config consistency: a Deployment with more than one replica must be wired to
+// the shared Redis limiter, and the network policy must let it reach Redis.
+// (Docs say the in-memory limiter is per process; this keeps manifests honest.)
+func TestMultiReplicaDeploymentUsesSharedLimiterAndCanReachIt(t *testing.T) {
+	docs := load(t, "../../deploy/k8s")
+	replicas, hasRedisEnv, redisEgress := 0, false, false
+	for _, d := range docs {
+		switch d["kind"] {
+		case "Deployment":
+			replicas, _ = dig(d, "spec", "replicas").(int)
+			for _, c := range asList(dig(d, "spec", "template", "spec", "containers")) {
+				for _, e := range asList(dig(c, "env")) {
+					if dig(e, "name") == "REDIS_ADDR" {
+						hasRedisEnv = true
+					}
+				}
+			}
+		case "NetworkPolicy":
+			for _, r := range asList(dig(d, "spec", "egress")) {
+				for _, p := range asList(dig(r, "ports")) {
+					if dig(p, "port") == 6379 {
+						redisEgress = true
+					}
+				}
+			}
+		}
+	}
+	if replicas > 1 && !hasRedisEnv {
+		t.Error("multiple replicas but no REDIS_ADDR: the rate limiter would be per process")
+	}
+	if hasRedisEnv && !redisEgress {
+		t.Error("REDIS_ADDR is set but no network policy allows egress to Redis")
+	}
+}

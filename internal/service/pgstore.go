@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -76,6 +77,27 @@ func NewPGStore(ctx context.Context, dsn string) (*PGStore, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return &PGStore{pool}, nil
+}
+
+// LockSubmit takes a Postgres advisory lock on a dedicated connection. It is a
+// session lock, so if this process dies the database releases it by itself.
+func (s *PGStore) LockSubmit(ctx context.Context) (func(), error) {
+	c, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.Exec(ctx, `SELECT pg_advisory_lock(7002)`); err != nil {
+		c.Release()
+		return nil, err
+	}
+	return func() {
+		uctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := c.Exec(uctx, `SELECT pg_advisory_unlock(7002)`); err != nil {
+			c.Conn().Close(uctx) // closing the session releases the lock
+		}
+		c.Release()
+	}, nil
 }
 
 func (s *PGStore) Close() { s.pool.Close() }

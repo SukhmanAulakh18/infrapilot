@@ -2,3 +2,6 @@ bin/
 *.out
 .env
 graphify-out/
+
+# rapid counterexamples are local artefacts; commit one deliberately if it becomes a regression test
+**/testdata/rapid/

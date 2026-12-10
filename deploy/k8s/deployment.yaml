@@ -40,6 +40,10 @@ spec:
           env:
             - {name: LISTEN_ADDR, value: "0.0.0.0:8080"}
             - {name: METRICS_ADDR, value: "0.0.0.0:9090"}
+            # Shared rate limiter across both replicas (see SECURITY.md).
+            - {name: REDIS_ADDR, value: "redis.data.svc.cluster.local:6379"}
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: redis-password, optional: true}}
             - name: INFRAPILOT_SECRET
               valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: jwt-secret}}
             - name: DATABASE_URL

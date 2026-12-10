@@ -179,6 +179,13 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 	// together overflow the cluster.
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()
+	if sl, ok := s.store.(SubmitLocker); ok { // cross-replica exclusion
+		unlock, err := sl.LockSubmit(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
 	pl, err := s.evaluate(ctx, spec)
 	if err != nil {
 		return nil, err

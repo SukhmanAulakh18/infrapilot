@@ -22,6 +22,13 @@ type Store interface {
 	TierOf(ctx context.Context, tenant string) (string, bool, error)
 }
 
+// SubmitLocker is an optional Store capability: a lock shared by every API
+// replica that serializes "check capacity, then reserve". Without it, two
+// replicas could each see room for a request that together overflow the cluster.
+type SubmitLocker interface {
+	LockSubmit(ctx context.Context) (unlock func(), err error)
+}
+
 // MemStore is the in-memory Store used by tests and single-process dev.
 type MemStore struct {
 	mu    sync.Mutex
