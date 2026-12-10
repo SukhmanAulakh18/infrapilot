@@ -20,6 +20,13 @@ const MinSecretLen = 32
 
 var ErrInvalidToken = errors.New("invalid token")
 
+// MaxTTL is the longest lifetime a token may have (exp - iat). A leaked
+// signing secret would otherwise allow tokens valid for decades.
+const MaxTTL = 24 * time.Hour
+
+// clockSkew is how far in the future an iat may be to tolerate unsynced clocks.
+const clockSkew = time.Minute
+
 type Claims struct {
 	Sub    string      `json:"sub"`
 	Kind   rbac.Kind   `json:"kind"`
@@ -99,6 +106,12 @@ func (v *Verifier) Verify(token string) (rbac.Principal, error) {
 		return rbac.Principal{}, ErrInvalidToken
 	}
 	if c.Sub == "" || c.Iss != v.iss || c.Aud != v.aud || v.now().Unix() >= c.Exp {
+		return rbac.Principal{}, ErrInvalidToken
+	}
+	// Lifetime and issue-time sanity: exp must be after iat, the span must not
+	// exceed MaxTTL, and iat may not lie in the future beyond clock skew.
+	if c.Exp <= c.Iat || time.Duration(c.Exp-c.Iat)*time.Second > MaxTTL ||
+		time.Unix(c.Iat, 0).After(v.now().Add(clockSkew)) {
 		return rbac.Principal{}, ErrInvalidToken
 	}
 	switch c.Kind {
