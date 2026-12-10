@@ -81,6 +81,30 @@ Numbers here are from `go test -cover ./...` and `git log`; re-run them before q
 7. **My own wrong expectation:** a capacity test assumed unweighted fair share; weighted
    max-min correctly gave the tier-A tenant 2/3. The code was right, the test was wrong.
 
+## Review findings (an external read of the code) and what I verified
+
+All checked against the code, not taken on trust:
+
+1. **True, fixed (security):** `CanApprove` blocked only agent tokens, so a service-kind token
+   with an approver role could approve and count toward the prod quorum. Failing test first;
+   the fuzzer's cast had no service actor (a gap in my own evidence), now it does and the fuzzer
+   catches the old behaviour in about 13 runs.
+2. **True, fixed:** no way to obtain a token for the README demo. Added `cmd/infrapilot-token`.
+3. **True, harmless:** a stale rapid counterexample was committed. It replays green (it came from
+   my own early run with test data lacking a tier), so no reconciler bug. Deleted and ignored.
+4. **True, fixed:** manifests ran 2 replicas while docs said capacity and rate limiting were
+   per process. Now: Redis limiter wired (env + egress), a Postgres advisory lock makes the
+   capacity check cross-replica, and a test keeps replicas/env/policy consistent. Without the
+   lock two replicas overbooked in 3 of 3 runs.
+5. **True, fixed:** tokens had no maximum lifetime and `iat` was unchecked. Cap 24h, reject
+   future `iat`.
+6. **True/partly:** semgrep action is deprecated upstream (replaced by the pinned CLI); actions
+   pinned to commit SHAs; govulncheck pinned. Postgres/Redis tests now run in CI.
+
+Also found by the new CI integration job against a real broker: `kadm.CreateTopic` returns
+"topic already exists" as the error value, so a second apply failed. Fake-based tests could not
+have caught this.
+
 ## Done since the last status
 
 Stateful invariant fuzzer; hash-chained audit with verify endpoint and Postgres tamper test;
