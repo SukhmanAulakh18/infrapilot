@@ -78,10 +78,23 @@ func TestRealBrokerCreatesTopicWithApprovedConfig(t *testing.T) {
 		t.Fatalf("fresh topic drifted: %v %v", diffs, err)
 	}
 	changed := "1000"
-	if _, err := adm.AlterTopicConfigs(ctx, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "retention.ms", Value: &changed}}, name); err != nil {
+	resp, err := adm.AlterTopicConfigs(ctx, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "retention.ms", Value: &changed}}, name)
+	if err != nil {
 		t.Fatal(err)
 	}
-	diffs, err := b.Drift(ctx, d)
+	for _, r := range resp {
+		if r.Err != nil {
+			t.Fatalf("alter rejected by broker: %v", r.Err)
+		}
+	}
+	// the broker applies the change asynchronously; poll rather than assume it is instant
+	var diffs []string
+	for i := 0; i < 50; i++ {
+		if diffs, err = b.Drift(ctx, d); err != nil || len(diffs) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "retention.ms") {
 		t.Fatalf("expected exactly the retention drift, got %v (%v)", diffs, err)
 	}
