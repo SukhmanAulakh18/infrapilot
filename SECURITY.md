@@ -1,55 +1,67 @@
 # Security model and known limits
 
-This document states what InfraPilot defends against and, just as importantly,
-what it does not. Nothing here has been independently reviewed or penetration tested.
+This document states what InfraPilot defends against and, just as importantly, what it does
+not. The code has not been independently audited or penetration tested. Where a defence is
+backed by a test, the test is named so the claim can be checked.
 
-## Threat model
+## Security properties
 
-| Threat | Defence | Evidence |
+| Property | Mechanism | Evidence |
 |---|---|---|
-| Agent approves or applies its own work | No such tool; RBAC rejects agents for approve/apply regardless of claimed roles | rbac matrix, fuzzer invariant I3, mutation-checked |
-| Requester approves own request, or one person acts as two in prod | Separation of duties, distinct-approver quorum under a row lock | fuzzer I1, 30-way concurrent test on both stores |
-| Cross-tenant access or discovery | Wrong-tenant reads return "not found", never "forbidden" | fuzzer isolation check, quiz-verified behaviour |
-| Client picks a favourable tier | Tier is looked up server-side; it is never read from or written to JSON | `policy.Request.Tier` is `json:"-"`; source adapter re-attaches it |
-| Privilege confusion from role ordering | Any granting role wins | regression test for a real bug found in review |
-| Elasticsearch pattern smuggling (`acme-*,other-*`) | Each pattern validated against a strict tenant-prefixed regexp | regression test for a real bug found in review |
-| Prompt injection via logs, descriptions, resource names | Untrusted text is sanitized, truncated, flagged; decisions never read it | triage injection test |
-| Overbooking via concurrent submits | Check-and-reserve under a lock; pending counts as reserved | property test |
-| Rewriting or deleting audit history | Append-only trigger; hash chain detects what the trigger cannot (superuser) | Postgres tamper test |
-| Weakened deployment posture | Manifest invariants enforced in CI as tests | deploycheck + 7 negative cases |
-| Stale or crashed reconciler overwriting newer work | Fencing tokens; level-triggered convergence | reconciler property test |
-| Service or agent token used as an approver | `CanApprove` requires a human token; fuzzer includes a service-kind actor claiming every approver role | external-review finding; failing test first |
-| Long-lived or future-dated tokens | `exp - iat <= 24h`, `iat` not in the future (1 min skew) | auth tests |
-| Over-large or malformed requests | 64 KiB cap, strict JSON, per-subject rate limit that fails closed | httpapi tests |
+| Agents cannot approve or apply | No such MCP tool; RBAC rejects agent tokens for approve and apply whatever roles the token claims | RBAC matrix; invariant fuzzer; mutation-checked |
+| Only humans approve | `CanApprove` requires a human token, so service and agent tokens cannot approve or count toward the prod quorum | Regression test (failing before the fix); fuzzer includes a service actor claiming every approving role |
+| Separation of duties | Requester cannot approve; prod needs two distinct approvers under a row lock | Fuzzer; 30 concurrent approvers yield one winner on both stores |
+| Tenant isolation | Access to another tenant's resource returns "not found", never "forbidden" | Fuzzer isolation check; RBAC matrix |
+| Server-decided tier | Tier is read from the tenant record and is excluded from JSON in both directions; the reconciler re-attaches it | `policy.Request.Tier` is `json:"-"`; source adapter test |
+| Role-order independence | Any role that grants a permission wins | Regression test for a defect found in audit |
+| No pattern smuggling | Each Elasticsearch access pattern is validated individually against a tenant-prefixed expression | Regression test for a defect found in audit |
+| Prompt-injection resistance | Text written by users is sanitized, truncated and flagged before an agent sees it; decisions never read it | Triage injection test |
+| No capacity overbooking | Check-and-reserve is atomic in process and, with Postgres, across replicas by an advisory lock | Property test; two-replica integration test (overbooked in 3 of 3 runs without the lock) |
+| Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
+| Bounded token lifetime | `exp - iat` at most 24 hours; future `iat` rejected beyond one minute of skew | Auth tests |
+| Safe request handling | 64 KiB body cap, strict JSON, per-subject rate limit that fails closed | HTTP tests; Redis outage returns 503 |
+| Fenced reconciliation | Leader lock issues increasing tokens; backends reject lower tokens; policy is re-checked before every apply | Redis, lock and reconciler tests |
+| Hardened deployment | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy | Manifest posture tests, with seven weakened variants proven to fail |
 
-## Known limits (read these)
+## Known limits
 
-1. **Audit write is not atomic with the state change.** A crash between them can leave a
-   state change without its audit entry (or the reverse). Fix: write both in one
-   database transaction. Not done.
-2. **Truncating the newest audit entries is undetectable by the chain alone.** A valid
-   prefix is still a valid chain. The head hash must be published somewhere the database
-   owner cannot write (a separate log, object-lock bucket or ticket). Not implemented;
-   a test documents the limit.
-3. **Capacity check across replicas** is serialized by a Postgres advisory lock (tested: two replicas, 20 concurrent submits, exactly one accepted; without the lock it overbooked 3 of 3 runs). With the in-memory store (dev) it is per process only.
-4. **The in-memory rate limiter is per process and never evicts idle keys.** Set
-   `REDIS_ADDR` for the shared limiter; its Lua script is now tested against real Redis
-   (burst, fractional refill, 100-way atomicity, key expiry). A Redis outage makes the API
-   fail closed (requests rejected).
-5. **Fencing is check-then-write for Kafka and Elasticsearch** (the Redis backend fences atomically in a script). A paused old leader could pass the check and write after a newer leader took over; the writes are idempotent and derived only from an approved request, so the worst case repeats authorized work. Existing topics/templates with different settings are not repaired (no drift detection).
-5b. **Static cluster capacity.** Capacity, tier quotas and unit prices are placeholders,
-   not live metrics.
-6. **JWT is HS256 with a shared secret.** Anyone holding the secret can mint any identity
-   (tokens are capped at 24 hours, which limits but does not remove that). `cmd/infrapilot-token`
-   is a dev-only issuer. Production should use asymmetric keys from an identity provider.
-7. **No TLS termination in the binary**; it expects an ingress or mesh.
-8. **The container image has not been built or scanned** in this environment.
-9. **Only the Redis reconciler backend is proven end to end** (namespace registration with atomic
-   fencing, tested against real Redis). Kafka and Elasticsearch backends are not written, and
-   the Redis backend records approved limits rather than configuring a managed Redis service.
-10. **Approver agent check is redundant by design** in triage (RBAC already rejects agents);
-    removing the explicit check does not fail a test.
+Each limit lists its impact and what would close it.
 
-## Reporting
+1. **Audit write is not atomic with the state change.** A crash between them can leave a state
+   change without its audit entry, or the reverse. *Closes with:* writing both in one database
+   transaction.
+2. **Truncating the newest audit entries is undetectable by the chain alone.** A valid prefix
+   of a chain is still a valid chain. *Closes with:* publishing the head hash where the
+   database owner cannot write (a separate log, an object-lock bucket). A test documents this
+   limit.
+3. **HS256 with a shared secret.** Anyone holding the secret can mint any identity; the 24 hour
+   cap limits the window but does not remove the risk. `cmd/infrapilot-token` is a
+   development-only issuer. *Closes with:* asymmetric tokens from an identity provider, with
+   key rotation.
+4. **Fencing is check-then-write for Kafka and Elasticsearch.** The Redis backend fences
+   atomically in a script, but a paused old leader could pass the check on the other backends
+   and then write after a newer leader took over. Writes are idempotent and derived only from
+   an approved request, so the worst case repeats authorized work. *Closes with:* a fence the
+   backend itself enforces.
+5. **No configuration drift repair.** A topic or template that already exists with different
+   settings is treated as converged. *Closes with:* comparing and repairing live configuration.
+6. **The leader lock uses a single Redis.** If Redis failover loses the key, two instances may
+   briefly believe they lead. Fencing keeps this from corrupting state, but it is not a
+   consensus lock.
+7. **The in-memory store and rate limiter are single process.** Use Postgres and `REDIS_ADDR`
+   for anything with more than one replica; the manifests do.
+8. **Placeholder economics.** Cluster capacity, tier quotas and unit prices are static
+   placeholders, not live metrics.
+9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
+10. **The container image has not been built or scanned** in this environment.
+11. **Kafka and Elasticsearch backends are verified against real services in CI only**, not
+    against multi-broker or multi-node clusters.
+12. **Incident triage runs on a simulator**, not on a live cluster.
 
-This is a personal learning project. Open a GitHub issue; do not include real credentials.
+One mutation survives by design: removing triage's explicit "approver must be human" check
+changes nothing, because RBAC already rejects non-human approvers. Both layers are kept.
+
+## Reporting a vulnerability
+
+Please open a private security advisory on the GitHub repository, or an issue that contains no
+credentials or exploit details. This is a personal project maintained without a service level.

@@ -1,96 +1,265 @@
 # InfraPilot
 
-A self-service control plane for shared Kafka, Elasticsearch and Redis platforms.
-Teams (or their AI agents) request a topic, index or Redis namespace; InfraPilot
-authenticates, authorizes, policy-checks, capacity-checks, routes for approval
-(two people for prod), audits every decision, and hands approved work to an
-idempotent reconciler.
+[![CI](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml/badge.svg)](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 
-**Status: working control plane, simulated backends.** It decides, approves and
-audits for real. It does **not yet create real topics, indices or keys**: the
-reconciler runs against a fake backend and the incident-triage slice runs against a
-deterministic simulator. See [SECURITY.md](SECURITY.md) and
-[docs/STATUS.md](docs/STATUS.md) for the honest list of gaps.
+**A governed self-service control plane for shared Kafka, Elasticsearch and Redis platforms,
+built so that AI agents can propose infrastructure changes but only humans can approve them.**
 
-## What is distinctive
+Teams request a topic, an index template or a Redis namespace through a REST API or an MCP
+agent. InfraPilot authenticates the caller, authorizes the action, checks platform policy,
+quota and capacity, collects the right approvals (two distinct people for production), writes a
+tamper-evident audit record, and hands approved work to an idempotent, leader-elected
+reconciler that applies it.
 
-| Property | How it is shown |
+> **Project status: working control plane, partially verified backends.** The governance core
+> is complete and heavily tested. Kafka and Elasticsearch provisioning is implemented and
+> exercised against real service containers in CI, but has not been run against production-like
+> clusters. See [Verification status](#verification-status) before quoting any capability.
+
+---
+
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [How a request flows](#how-a-request-flows)
+- [Design principles](#design-principles)
+- [Quick start](#quick-start)
+- [API](#api)
+- [Configuration](#configuration)
+- [Architecture](#architecture)
+- [Quality and evidence](#quality-and-evidence)
+- [Verification status](#verification-status)
+- [Repository layout](#repository-layout)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+
+## Why this exists
+
+Shared messaging, search and cache clusters are efficient, and dangerous: one team's
+misconfigured topic, runaway index or unbounded cache can degrade everyone else's workloads.
+The usual control is a ticket queue, which is slow, inconsistent and hard to audit. Replacing
+it with self-service only works if the platform team can trust the guardrails, and if AI agents
+(which are increasingly the ones filing requests) are structurally prevented from approving or
+applying their own work.
+
+InfraPilot is a small, readable implementation of those guardrails.
+
+## How a request flows
+
+```mermaid
+flowchart LR
+    A[REST / MCP agent] --> B[Authenticate<br/>signed token, 24h max]
+    B --> C[Authorize<br/>RBAC + tenant isolation]
+    C --> D[Policy<br/>Kafka / ES / Redis rules]
+    D --> E[Quota, capacity<br/>fair share, cost]
+    E --> F[Approval<br/>1 non-prod, 2 prod]
+    F --> G[(Postgres<br/>hash-chained audit)]
+    G --> H[Reconciler<br/>leader lock + fencing]
+    H --> K[Kafka]
+    H --> L[Elasticsearch]
+    H --> M[Redis]
+```
+
+Every allow and deny, including reads of the audit log itself, is recorded. Every denial
+carries a concrete, actionable fix.
+
+## Design principles
+
+| Principle | What it means here |
 |---|---|
-| Agents can never approve or apply | No such MCP tool exists; RBAC also rejects the agent kind even if a token *claims* an approver role. A **stateful fuzzer** drives random action sequences across 12 actors and checks the invariants after every step. |
-| Prod needs two distinct approvers, neither the requester | Same fuzzer, plus 30 concurrent approvers on both the in-memory and the Postgres store produce exactly one winner. |
-| Audit history is tamper-evident | SHA-256 hash chain; a Postgres test disables the append-only trigger as superuser, edits a row, and `verify` pinpoints it. The server re-verifies every 5 minutes and exports a gauge with a paging alert. |
-| Denials explain themselves | Every policy, quota or capacity denial carries a concrete `fix`, including the tenant's weighted max-min fair share under contention. |
-| Untrusted text cannot steer agents | Text written by other users reaches agents only as sanitized, truncated, flagged data. A test proves an injected log line changes nothing in the triage decision. |
-| Deployment posture is a test | Manifests are checked for restricted Pod Security, no SA token, read-only rootfs, dropped capabilities, default-deny network policy. The checker is itself shown to fail on 7 weakened variants. |
-| Tests are shown to be able to fail | The fuzzer, reconciler, triage and manifest checks were each **mutation-checked**: deliberately breaking a rule fails a test. |
+| **Agents propose, humans approve** | Agent tokens cannot hold approve or apply permissions, and the MCP server exposes no such tool. A service token cannot approve either. Approval requires a human identity. |
+| **Separation of duties** | Nobody approves their own request. Production needs two distinct approvers, neither the requester. |
+| **Deny by default** | A token that lists no environments can use none. Unknown tenants, types and tiers are refusals. |
+| **Tenants cannot see each other** | Access to another tenant's resource returns "not found", never "forbidden", so existence is not leaked. |
+| **Decisions are deterministic** | Policy, capacity, fair share and incident triage are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
+| **Level-triggered reconciliation** | The reconciler compares desired and actual state on every pass and holds no memory it depends on, so crashes and restarts converge. |
+| **Fenced writes** | Leadership is a Redis lock that issues monotonically increasing fencing tokens; backends reject writes from stale leaders. |
+| **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server re-verifies the chain every five minutes and alerts if it breaks. |
 
-## Architecture
+## Quick start
 
-```
- REST API ──┐                       ┌─ policy (Kafka/ES/Redis rules, with fixes)
- CLI ───────┼─► auth (JWT) ─► rbac ─┼─ capacity + quota + weighted max-min fair share
- MCP agent ─┘    rate limit         ├─ cost showback
-                                     └─ approval workflow (1 non-prod / 2 prod, expiry)
-                                              │ every allow/deny
-                                              ▼
-              Store (memory | Postgres: row-locked updates, append-only hash-chained audit)
-                                              │ approved requests
-                                              ▼
-              reconciler (level-triggered, idempotent, fenced, policy re-check, dead-letter)
-                                              ▼
-                                  Kafka / Elasticsearch / Redis   (simulated today)
-```
-
-Packages: `rbac`, `auth`, `policy`, `alloc` (fair share), `placement` (rack-aware
-bin packing), `cost`, `forecast` (Holt-Winters), `sizing` (Little's law), `ratelimit`,
-`service`, `httpapi`, `mcpserver`, `metrics`, `reconciler`, `triage`, `deploycheck`.
-Design rationale and rejected alternatives: [docs/DESIGN.md](docs/DESIGN.md).
-
-## Run it
+Requires Go 1.27 or newer. The default configuration uses an in-memory store and is for local
+development only.
 
 ```bash
-export INFRAPILOT_SECRET="$(openssl rand -hex 32)"   # >= 32 bytes, required
-go run ./cmd/infrapilot                              # in-memory store, dev only
-# DATABASE_URL=postgres://... switches to Postgres; REDIS_ADDR=... shares the rate limiter
-# API on 127.0.0.1:8080, /metrics on 127.0.0.1:9090 (a separate port by design)
+export INFRAPILOT_SECRET="$(openssl rand -hex 32)"    # at least 32 bytes
+go run ./cmd/infrapilot
+# API:     http://127.0.0.1:8080
+# Metrics: http://127.0.0.1:9090/metrics   (separate port by design)
 ```
 
-In another terminal, mint a dev-only token and call it:
+Mint a development token and ask the platform to plan a request:
 
 ```bash
 TOKEN=$(go run ./cmd/infrapilot-token -sub dana -roles tenant-developer -tenant acme)
+
 curl -s -X POST localhost:8080/v1/plan -H "Authorization: Bearer $TOKEN" -d '{
-  "type":"kafka_topic","tenant":"acme","env":"prod","name":"acme.orders.events",
-  "partitions":6,"replication_factor":1,"min_isr":1,"retention_days":7,"cleanup_policy":"delete"}'
-# -> denied, with a concrete fix for each violation
+  "type": "kafka_topic", "tenant": "acme", "env": "prod", "name": "acme.orders.events",
+  "partitions": 6, "replication_factor": 1, "min_isr": 1,
+  "retention_days": 7, "cleanup_policy": "delete"
+}'
 ```
+
+The response denies the request and explains each violation with a fix (production topics
+require replication factor 3 and `min.insync.replicas` of 2). `infrapilot-token` is a
+development tool: anyone who can run it holds the signing secret and can forge any identity.
+
+## API
+
+All endpoints except `/healthz` require `Authorization: Bearer <token>`. Request bodies are
+strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fails closed.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /v1/plan` | Dry run: policy, quota, capacity, fair share and cost showback, with fixes for any denial. |
+| `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
+| `GET /v1/requests/{id}` | Request status and approvers. |
+| `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
+| `GET /v1/audit` | Read the audit log (auditor role). |
+| `GET /v1/audit/verify` | Walk the hash chain and report the first inconsistency, if any. |
+| `GET /healthz` | Liveness. |
+
+The MCP server (`cmd/infrapilot-mcp`) exposes seven tools to an agent acting for one identity:
+`list_my_resources`, `check_quota`, `plan_request`, `explain_denial`, `forecast_capacity`,
+`submit_request`, `request_status`. There is no approve, apply or delete tool, and a test pins
+the tool list.
+
+## Configuration
+
+Configuration is environment only. Secrets are never flags.
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `INFRAPILOT_SECRET` | API, MCP, token tool | Signing secret, at least 32 bytes. Required. |
+| `DATABASE_URL` | API, reconciler | Postgres DSN. API falls back to an in-memory store if unset (dev only). |
+| `REDIS_ADDR`, `REDIS_PASSWORD` | API, reconciler | Shared rate limiter, leader lock, fencing and Redis namespaces. |
+| `LISTEN_ADDR`, `METRICS_ADDR` | API | Defaults `127.0.0.1:8080` and `127.0.0.1:9090`. |
+| `KAFKA_BROKERS` | reconciler | Comma-separated brokers. Kafka requests dead-letter if unset. |
+| `ES_URL`, `ES_API_KEY` | reconciler | Elasticsearch endpoint and optional API key. |
+| `RECONCILE_INTERVAL`, `INSTANCE_ID` | reconciler | Default `15s` and `hostname-pid`. |
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Entry
+      REST[cmd/infrapilot<br/>REST API + metrics]
+      MCP[cmd/infrapilot-mcp<br/>agent tools]
+    end
+    subgraph Core[Governance core]
+      AUTH[auth]-->RBAC[rbac]-->POL[policy]
+      POL-->CAP[capacity / quota<br/>alloc / cost]
+      CAP-->SVC[service<br/>workflow + audit]
+    end
+    subgraph State
+      PG[(Postgres<br/>row locks, append-only audit)]
+      RD[(Redis<br/>limiter, lock, fence)]
+    end
+    subgraph Apply[cmd/infrapilot-reconciler]
+      RUN[runner<br/>leader gate] --> REC[reconciler] --> RT[backends router]
+    end
+    REST --> AUTH
+    MCP --> AUTH
+    SVC --> PG
+    REST -.rate limit.-> RD
+    PG --> REC
+    RUN -.lock.-> RD
+    RT --> KB[kafkastore]
+    RT --> EB[esstore]
+    RT --> RB[redisstore]
+```
+
+Supporting packages: `placement` (rack-aware bin packing), `forecast` (Holt-Winters with
+prediction intervals), `sizing` (Little's law), `triage` (consumer-lag investigation),
+`metrics` (Prometheus text format), `deploycheck` (turns the Kubernetes security posture into
+tests).
+
+## Quality and evidence
+
+The test suite is designed to show that the safety properties hold and that the tests can fail.
+
+| Technique | What it covers |
+|---|---|
+| **Stateful invariant fuzzing** | `rapid` drives random sequences of submits, approvals, clock jumps and reads across 13 actors (including an agent and a service token claiming every approving role), asserting after every step that approval rules, tenant isolation and audit completeness hold. |
+| **Mutation checking** | Rules were deliberately broken (self-approval, agent approval, prod quorum, fencing, hard bounds, leader token, cross-replica lock) to confirm a test fails each time. |
+| **Concurrency tests on real databases** | 30 concurrent approvers yield exactly one winner on both stores. Two API replicas submitting 20 concurrent requests accept exactly one that fits. 40 concurrent audit writers produce one valid chain. |
+| **Tamper tests** | A Postgres superuser disables the append-only trigger and edits history; verification pinpoints the entry. |
+| **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
+| **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
+
+Current counts: 111 unit test results (including subtests) and 23 integration tests across
+Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
-go test -race ./...            # unit + property + fuzzer tests, no services needed
-./scripts/pg-test.sh -v        # Postgres tests in a throwaway container (local image)
-./scripts/redis-test.sh -v     # Redis limiter, lock and backend tests (local image)
-./scripts/e2e-test.sh -v       # submit -> approve -> leader reconciles, Postgres + Redis
+go test -race ./...             # unit, property and fuzz tests; no services needed
+./scripts/pg-test.sh            # Postgres integration (throwaway container)
+./scripts/redis-test.sh         # Redis limiter, lock, fencing, backend
+./scripts/e2e-test.sh           # submit -> approve -> leader reconciles (Postgres + Redis)
 ```
 
-CI also runs Kafka and Elasticsearch integration tests against real service
-containers (the `integration` job); those two have not been run on a developer
-machine. Tokens live at most 24 hours (`auth.MaxTTL`).
+CI runs all of the above, plus Kafka and Elasticsearch integration tests, `govulncheck`,
+`gitleaks` and `semgrep`, with third-party actions pinned to commit SHAs. Integration tests
+have found real defects that fake-based tests could not, for example Kafka returning "topic
+already exists" as an error value rather than a response field.
 
-Numbers you can regenerate: `go test -v ./... | grep -c -- '--- PASS'` gives 91
-results (including subtests), plus 6 Postgres integration tests. Benchmarks on
-packing and forecasting use **synthetic** workloads and say so in `docs/DESIGN.md`.
+## Verification status
 
-## Real vs simulated (read before quoting this)
-
-| Part | State |
+| Component | State |
 |---|---|
-| Control plane: auth, RBAC, policy, quota, capacity, approvals, audit | Real, unit and property tested, Postgres-tested |
-| Redis: shared rate limiter, leader lock, fencing, namespace backend | Real, tested against real Redis |
-| Kafka topic backend, Elasticsearch index-template backend | Written; unit-tested with fakes; real-service tests run in CI only |
-| Reconciler binary (`cmd/infrapilot-reconciler`) | Builds; the Redis path is proven end to end, Kafka/ES paths rely on CI |
-| Incident triage | Runs on a deterministic simulator, not a live cluster |
-| Container image | Dockerfile written, never built here |
-| Language model | None is called anywhere |
+| Authentication, RBAC, policy, quota, capacity, approvals, audit chain | Implemented. Unit, property and Postgres tested. |
+| Redis rate limiter, leader lock, fencing, namespace backend | Implemented. Tested against real Redis locally and in CI. |
+| Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. No drift repair. |
+| Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
+| Incident triage | Runs on a deterministic simulator, not a live cluster. |
+| Container image | Dockerfile written; not built or scanned in this environment. |
+| Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
-Do not describe this as a Kafka or Elasticsearch provisioner until those two
-backends have been exercised against real clusters outside CI.
+Known limits (audit atomicity, truncation of the newest audit entries, HS256 shared secret,
+single-Redis lock, placeholder capacity and prices) are listed with their mitigations in
+[SECURITY.md](SECURITY.md). Do not describe InfraPilot as a production Kafka or Elasticsearch
+provisioner until the backends have been exercised against real clusters outside CI.
+
+## Repository layout
+
+```
+cmd/
+  infrapilot/              REST API server (+ /metrics on a separate port)
+  infrapilot-mcp/          MCP server exposing agent tools for one identity
+  infrapilot-reconciler/   leader-elected reconciler for Kafka, Elasticsearch, Redis
+  infrapilot-token/        development-only token issuer
+internal/
+  rbac, auth, policy       identity, permissions, platform rules
+  service, httpapi         workflow, audit chain, REST handlers
+  alloc, cost, placement,
+  forecast, sizing         fair share, showback, packing, forecasting, consumer sizing
+  reconciler, runner,
+  lock, backends           level-triggered applying, leader gating, fencing
+  redisstore, kafkastore,
+  esstore                  real backend adapters
+  triage                   consumer-lag investigation and bounded executor
+  mcpserver, metrics,
+  ratelimit, deploycheck   agent tools, Prometheus, limiter, manifest posture tests
+deploy/                    hardened Kubernetes manifests, Prometheus SLO alerts
+scripts/                   throwaway-container integration test runners
+docs/                      DESIGN.md (decisions), STATUS.md (progress and findings)
+```
+
+## Roadmap
+
+1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
+   clusters, and add configuration drift detection and repair.
+2. Write the audit entry in the same database transaction as the state change, and publish the
+   chain's head hash outside the database to detect truncation.
+3. Replace the shared-secret HS256 tokens with asymmetric tokens from an identity provider.
+4. Build and scan the container image in CI; add a Helm chart.
+5. Optional language-model step that only phrases explanations, with the deterministic report
+   as the fallback.
+
+## Documentation
+
+- [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
+- [docs/STATUS.md](docs/STATUS.md): progress, review findings and what remains.
+- [SECURITY.md](SECURITY.md): threat model and known limits.
+
+No open-source licence has been selected yet; until one is added, all rights are reserved.
