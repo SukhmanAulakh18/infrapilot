@@ -139,7 +139,7 @@ func scan(row scanner) (Request, error) {
 	return r, nil
 }
 
-func (s *PGStore) CreateRequest(ctx context.Context, r *Request) error {
+func (s *PGStore) CreateRequest(ctx context.Context, r *Request, audit func(Request) AuditEntry) error {
 	var n int64
 	if err := s.pool.QueryRow(ctx, `SELECT nextval('request_seq')`).Scan(&n); err != nil {
 		return err
@@ -152,9 +152,21 @@ func (s *PGStore) CreateRequest(ctx context.Context, r *Request) error {
 	if r.Approvers == nil {
 		r.Approvers = []string{}
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO requests(`+cols+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		r.ID, r.Tenant, r.Requester, spec, string(r.Status), r.Approvers, r.Needed, r.Created, r.Expires)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if _, err = tx.Exec(ctx, `INSERT INTO requests(`+cols+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		r.ID, r.Tenant, r.Requester, spec, string(r.Status), r.Approvers, r.Needed, r.Created, r.Expires); err != nil {
+		return err
+	}
+	if audit != nil {
+		if err := appendAuditTx(ctx, tx, audit(*r)); err != nil {
+			return err // the INSERT rolls back with the transaction
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *PGStore) GetRequest(ctx context.Context, id string) (Request, bool, error) {
@@ -167,7 +179,7 @@ func (s *PGStore) GetRequest(ctx context.Context, id string) (Request, bool, err
 
 // UpdateRequest locks the row (SELECT ... FOR UPDATE) for the duration of fn,
 // so concurrent approvals serialize even across API replicas.
-func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request) error) (Request, error) {
+func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request) error, audit func(Request) *AuditEntry) (Request, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Request{}, err
@@ -191,6 +203,13 @@ func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request
 		id, spec, string(r.Status), r.Approvers); err != nil {
 		return Request{}, err
 	}
+	if audit != nil {
+		if e := audit(r); e != nil {
+			if err := appendAuditTx(ctx, tx, *e); err != nil {
+				return Request{}, err // the UPDATE rolls back with the transaction
+			}
+		}
+	}
 	return r, tx.Commit(ctx)
 }
 
@@ -211,27 +230,39 @@ func (s *PGStore) ListRequests(ctx context.Context) ([]Request, error) {
 	return out, rows.Err()
 }
 
-// AppendAudit extends the hash chain. An advisory transaction lock serializes
-// appenders so two replicas cannot both link to the same previous entry.
-func (s *PGStore) AppendAudit(ctx context.Context, e AuditEntry) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
+// appendAuditTx extends the hash chain inside tx. An advisory transaction lock
+// serializes appenders so two replicas cannot both link to the same previous
+// entry; it is held until the surrounding transaction ends.
+func appendAuditTx(ctx context.Context, tx pgx.Tx, e AuditEntry) error {
+	if !validOutcome(e.Outcome) {
+		return fmt.Errorf("%w: invalid audit outcome %q", ErrAuditWrite, e.Outcome)
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7001)`); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrAuditWrite, err)
 	}
 	var prev string
-	err = tx.QueryRow(ctx, `SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev)
+	err := tx.QueryRow(ctx, `SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		return fmt.Errorf("%w: %v", ErrAuditWrite, err)
 	}
 	e.TS = NormalizeTS(e.TS)
 	e.PrevHash = prev
 	e.Hash = ChainHash(prev, e)
 	if _, err := tx.Exec(ctx, `INSERT INTO audit(ts,actor,action,target,outcome,request_id,detail,prev_hash,hash)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, e.TS, e.Actor, e.Action, e.Target, e.Outcome, e.RequestID, e.Detail, e.PrevHash, e.Hash); err != nil {
+		return fmt.Errorf("%w: %v", ErrAuditWrite, err)
+	}
+	return nil
+}
+
+// AppendAudit writes a standalone audit entry (denials, reads) in its own transaction.
+func (s *PGStore) AppendAudit(ctx context.Context, e AuditEntry) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if err := appendAuditTx(ctx, tx, e); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

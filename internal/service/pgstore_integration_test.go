@@ -129,7 +129,7 @@ func TestPGUnknownTenantAndMissingRequest(t *testing.T) {
 	if _, ok, err := st.GetRequest(ctx, "req-9999999"); ok || err != nil {
 		t.Errorf("missing request: %v %v", ok, err)
 	}
-	if _, err := st.UpdateRequest(ctx, "req-9999999", func(*Request) error { return nil }); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateRequest(ctx, "req-9999999", func(*Request) error { return nil }, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update missing: %v", err)
 	}
 }
@@ -173,6 +173,16 @@ func TestPGSuperuserTamperingIsDetected(t *testing.T) {
 		t.Fatal("chain should start intact")
 	}
 	victim := es[len(es)-3].ID
+	origActor := es[len(es)-3].Actor
+	t.Cleanup(func() { // leave the shared database with an intact chain for other tests
+		for _, q := range []string{
+			`ALTER TABLE audit DISABLE TRIGGER audit_no_update`,
+			fmt.Sprintf(`UPDATE audit SET actor='%s' WHERE id=%d`, origActor, victim),
+			`ALTER TABLE audit ENABLE TRIGGER audit_no_update`,
+		} {
+			_, _ = st.pool.Exec(context.Background(), q)
+		}
+	})
 	for _, q := range []string{
 		`ALTER TABLE audit DISABLE TRIGGER audit_no_update`,
 		fmt.Sprintf(`UPDATE audit SET actor='mallory' WHERE id=%d`, victim),
@@ -223,5 +233,48 @@ func TestPGCapacityCannotBeOverbookedAcrossReplicas(t *testing.T) {
 	wg.Wait()
 	if ok != 1 {
 		t.Fatalf("%d requests accepted across replicas; exactly 1 fits", ok)
+	}
+}
+
+// The same atomicity guarantee on the real database: an audit entry the
+// database refuses (CHECK constraint) must roll back the request or approval it
+// belonged to.
+func TestPGStateChangeRollsBackWhenAuditIsRejected(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	before, _ := st.ListRequests(ctx)
+	es0, _ := st.ListAudit(ctx)
+	auditBefore := len(es0)
+	bad := func(Request) AuditEntry {
+		return AuditEntry{TS: time.Now(), Actor: "x", Action: "submit", Target: "t", Outcome: "bogus"}
+	}
+	r := &Request{Tenant: "acme", Requester: "dana", Spec: goodSpec(policy.Dev), Status: PendingApproval, Needed: 1, Created: time.Now(), Expires: time.Now().Add(time.Hour)}
+	if err := st.CreateRequest(ctx, r, bad); !errors.Is(err, ErrAuditWrite) {
+		t.Fatalf("err=%v", err)
+	}
+	if after, _ := st.ListRequests(ctx); len(after) != len(before) {
+		t.Fatalf("request persisted without its audit entry (%d -> %d)", len(before), len(after))
+	}
+
+	ok := &Request{Tenant: "acme", Requester: "dana", Spec: goodSpec(policy.Dev), Status: PendingApproval, Needed: 1, Created: time.Now(), Expires: time.Now().Add(time.Hour)}
+	if err := st.CreateRequest(ctx, ok, func(c Request) AuditEntry {
+		return AuditEntry{TS: time.Now(), Actor: "dana", Action: "submit", Target: "t", Outcome: "allow", RequestID: c.ID}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := st.UpdateRequest(ctx, ok.ID, func(w *Request) error { w.Status = Approved; return nil },
+		func(Request) *AuditEntry {
+			return &AuditEntry{TS: time.Now(), Actor: "pat", Action: "approve", Target: "t", Outcome: "bogus"}
+		})
+	if !errors.Is(err, ErrAuditWrite) {
+		t.Fatalf("err=%v", err)
+	}
+	if got, _, _ := st.GetRequest(ctx, ok.ID); got.Status != PendingApproval {
+		t.Fatalf("status %s: the approval was not rolled back", got.Status)
+	}
+	// Only the one valid submit entry was added; the two rejected entries left no trace.
+	es, _ := st.ListAudit(ctx)
+	if len(es) != auditBefore+1 {
+		t.Fatalf("audit entries %d -> %d, want exactly +1", auditBefore, len(es))
 	}
 }

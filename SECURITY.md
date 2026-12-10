@@ -17,6 +17,7 @@ backed by a test, the test is named so the claim can be checked.
 | No pattern smuggling | Each Elasticsearch access pattern is validated individually against a tenant-prefixed expression | Regression test for a defect found in audit |
 | Prompt-injection resistance | Text written by users is sanitized, truncated and flagged before an agent sees it; decisions never read it | Triage injection test |
 | No capacity overbooking | Check-and-reserve is atomic in process and, with Postgres, across replicas by an advisory lock | Property test; two-replica integration test (overbooked in 3 of 3 runs without the lock) |
+| Audit tied to state | Submit, approve and expire write the audit entry in the same transaction as the change; a rejected entry rolls the change back | Unit and Postgres tests; mutation-checked |
 | Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
 | Bounded token lifetime | `exp - iat` at most 24 hours; future `iat` rejected beyond one minute of skew | Auth tests |
 | Safe request handling | 64 KiB body cap, strict JSON, per-subject rate limit that fails closed | HTTP tests; Redis outage returns 503 |
@@ -27,9 +28,11 @@ backed by a test, the test is named so the claim can be checked.
 
 Each limit lists its impact and what would close it.
 
-1. **Audit write is not atomic with the state change.** A crash between them can leave a state
-   change without its audit entry, or the reverse. *Closes with:* writing both in one database
-   transaction.
+1. **Denials and reads are audited in a separate transaction from the request.** Writes that
+   change state (submit, approve, expire) now commit their audit entry in the same transaction,
+   so a crash cannot leave a state change without its entry. A denial has no state change to
+   keep consistent, but a crash between a denial and its entry would lose that entry. *Closes
+   with:* an outbox or write-ahead record for denials.
 2. **Truncating the newest audit entries is undetectable by the chain alone.** A valid prefix
    of a chain is still a valid chain. *Closes with:* publishing the head hash where the
    database owner cannot write (a separate log, an object-lock bucket). A test documents this
