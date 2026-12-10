@@ -100,5 +100,4 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 4. Replace shared-secret HS256 with asymmetric tokens from an identity provider.
 5. Build, scan and publish the container image; add a Helm chart.
 6. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
-7. Choose and add an open-source licence.
-8. Optional: a language-model step that phrases explanations only.
+7. Optional: a language-model step that phrases explanations only.

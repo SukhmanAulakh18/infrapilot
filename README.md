@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml/badge.svg)](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
 **A governed self-service control plane for shared Kafka, Elasticsearch and Redis platforms,
 built so that AI agents can propose infrastructure changes but only humans can approve them.**
@@ -262,4 +263,4 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 - [docs/STATUS.md](docs/STATUS.md): progress, review findings and what remains.
 - [SECURITY.md](SECURITY.md): threat model and known limits.
 
-No open-source licence has been selected yet; until one is added, all rights are reserved.
+Released under the [MIT License](LICENSE).
