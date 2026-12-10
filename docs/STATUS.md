@@ -96,7 +96,7 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
    add configuration drift detection and repair.
-2. Publish the audit chain head outside the database to detect truncation.
+2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. Accept tokens from an identity provider via JWKS, with key rotation.
 4. Build, scan and publish the container image; add a Helm chart.
 5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.

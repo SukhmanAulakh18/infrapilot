@@ -41,26 +41,47 @@ func env(k, def string) string {
 // verifyLoop re-verifies the audit hash chain periodically and exports the
 // result, so a tampered history raises an alert instead of waiting for a human
 // to ask. The verifier is an internal read-only auditor identity.
-func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger) {
+func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger, anchorPath string) {
 	p := rbac.Principal{Subject: "system:audit-verifier", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.Auditor}, Envs: rbac.AllEnvs}
+	af := service.AnchorFile{Path: anchorPath}
 	tick := time.NewTicker(5 * time.Minute)
 	defer tick.Stop()
 	for {
-		res, err := svc.VerifyAudit(ctx, p)
-		switch {
-		case err != nil:
-			log.Error("audit verify failed to run", "err", err)
-		case !res.OK:
-			reg.SetGauge("infrapilot_audit_chain_ok", 0)
-			log.Error("AUDIT CHAIN BROKEN", "first_bad_index", res.FirstBad, "reason", res.Reason)
-		default:
-			reg.SetGauge("infrapilot_audit_chain_ok", 1)
-			reg.SetGauge("infrapilot_audit_entries", float64(res.Count))
-		}
+		verifyOnce(ctx, svc, p, af, anchorPath != "", reg, log)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// verifyOnce walks the chain, checks it against previously recorded anchors
+// (when configured) and records a new anchor if the chain grew.
+func verifyOnce(ctx context.Context, svc *service.Service, p rbac.Principal, af service.AnchorFile, anchored bool, reg *metrics.Registry, log *slog.Logger) {
+	entries, err := svc.Audit(ctx, p)
+	if err != nil {
+		log.Error("audit verify failed to run", "err", err)
+		return
+	}
+	var anchors []service.Anchor
+	if anchored {
+		if anchors, err = af.Load(); err != nil {
+			log.Error("cannot read audit anchors", "err", err)
+			return
+		}
+	}
+	res := service.CheckAnchors(entries, anchors)
+	if !res.OK {
+		reg.SetGauge("infrapilot_audit_chain_ok", 0)
+		log.Error("AUDIT CHAIN BROKEN", "first_bad_index", res.FirstBad, "reason", res.Reason)
+		return
+	}
+	reg.SetGauge("infrapilot_audit_chain_ok", 1)
+	reg.SetGauge("infrapilot_audit_entries", float64(res.Count))
+	if anchored && res.Count > 0 && (len(anchors) == 0 || anchors[len(anchors)-1].Count < res.Count) {
+		if err := af.Append(service.Anchor{Count: res.Count, Head: res.Head, At: time.Now().UTC()}); err != nil {
+			log.Error("cannot record audit anchor", "err", err)
 		}
 	}
 }
@@ -110,7 +131,7 @@ func run(log *slog.Logger) error {
 	mux.Handle("GET /metrics", reg.Handler())
 	metSrv := &http.Server{Addr: env("METRICS_ADDR", "127.0.0.1:9090"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
-	go verifyLoop(ctx, svc, reg, log)
+	go verifyLoop(ctx, svc, reg, log, os.Getenv("AUDIT_ANCHOR_FILE"))
 
 	errc := make(chan error, 2)
 	for _, s := range []*http.Server{apiSrv, metSrv} {
