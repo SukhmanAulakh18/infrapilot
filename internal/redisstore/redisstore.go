@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/redis/go-redis/v9"
 
@@ -74,7 +75,34 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	return errors.New("unexpected script result")
 }
 
-var _ reconciler.Backend = (*Backend)(nil)
+// Drift lists how a live namespace hash differs from the approved limits. A
+// missing field counts as drift. Detection only.
+func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, error) {
+	live, err := b.R.HGetAll(ctx, key(d)).Result()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	check := func(field, want string) {
+		if got, ok := live[field]; !ok || got != want {
+			out = append(out, fmt.Sprintf("%s: approved %q, live %q", field, want, got))
+		}
+	}
+	check("tenant", d.Spec.Tenant)
+	check("env", string(d.Spec.Env))
+	check("eviction", d.Spec.EvictionPolicy)
+	// memory is compared numerically: "4" and "4.0" are the same limit
+	got, perr := strconv.ParseFloat(live["max_memory_gb"], 64)
+	if perr != nil || got != d.Spec.MaxMemoryGB {
+		out = append(out, fmt.Sprintf("max_memory_gb: approved %v, live %q", d.Spec.MaxMemoryGB, live["max_memory_gb"]))
+	}
+	return out, nil
+}
+
+var (
+	_ reconciler.Backend       = (*Backend)(nil)
+	_ reconciler.DriftDetector = (*Backend)(nil)
+)
 
 // Fence is the shared, atomic fencing store used by every backend.
 type Fence struct {

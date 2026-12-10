@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -206,5 +207,53 @@ func TestReconcilerConvergesAgainstRealRedis(t *testing.T) {
 	}
 	if res, _ := r1.Pass(ctx); !res.Fenced && len(res.Applied) != 0 {
 		t.Fatalf("old instance must not write: %+v", res)
+	}
+}
+
+func TestDriftIsReportedForEditedNamespaceAndNotRepaired(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	d := reconciler.Desired{ID: "req-1", Spec: redisSpec("drift")}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("fresh namespace drifted: %v %v", diffs, err)
+	}
+	k := "ph:ns:acme:acme:drift"
+	c.HSet(ctx, k, "max_memory_gb", "64", "eviction", "noeviction")
+	c.HDel(ctx, k, "env")
+	diffs, err := b.Drift(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := strings.Join(diffs, "|")
+	for _, w := range []string{"max_memory_gb", "eviction", "env"} {
+		if !strings.Contains(j, w) {
+			t.Errorf("missing %q in %v", w, diffs)
+		}
+	}
+	if len(diffs) != 3 {
+		t.Errorf("want 3 diffs, got %v", diffs)
+	}
+	if v, _ := c.HGet(ctx, k, "max_memory_gb").Result(); v != "64" {
+		t.Fatal("detection must not repair")
+	}
+	if err := b.Apply(ctx, 1, d); err != nil { // re-apply is a no-op: existence is convergence
+		t.Fatal(err)
+	}
+	if v, _ := c.HGet(ctx, k, "max_memory_gb").Result(); v != "64" {
+		t.Fatal("apply must not silently overwrite an edited namespace")
+	}
+}
+
+func TestDriftTreatsEquivalentNumbersAsEqual(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	d := reconciler.Desired{ID: "req-1", Spec: redisSpec("num")}
+	_ = b.Apply(ctx, 1, d)
+	c.HSet(ctx, "ph:ns:acme:acme:num", "max_memory_gb", "2.0")
+	if diffs, _ := b.Drift(ctx, d); len(diffs) != 0 {
+		t.Fatalf("2 and 2.0 are the same limit: %v", diffs)
 	}
 }
