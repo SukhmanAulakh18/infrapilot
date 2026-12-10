@@ -35,10 +35,38 @@ Not adopted: Kafka Topology Builder (its maintainer says it is mostly hibernatin
 5. **Dev tooling (ponytail, graphify) stays out of the repo.** They change how agents work, not
    the product. graphify output is git-ignored. Neither is installed.
 
-## Finding from the tests
+6. **Hash-chained audit on top of an append-only trigger.** The trigger stops the application
+   role; a database superuser can still disable it. Each entry therefore commits to the
+   previous entry's SHA-256, so a later edit, deletion or reorder is detectable. Chosen over
+   shipping logs to a third system for the first version because it needs no new
+   infrastructure. Its limit (silent truncation of the newest entries) is documented.
+7. **Leader lock plus fencing tokens, not a lock alone.** A lock cannot stop a paused process
+   from writing after its lease expired. A monotonically increasing token that the backend
+   checks can. A single-Redis lock was preferred to etcd or ZooKeeper to avoid a new
+   dependency; the trade-off is recorded in SECURITY.md.
+8. **Postgres advisory lock for cross-replica capacity checks.** Serializing "check then
+   reserve" needs mutual exclusion across processes. A session-level advisory lock on a
+   dedicated connection releases itself if the process dies, with no new infrastructure.
+9. **Existence, not stored state, decides convergence.** Backends answer "does this resource
+   exist" by asking the platform, so the reconciler needs no database of what it applied and a
+   restart cannot leave it believing something that is not true.
+10. **Index templates for Elasticsearch, not pre-created indices.** A template applies the
+    approved shard, replica and lifecycle settings to every index later created under the
+    tenant's pattern, and `PUT` is idempotent. ILM policies stay platform-owned and are only
+    referenced.
+11. **`franz-go` for Kafka administration.** Pure Go, no cgo, and a small admin client that fits
+    behind a two-method interface, so the backend is unit-tested with a fake and verified
+    against a real broker in CI. The real broker found a defect the fake could not (see below).
 
-The first version of the fairness test asserted that max-min always has a higher Jain's index
+## Findings from the tests
+
+**Fairness.** The first version of the fairness test asserted that max-min always has a higher Jain's index
 (over grant/demand) than first-come-first-served. rapid produced a counterexample. Max-min
 equalizes absolute grants, not ratios. The property that does hold is that the worst-off tenant
 is never worse off than under FCFS, and that is what the test now asserts. The Jain index is
-reported as a metric, not a guarantee. Report it that way in the README.
+reported as a metric, not a guarantee.
+
+**Kafka idempotence.** The unit tests used a fake admin that treated "topic already exists" as
+success. The real client returns that condition as the error value rather than inside the
+response, so a second apply failed against a real broker. Only the CI integration job could
+show this, which is the reason the adapter keeps a real-service test beside its fake-based ones.
