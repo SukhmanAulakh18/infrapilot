@@ -1,0 +1,111 @@
+package kafkastore
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
+)
+
+var ctx = context.Background()
+
+type fakeAdmin struct {
+	topics map[string]created
+	calls  int
+	fail   error
+}
+type created struct {
+	p   int32
+	rf  int16
+	cfg map[string]string
+}
+
+func (f *fakeAdmin) CreateTopic(_ context.Context, p int32, rf int16, cfg map[string]*string, t string) error {
+	f.calls++
+	if f.fail != nil {
+		return f.fail
+	}
+	if _, ok := f.topics[t]; ok {
+		return nil // already exists is success
+	}
+	m := map[string]string{}
+	for k, v := range cfg {
+		m[k] = *v
+	}
+	f.topics[t] = created{p, rf, m}
+	return nil
+}
+func (f *fakeAdmin) TopicExists(_ context.Context, t string) (bool, error) {
+	_, ok := f.topics[t]
+	return ok, nil
+}
+
+type fence struct{ max uint64 }
+
+func (f *fence) Advance(_ context.Context, t uint64) error {
+	if t < f.max {
+		return reconciler.ErrStaleToken
+	}
+	f.max = t
+	return nil
+}
+
+func spec() policy.Request {
+	return policy.Request{Type: policy.Kafka, Tenant: "acme", Tier: "B", Env: policy.Prod, Name: "acme.orders.events",
+		Partitions: 12, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete"}
+}
+
+func setup() (*Backend, *fakeAdmin, *fence) {
+	a, f := &fakeAdmin{topics: map[string]created{}}, &fence{}
+	return &Backend{Adm: a, Fence: f}, a, f
+}
+
+func TestApplyCreatesTopicWithApprovedSettings(t *testing.T) {
+	b, a, _ := setup()
+	d := reconciler.Desired{ID: "r1", Spec: spec()}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	got := a.topics["acme.orders.events"]
+	if got.p != 12 || got.rf != 3 || got.cfg["min.insync.replicas"] != "2" ||
+		got.cfg["retention.ms"] != "604800000" || got.cfg["cleanup.policy"] != "delete" {
+		t.Fatalf("%+v", got)
+	}
+	if has, _ := b.Has(ctx, d); !has {
+		t.Fatal("must exist after apply")
+	}
+}
+
+func TestApplyTwiceLeavesOneTopic(t *testing.T) {
+	b, a, _ := setup()
+	d := reconciler.Desired{ID: "r1", Spec: spec()}
+	for i := 0; i < 3; i++ {
+		if err := b.Apply(ctx, 1, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(a.topics) != 1 {
+		t.Fatalf("%d topics", len(a.topics))
+	}
+}
+
+func TestStaleTokenNeverReachesTheBroker(t *testing.T) {
+	b, a, f := setup()
+	f.max = 5
+	if err := b.Apply(ctx, 2, reconciler.Desired{ID: "r", Spec: spec()}); !errors.Is(err, reconciler.ErrStaleToken) || a.calls != 0 {
+		t.Fatalf("err=%v calls=%d", err, a.calls)
+	}
+}
+
+func TestRefusesOtherTypesAndSurfacesBrokerErrors(t *testing.T) {
+	b, a, _ := setup()
+	if err := b.Apply(ctx, 1, reconciler.Desired{ID: "r", Spec: policy.Request{Type: policy.ES}}); err == nil {
+		t.Fatal("kafka backend applied an ES spec")
+	}
+	a.fail = errors.New("not enough brokers")
+	if err := b.Apply(ctx, 1, reconciler.Desired{ID: "r", Spec: spec()}); err == nil {
+		t.Fatal("broker error swallowed")
+	}
+}
