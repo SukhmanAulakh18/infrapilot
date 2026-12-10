@@ -1,0 +1,74 @@
+//go:build integration
+
+package kafkastore
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
+)
+
+func realBackend(t *testing.T) (*Backend, *kadm.Client) {
+	brokers := os.Getenv("INFRAPILOT_TEST_KAFKA_BROKERS")
+	if brokers == "" {
+		t.Skip("INFRAPILOT_TEST_KAFKA_BROKERS not set")
+	}
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(brokers, ",")...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	return &Backend{Adm: FranzAdmin{C: adm}, Fence: &fence{}}, adm
+}
+
+// A single-broker test cluster cannot hold replication factor 3, so the spec
+// uses rf 1 / min.insync.replicas 1. The backend passes through whatever was
+// approved; policy (not the backend) is what enforces prod's rf 3.
+func TestRealBrokerCreatesTopicWithApprovedConfig(t *testing.T) {
+	b, adm := realBackend(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	name := "acme.it" + time.Now().Format("150405") + ".events"
+	sp := policy.Request{Type: policy.Kafka, Tenant: "acme", Name: name, Partitions: 6, ReplicationFactor: 1,
+		MinISR: 1, RetentionDays: 3, CleanupPolicy: "delete"}
+	d := reconciler.Desired{ID: "r1", Spec: sp}
+
+	if has, err := b.Has(ctx, d); err != nil || has {
+		t.Fatalf("before: has=%v err=%v", has, err)
+	}
+	for i := 0; i < 3; i++ { // idempotent: "already exists" is success
+		if err := b.Apply(ctx, 1, d); err != nil {
+			t.Fatalf("apply %d: %v", i, err)
+		}
+	}
+	if has, err := b.Has(ctx, d); err != nil || !has {
+		t.Fatalf("after: has=%v err=%v", has, err)
+	}
+
+	ds, err := adm.ListTopics(ctx, name)
+	if err != nil || len(ds[name].Partitions) != 6 {
+		t.Fatalf("partitions: %v %v", len(ds[name].Partitions), err)
+	}
+	rc, err := adm.DescribeTopicConfigs(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := map[string]string{}
+	for _, c := range rc[0].Configs {
+		if c.Value != nil {
+			cfg[c.Key] = *c.Value
+		}
+	}
+	if cfg["retention.ms"] != "259200000" || cfg["min.insync.replicas"] != "1" || cfg["cleanup.policy"] != "delete" {
+		t.Fatalf("broker config: ret=%s isr=%s cleanup=%s", cfg["retention.ms"], cfg["min.insync.replicas"], cfg["cleanup.policy"])
+	}
+}

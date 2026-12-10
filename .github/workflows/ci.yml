@@ -12,6 +12,62 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+  integration:
+    # Real Postgres, Redis, Kafka and Elasticsearch as service containers. These
+    # run on GitHub's runners, so nothing is pulled onto a developer machine.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports: ["9200:9200"]
+        options: >-
+          --health-cmd "curl -sf localhost:9200/_cluster/health" --health-interval 10s --health-timeout 5s --health-retries 30
+      kafka:
+        image: apache/kafka:3.9.0
+        env:
+          KAFKA_NODE_ID: "1"
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+        ports: ["9092:9092"]
+    env:
+      INFRAPILOT_TEST_PG_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
+      INFRAPILOT_TEST_REDIS_ADDR: 127.0.0.1:6379
+      INFRAPILOT_TEST_ES_URL: http://127.0.0.1:9200
+      INFRAPILOT_TEST_KAFKA_BROKERS: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: wait for Kafka
+        run: |
+          for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && break; sleep 2; done
+      # e2e first: it needs a database with no other approved requests in it.
+      - run: go test -p 1 -race -count=1 -tags integration ./internal/e2e/...
+      # shared Redis and Postgres: packages must run one at a time (-p 1)
+      - run: go test -p 1 -race -count=1 -tags integration ./...
   security:
     runs-on: ubuntu-latest
     steps:
