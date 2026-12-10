@@ -71,6 +71,7 @@ carries a concrete, actionable fix.
 |---|---|
 | **Agents propose, humans approve** | Agent tokens cannot hold approve or apply permissions, and the MCP server exposes no such tool. A service token cannot approve either. Approval requires a human identity. |
 | **Separation of duties** | Nobody approves their own request. Production needs two distinct approvers, neither the requester. |
+| **Server cannot mint identities** | With EdDSA tokens the server holds only the public key. A verifier accepts exactly one algorithm, which closes algorithm-confusion attacks. |
 | **Deny by default** | A token that lists no environments can use none. Unknown tenants, types and tiers are refusals. |
 | **Tenants cannot see each other** | Access to another tenant's resource returns "not found", never "forbidden", so existence is not leaked. |
 | **Decisions are deterministic** | Policy, capacity, fair share and incident triage are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
@@ -84,15 +85,19 @@ Requires Go 1.27 or newer. The default configuration uses an in-memory store and
 development only.
 
 ```bash
-export INFRAPILOT_SECRET="$(openssl rand -hex 32)"    # at least 32 bytes
+# Terminal 1: tokens are signed with Ed25519; the server holds only the public key.
+go run ./cmd/infrapilot-token -keygen > .dev-keys.env 2>/dev/null    # git-ignored
+set -a; source .dev-keys.env; set +a
 go run ./cmd/infrapilot
 # API:     http://127.0.0.1:8080
 # Metrics: http://127.0.0.1:9090/metrics   (separate port by design)
 ```
 
-Mint a development token and ask the platform to plan a request:
+Mint a development token in a second terminal (the issuer needs the private key, which the
+server never uses) and ask the platform to plan a request:
 
 ```bash
+set -a; source .dev-keys.env; set +a
 TOKEN=$(go run ./cmd/infrapilot-token -sub dana -roles tenant-developer -tenant acme)
 
 curl -s -X POST localhost:8080/v1/plan -H "Authorization: Bearer $TOKEN" -d '{
@@ -100,11 +105,22 @@ curl -s -X POST localhost:8080/v1/plan -H "Authorization: Bearer $TOKEN" -d '{
   "partitions": 6, "replication_factor": 1, "min_isr": 1,
   "retention_days": 7, "cleanup_policy": "delete"
 }'
+# -> denied, with a concrete fix for each violation
 ```
 
-The response denies the request and explains each violation with a fix (production topics
-require replication factor 3 and `min.insync.replicas` of 2). `infrapilot-token` is a
-development tool: anyone who can run it holds the signing secret and can forge any identity.
+A shared-secret mode exists for quick experiments: set `INFRAPILOT_SECRET` (32+ bytes) on both
+the server and the token tool instead of the key pair. Setting both modes is refused at startup.
+
+```bash
+go test -race ./...            # unit + property + fuzz tests, no services needed
+./scripts/pg-test.sh -v        # Postgres tests in a throwaway container (local image)
+./scripts/redis-test.sh -v     # Redis limiter, lock and backend tests (local image)
+./scripts/e2e-test.sh -v       # submit -> approve -> leader reconciles, Postgres + Redis
+```
+
+CI also runs Kafka and Elasticsearch integration tests against real service
+containers (the `integration` job); those two have not been run on a developer
+machine. Tokens live at most 24 hours (`auth.MaxTTL`).
 
 ## API
 
@@ -132,7 +148,9 @@ Configuration is environment only. Secrets are never flags.
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `INFRAPILOT_SECRET` | API, MCP, token tool | Signing secret, at least 32 bytes. Required. |
+| `INFRAPILOT_PUBLIC_KEY` | API, MCP | Base64 Ed25519 public key; selects EdDSA, the server cannot mint tokens. Recommended. |
+| `INFRAPILOT_SECRET` | API, MCP, token tool | HS256 shared secret (32+ bytes) for development. Exactly one of this and the public key. |
+| `INFRAPILOT_PRIVATE_KEY` | token tool only | Base64 Ed25519 private key. Never give it to the server. |
 | `DATABASE_URL` | API, reconciler | Postgres DSN. API falls back to an in-memory store if unset (dev only). |
 | `REDIS_ADDR`, `REDIS_PASSWORD` | API, reconciler | Shared rate limiter, leader lock, fencing and Redis namespaces. |
 | `LISTEN_ADDR`, `METRICS_ADDR` | API | Defaults `127.0.0.1:8080` and `127.0.0.1:9090`. |
@@ -251,7 +269,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
    clusters, and add configuration drift detection and repair.
 2. Publish the audit chain's head hash outside the database to detect truncation.
-3. Replace the shared-secret HS256 tokens with asymmetric tokens from an identity provider.
+3. Accept tokens from an identity provider through a JWKS endpoint with key rotation (Ed25519 verification is already in place).
 4. Build and scan the container image in CI; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
    as the fallback.
