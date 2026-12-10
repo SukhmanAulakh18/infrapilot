@@ -2,7 +2,8 @@
 //
 // Configuration (environment only; nothing secret is ever a flag):
 //
-//	INFRAPILOT_SECRET  JWT HS256 secret, at least 32 bytes (required)
+//	INFRAPILOT_PUBLIC_KEY  base64 Ed25519 public key: EdDSA tokens, server cannot mint (recommended)
+//	INFRAPILOT_SECRET      HS256 shared secret, at least 32 bytes (dev); set one of the two, not both
 //	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
 //	REDIS_ADDR          shared rate limiter across replicas; if unset, per-process (optional)
 //	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
@@ -76,9 +77,9 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	v, err := auth.NewVerifier([]byte(os.Getenv("INFRAPILOT_SECRET")), "infrapilot", "infrapilot-api")
+	v, err := auth.FromEnv(os.Getenv, "infrapilot", "infrapilot-api")
 	if err != nil {
-		return errors.New("INFRAPILOT_SECRET: " + err.Error())
+		return errors.New("auth: " + err.Error())
 	}
 
 	var svc *service.Service

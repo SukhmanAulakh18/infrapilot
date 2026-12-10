@@ -19,6 +19,7 @@ backed by a test, the test is named so the claim can be checked.
 | No capacity overbooking | Check-and-reserve is atomic in process and, with Postgres, across replicas by an advisory lock | Property test; two-replica integration test (overbooked in 3 of 3 runs without the lock) |
 | Audit tied to state | Submit, approve and expire write the audit entry in the same transaction as the change; a rejected entry rolls the change back | Unit and Postgres tests; mutation-checked |
 | Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
+| Server cannot mint tokens | EdDSA mode: the server holds only a public key; a verifier accepts exactly one algorithm, so HS256-with-public-key forgeries fail; ambiguous configuration is refused at startup | Auth tests including the algorithm-confusion attack; smoke test |
 | Bounded token lifetime | `exp - iat` at most 24 hours; future `iat` rejected beyond one minute of skew | Auth tests |
 | Safe request handling | 64 KiB body cap, strict JSON, per-subject rate limit that fails closed | HTTP tests; Redis outage returns 503 |
 | Fenced reconciliation | Leader lock issues increasing tokens; backends reject lower tokens; policy is re-checked before every apply | Redis, lock and reconciler tests |
@@ -37,10 +38,11 @@ Each limit lists its impact and what would close it.
    of a chain is still a valid chain. *Closes with:* publishing the head hash where the
    database owner cannot write (a separate log, an object-lock bucket). A test documents this
    limit.
-3. **HS256 with a shared secret.** Anyone holding the secret can mint any identity; the 24 hour
-   cap limits the window but does not remove the risk. `cmd/infrapilot-token` is a
-   development-only issuer. *Closes with:* asymmetric tokens from an identity provider, with
-   key rotation.
+3. **Keys are static and unrotated.** Tokens are verified with one configured Ed25519 public
+   key (recommended) or an HS256 shared secret (development). There is no JWKS fetch, key
+   rotation or revocation list; the 24 hour token cap bounds exposure. In EdDSA mode a leaked
+   server cannot mint tokens, but a leaked private key can. *Closes with:* identity-provider
+   integration through JWKS.
 4. **Fencing is check-then-write for Kafka and Elasticsearch.** The Redis backend fences
    atomically in a script, but a paused old leader could pass the check on the other backends
    and then write after a newer leader took over. Writes are idempotent and derived only from

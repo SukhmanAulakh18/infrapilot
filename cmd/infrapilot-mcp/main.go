@@ -1,6 +1,6 @@
 // Command infrapilot-mcp serves the MCP tools over stdio for ONE identity,
 // taken from a signed token in INFRAPILOT_TOKEN. Demo wiring: it uses an
-// in-memory service and the dev secret from INFRAPILOT_SECRET (>= 32 bytes).
+// in-memory service and the token key from INFRAPILOT_PUBLIC_KEY (or the dev INFRAPILOT_SECRET).
 // Phase 2b replaces the in-memory service with Postgres.
 package main
 
@@ -18,9 +18,9 @@ import (
 )
 
 func main() {
-	v, err := auth.NewVerifier([]byte(os.Getenv("INFRAPILOT_SECRET")), "infrapilot", "infrapilot-api")
+	v, err := auth.FromEnv(os.Getenv, "infrapilot", "infrapilot-api")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "INFRAPILOT_SECRET:", err)
+		fmt.Fprintln(os.Stderr, "auth:", err)
 		os.Exit(1)
 	}
 	p, err := v.Verify(os.Getenv("INFRAPILOT_TOKEN"))

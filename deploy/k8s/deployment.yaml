@@ -44,8 +44,9 @@ spec:
             - {name: REDIS_ADDR, value: "redis.data.svc.cluster.local:6379"}
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: redis-password, optional: true}}
-            - name: INFRAPILOT_SECRET
-              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: jwt-secret}}
+            # Public key only: a leaked pod spec or env cannot mint tokens.
+            - name: INFRAPILOT_PUBLIC_KEY
+              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: jwt-public-key}}
             - name: DATABASE_URL
               valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: database-url}}
           securityContext:
