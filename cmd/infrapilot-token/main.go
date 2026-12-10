@@ -32,6 +32,7 @@ func main() { os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr)) }
 func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("infrapilot-token", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	jwks := fs.Bool("jwks", false, "print the JWKS entry for INFRAPILOT_PRIVATE_KEY and exit")
 	keygen := fs.Bool("keygen", false, "generate an Ed25519 key pair and exit")
 	sub := fs.String("sub", "", "subject (who the token is for), required")
 	kind := fs.String("kind", "human", "human | agent | service")
@@ -50,6 +51,20 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		}
 		fmt.Fprintf(stdout, "INFRAPILOT_PUBLIC_KEY=%s\nINFRAPILOT_PRIVATE_KEY=%s\n", pub, priv)
 		fmt.Fprintln(stderr, "give the PUBLIC key to the server; keep the PRIVATE key with whatever issues tokens")
+		return 0
+	}
+	if *jwks {
+		v, err := issuer(getenv)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		ks, ok := v.PublicKeys()
+		if !ok {
+			fmt.Fprintln(stderr, "-jwks needs INFRAPILOT_PRIVATE_KEY (Ed25519)")
+			return 1
+		}
+		fmt.Fprintln(stdout, string(auth.JWKS(ks)))
 		return 0
 	}
 	if *sub == "" {

@@ -2,8 +2,9 @@
 //
 // Configuration (environment only; nothing secret is ever a flag):
 //
+//	INFRAPILOT_JWKS        path or URL of a JWKS of Ed25519 keys; re-read every INFRAPILOT_JWKS_REFRESH (default 1m, min 10s)
 //	INFRAPILOT_PUBLIC_KEY  base64 Ed25519 public key: EdDSA tokens, server cannot mint (recommended)
-//	INFRAPILOT_SECRET      HS256 shared secret, at least 32 bytes (dev); set one of the two, not both
+//	INFRAPILOT_SECRET      HS256 shared secret, at least 32 bytes (dev); set exactly one of the three
 //	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
 //	REDIS_ADDR          shared rate limiter across replicas; if unset, per-process (optional)
 //	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
@@ -101,6 +102,13 @@ func run(log *slog.Logger) error {
 	v, err := auth.FromEnv(os.Getenv, "infrapilot", "infrapilot-api")
 	if err != nil {
 		return errors.New("auth: " + err.Error())
+	}
+	if src := os.Getenv("INFRAPILOT_JWKS"); src != "" { // key rotation: re-read the key set
+		every := 1 * time.Minute
+		if d, err := time.ParseDuration(os.Getenv("INFRAPILOT_JWKS_REFRESH")); err == nil && d >= 10*time.Second {
+			every = d
+		}
+		go auth.WatchJWKS(ctx, v, src, every, log)
 	}
 
 	var svc *service.Service

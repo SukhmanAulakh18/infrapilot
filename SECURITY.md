@@ -20,6 +20,7 @@ backed by a test, the test is named so the claim can be checked.
 | Audit tied to state | Submit, approve and expire write the audit entry in the same transaction as the change; a rejected entry rolls the change back | Unit and Postgres tests; mutation-checked |
 | Audit anchors | Recorded (count, head) pairs detect truncation of newest entries and consistent rewrites; opt-in via `AUDIT_ANCHOR_FILE` | Unit and end-to-end tests; mutation-checked |
 | Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
+| Key rotation | Key ids; a token must name a trusted key (no try-every-key fallback); empty key sets and failed refreshes never lock out or widen trust; verified live on the server binary | Auth tests incl. rotation overlap, revocation, wrong-kid and watcher tests; mutation-checked |
 | Server cannot mint tokens | EdDSA mode: the server holds only a public key; a verifier accepts exactly one algorithm, so HS256-with-public-key forgeries fail; ambiguous configuration is refused at startup | Auth tests including the algorithm-confusion attack; smoke test |
 | Bounded token lifetime | `exp - iat` at most 24 hours; future `iat` rejected beyond one minute of skew | Auth tests |
 | Safe request handling | 64 KiB body cap, strict JSON, per-subject rate limit that fails closed | HTTP tests; Redis outage returns 503 |
@@ -42,11 +43,16 @@ Each limit lists its impact and what would close it.
    system); on the same host as the database it protects only against database-only attackers.
    Without the setting, truncation of the newest entries is undetectable. *Closes with:*
    shipping anchors to object storage with retention lock.
-3. **Keys are static and unrotated.** Tokens are verified with one configured Ed25519 public
-   key (recommended) or an HS256 shared secret (development). There is no JWKS fetch, key
-   rotation or revocation list; the 24 hour token cap bounds exposure. In EdDSA mode a leaked
-   server cannot mint tokens, but a leaked private key can. *Closes with:* identity-provider
-   integration through JWKS.
+3. **Key rotation is supported; token revocation is not.** `INFRAPILOT_JWKS` points at a file or
+   URL holding Ed25519 keys with key ids; the server re-reads it (default every minute) and
+   swaps keys atomically. Publish a new key beside the old, switch the issuer, then remove the
+   old key; removing a key retires every token it signed at the next refresh. A refresh that
+   fails keeps the previous keys, so a revocation is delayed while the source is unreachable.
+   Individual tokens cannot be revoked before they expire (24 hour cap). The JWKS source is
+   trusted: whoever can write it can mint identities. Only Ed25519 keys are used; RSA keys
+   from an identity provider are ignored. *Closes with:* a revocation list, and RS256/ES256
+   support for providers that cannot issue Ed25519.
+
 4. **Fencing is check-then-write for Kafka and Elasticsearch.** The Redis backend fences
    atomically in a script, but a paused old leader could pass the check on the other backends
    and then write after a newer leader took over. Writes are idempotent and derived only from

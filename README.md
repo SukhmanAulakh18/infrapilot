@@ -108,6 +108,8 @@ curl -s -X POST localhost:8080/v1/plan -H "Authorization: Bearer $TOKEN" -d '{
 # -> denied, with a concrete fix for each violation
 ```
 
+For key rotation, publish a JWKS (`infrapilot-token -jwks` prints the entry for a private key) and set `INFRAPILOT_JWKS`; the server picks up changes without a restart.
+
 A shared-secret mode exists for quick experiments: set `INFRAPILOT_SECRET` (32+ bytes) on both
 the server and the token tool instead of the key pair. Setting both modes is refused at startup.
 
@@ -149,6 +151,8 @@ Configuration is environment only. Secrets are never flags.
 | Variable | Used by | Meaning |
 |---|---|---|
 | `AUDIT_ANCHOR_FILE` | API | Append-only file of audit anchors; enables truncation detection. Put it outside the database owner's reach. |
+| `INFRAPILOT_JWKS` | API | Path or URL of a JWKS of Ed25519 keys (rotation). Exactly one of this, the public key and the secret. |
+| `INFRAPILOT_JWKS_REFRESH` | API | How often to re-read the JWKS; default `1m`, minimum `10s`. |
 | `INFRAPILOT_PUBLIC_KEY` | API, MCP | Base64 Ed25519 public key; selects EdDSA, the server cannot mint tokens. Recommended. |
 | `INFRAPILOT_SECRET` | API, MCP, token tool | HS256 shared secret (32+ bytes) for development. Exactly one of this and the public key. |
 | `INFRAPILOT_PRIVATE_KEY` | token tool only | Base64 Ed25519 private key. Never give it to the server. |
@@ -270,7 +274,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
    clusters, and add an approval-gated drift repair.
 2. Ship audit anchors to retention-locked object storage (local anchor file exists).
-3. Accept tokens from an identity provider through a JWKS endpoint with key rotation (Ed25519 verification is already in place).
+3. Add a token revocation list, and RS256/ES256 for identity providers that cannot issue Ed25519 (JWKS rotation is in place).
 4. Publish and sign the container image; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
    as the fallback.
