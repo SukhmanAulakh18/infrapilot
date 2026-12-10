@@ -112,3 +112,43 @@ func TestAgentTokenClaimingApproverStillDenied(t *testing.T) {
 		t.Fatal("agent approved prod")
 	}
 }
+
+// Found by external review: expiry was checked but not how far ahead it is, and
+// iat was never checked. A leaked secret could mint tokens valid for decades,
+// and a token dated in the future was accepted.
+func TestTokenLifetimeIsCappedAndIssuedAtIsChecked(t *testing.T) {
+	v := newV(t)
+	claims := Claims{Sub: "alice", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme"}
+
+	long, _ := v.Issue(claims, 10*365*24*time.Hour)
+	if _, err := v.Verify(long); err == nil {
+		t.Error("a 10-year token was accepted")
+	}
+	atLimit, _ := v.Issue(claims, MaxTTL)
+	if _, err := v.Verify(atLimit); err != nil {
+		t.Errorf("a token at exactly the maximum lifetime must be fine: %v", err)
+	}
+	over, _ := v.Issue(claims, MaxTTL+time.Minute)
+	if _, err := v.Verify(over); err == nil {
+		t.Error("a token just over the maximum lifetime was accepted")
+	}
+	zero, _ := v.Issue(claims, 0)
+	if _, err := v.Verify(zero); err == nil {
+		t.Error("a zero-lifetime token was accepted")
+	}
+
+	// A token minted by a clock far in the future must not verify now.
+	future := newV(t)
+	future.now = func() time.Time { return time.Now().Add(6 * time.Hour) }
+	ft, _ := future.Issue(claims, time.Hour)
+	if _, err := v.Verify(ft); err == nil {
+		t.Error("a token issued in the future was accepted")
+	}
+	// Small clock skew between machines is tolerated.
+	skewed := newV(t)
+	skewed.now = func() time.Time { return time.Now().Add(20 * time.Second) }
+	st, _ := skewed.Issue(claims, time.Hour)
+	if _, err := v.Verify(st); err != nil {
+		t.Errorf("20s of clock skew must be tolerated: %v", err)
+	}
+}
