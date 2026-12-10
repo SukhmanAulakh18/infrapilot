@@ -71,4 +71,18 @@ func TestRealBrokerCreatesTopicWithApprovedConfig(t *testing.T) {
 	if cfg["retention.ms"] != "259200000" || cfg["min.insync.replicas"] != "1" || cfg["cleanup.policy"] != "delete" {
 		t.Fatalf("broker config: ret=%s isr=%s cleanup=%s", cfg["retention.ms"], cfg["min.insync.replicas"], cfg["cleanup.policy"])
 	}
+
+	// Drift on a real broker: clean right after apply, reported after an
+	// out-of-band change, and never repaired by detection.
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("fresh topic drifted: %v %v", diffs, err)
+	}
+	changed := "1000"
+	if _, err := adm.AlterTopicConfigs(ctx, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "retention.ms", Value: &changed}}, name); err != nil {
+		t.Fatal(err)
+	}
+	diffs, err := b.Drift(ctx, d)
+	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "retention.ms") {
+		t.Fatalf("expected exactly the retention drift, got %v (%v)", diffs, err)
+	}
 }
