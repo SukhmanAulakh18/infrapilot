@@ -54,6 +54,23 @@ func (f *fakeAdmin) TopicState(_ context.Context, t string) (TopicState, error) 
 	return TopicState{Partitions: c.p, RF: c.rf, Configs: c.cfg}, nil
 }
 
+func (f *fakeAdmin) SetConfigs(_ context.Context, t string, cfg map[string]string) error {
+	f.calls++
+	c := f.topics[t]
+	for k, v := range cfg {
+		c.cfg[k] = v
+	}
+	f.topics[t] = c
+	return nil
+}
+func (f *fakeAdmin) SetPartitions(_ context.Context, t string, total int32) error {
+	f.calls++
+	c := f.topics[t]
+	c.p = total
+	f.topics[t] = c
+	return nil
+}
+
 type fence struct{ max uint64 }
 
 func (f *fence) Advance(_ context.Context, t uint64) error {
@@ -170,5 +187,69 @@ func TestReconcilerSurfacesDriftWithoutRepairingIt(t *testing.T) {
 	}
 	if a.calls != calls || a.topics[d.Spec.Name].p != 3 {
 		t.Fatal("drift must be reported, never auto-repaired")
+	}
+}
+
+func applied(t *testing.T) (*Backend, *fakeAdmin, reconciler.Desired) {
+	t.Helper()
+	b, a, _ := setup()
+	d := reconciler.Desired{ID: "r1", Spec: spec()}
+	if err := b.Apply(context.Background(), 1, d); err != nil {
+		t.Fatal(err)
+	}
+	return b, a, d
+}
+
+func TestRepairRestoresConfigsAndGrowsPartitions(t *testing.T) {
+	b, a, d := applied(t)
+	c := a.topics[d.Spec.Name]
+	c.p, c.cfg["min.insync.replicas"], c.cfg["retention.ms"] = 6, "1", "1000"
+	a.topics[d.Spec.Name] = c
+	if err := b.Repair(context.Background(), 2, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, _ := b.Drift(context.Background(), d); len(diffs) != 0 {
+		t.Fatalf("still drifted after repair: %v", diffs)
+	}
+	if err := b.Repair(context.Background(), 2, d); err != nil { // idempotent
+		t.Fatal(err)
+	}
+}
+
+func TestRepairRefusesWhatItCannotDoSafelyAndChangesNothing(t *testing.T) {
+	for name, mutate := range map[string]func(*created){
+		"more partitions than approved": func(c *created) { c.p = 24; c.cfg["retention.ms"] = "1" },
+		"different replication factor":  func(c *created) { c.rf = 2; c.cfg["retention.ms"] = "1" },
+	} {
+		b, a, d := applied(t)
+		c := a.topics[d.Spec.Name]
+		mutate(&c)
+		a.topics[d.Spec.Name] = c
+		calls := a.calls
+		err := b.Repair(context.Background(), 2, d)
+		if !errors.Is(err, reconciler.ErrUnrepairable) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if a.calls != calls || a.topics[d.Spec.Name].cfg["retention.ms"] != "1" {
+			t.Fatalf("%s: a refused repair must change nothing (even the fixable config)", name)
+		}
+	}
+}
+
+func TestRepairIsFencedAndTypeChecked(t *testing.T) {
+	b, a, d := applied(t)
+	c := a.topics[d.Spec.Name]
+	c.cfg["retention.ms"] = "1"
+	a.topics[d.Spec.Name] = c
+	_ = b.Fence.Advance(context.Background(), 9)
+	if err := b.Repair(context.Background(), 2, d); !errors.Is(err, reconciler.ErrStaleToken) {
+		t.Fatalf("%v", err)
+	}
+	if a.topics[d.Spec.Name].cfg["retention.ms"] != "1" {
+		t.Fatal("a stale writer changed the topic")
+	}
+	d.Spec.Type = policy.Redis
+	if err := b.Repair(context.Background(), 20, d); err == nil {
+		t.Fatal("wrong type accepted")
 	}
 }

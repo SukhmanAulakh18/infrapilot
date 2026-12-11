@@ -25,7 +25,7 @@ containers in CI, but not yet against production-like clusters.
 | Agent interface | `mcpserver`, `cmd/infrapilot-mcp` | Done | Seven tools, no approve/apply/delete; untrusted text sanitized and flagged |
 | Metrics and alerts | `metrics`, `deploy/prometheus` | Done | Separate metrics port; SLO burn-rate and audit-chain alerts |
 | Leader election and fencing | `lock`, `redisstore` | Done | Real Redis: exclusivity, token rises on handover, owner-only release, 40-way contention |
-| Reconciler | `reconciler`, `runner`, `backends`, `cmd/infrapilot-reconciler` | Done | Property test converges under failures, crashes and stale instances; policy re-checked before apply; dead-letter after repeated failure |
+| Reconciler | `reconciler`, `runner`, `backends`, `cmd/infrapilot-reconciler` | Done | Property test converges under failures, crashes and stale instances; policy re-checked before apply; dead-letter after repeated failure; drift detection; approved repairs run once, fenced |
 | Redis backend | `redisstore` | Verified | Real Redis locally and in CI; atomic fencing script |
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
@@ -36,14 +36,14 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 127 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 155 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
 | Supply chain | CI `security` and `image` jobs | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-24 integration tests in total. Tests are mutation-checked: each safety rule below was
+28 integration tests in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |
@@ -52,6 +52,8 @@ deliberately broken to confirm a test fails.
 | Agent or service token may approve | Invariant fuzzer, RBAC regression |
 | Prod needs only one approver | Invariant fuzzer |
 | Reconciler skips the existence check, the policy re-check, or dead-lettering | Reconciler tests |
+| A repair becomes desired state, runs unapproved, or is counted as capacity | Service repair tests |
+| Kafka repair changes anything before refusing an unsafe repair | Kafka backend tests |
 | Triage bounds removed; scales idle consumers | Triage tests |
 | Fencing check removed (Redis, Elasticsearch) | Backend tests |
 | Lock token never increases | Lock tests |
@@ -95,7 +97,7 @@ run (test data lacked a tier), replayed green, and was removed.
 Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstanding work:
 
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
-   add an approval-gated drift repair.
+   add scheduled repair proposals and Kafka partition reassignment.
 2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. Add a token revocation list; RS256/ES256 for providers without Ed25519.
 4. Publish the container image to a registry and sign it; add a Helm chart.

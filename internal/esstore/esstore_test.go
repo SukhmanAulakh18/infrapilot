@@ -197,3 +197,29 @@ func TestDriftOnMissingTemplateIsAnErrorNotACleanBill(t *testing.T) {
 		t.Fatalf("a missing template must not report 'no drift': %v", diffs)
 	}
 }
+
+func TestRepairRestoresTheApprovedTemplateAndIsFenced(t *testing.T) {
+	b, f, fn := setup(t)
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	_ = b.Apply(ctx, 1, d)
+	tpl := f.templates["ip-acme-logs"]
+	tpl["template"].(map[string]any)["settings"].(map[string]any)["number_of_replicas"] = float64(0)
+	tpl["index_patterns"] = []any{"*"}
+	if diffs, _ := b.Drift(ctx, d); len(diffs) == 0 {
+		t.Fatal("premise: drifted")
+	}
+	if err := b.Repair(ctx, 2, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("after repair: %v %v", diffs, err)
+	}
+	fn.max = 50
+	f.templates["ip-acme-logs"]["index_patterns"] = []any{"*"}
+	if err := b.Repair(ctx, 3, d); err == nil {
+		t.Fatal("stale token repaired")
+	}
+	if f.templates["ip-acme-logs"]["index_patterns"].([]any)[0] != "*" {
+		t.Fatal("a stale writer changed the template")
+	}
+}

@@ -99,7 +99,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 	demand := map[string]float64{} // tenant -> outstanding GB in this pool, incl. this request
 	var reserved float64
 	for _, r := range all {
-		if r.Status != PendingApproval && r.Status != Approved {
+		if r.RepairOf != "" || (r.Status != PendingApproval && r.Status != Approved) {
 			continue
 		}
 		k, g, _ := footprint(r.Spec)

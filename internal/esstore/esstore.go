@@ -127,6 +127,13 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	return nil
 }
 
+// Repair rewrites the template from the approved spec. PUT replaces it whole, so
+// this also removes any out-of-band change to the template. Indices that already
+// exist keep the settings they were created with; only new indices follow it.
+func (b *Backend) Repair(ctx context.Context, token uint64, d reconciler.Desired) error {
+	return b.Apply(ctx, token, d)
+}
+
 // Drift lists how the live template differs from the approved one: index
 // patterns, shard count, replicas and the ILM policy reference. Detection only.
 func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, error) {
@@ -203,4 +210,5 @@ func flatten(prefix string, m map[string]any) map[string]string {
 var (
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
+	_ reconciler.Repairer      = (*Backend)(nil)
 )

@@ -21,7 +21,7 @@ import (
 // ToolNames is the complete tool surface; tests pin it.
 var ToolNames = []string{
 	"list_my_resources", "check_quota", "plan_request", "explain_denial",
-	"forecast_capacity", "submit_request", "request_status",
+	"forecast_capacity", "submit_request", "request_repair", "request_status",
 }
 
 type srv struct {
@@ -40,6 +40,7 @@ func New(svc *service.Service, p rbac.Principal) *mcp.Server {
 	mcp.AddTool(m, &mcp.Tool{Name: "explain_denial", Description: "Turn policy violations for a spec into concrete fixes.", Annotations: ro}, s.explain)
 	mcp.AddTool(m, &mcp.Tool{Name: "forecast_capacity", Description: "Time to exhaustion from a usage series. Platform operators only.", Annotations: ro}, s.forecast)
 	mcp.AddTool(m, &mcp.Tool{Name: "submit_request", Description: "Queue a request. It still needs human approval; you cannot approve or apply."}, s.submit)
+	mcp.AddTool(m, &mcp.Tool{Name: "request_repair", Description: "Propose restoring an approved resource to its approved settings after drift. Needs the same human approvals as the original; you cannot approve or apply, and you cannot change the settings."}, s.repair)
 	mcp.AddTool(m, &mcp.Tool{Name: "request_status", Description: "Where a request is in the workflow and who must act next.", Annotations: ro}, s.status)
 	return m
 }
@@ -197,6 +198,14 @@ type idIn struct {
 
 func (s *srv) status(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, reqView, error) {
 	r, err := s.svc.Status(ctx, s.p, in.ID)
+	if err != nil {
+		return nil, reqView{}, userErr(err)
+	}
+	return nil, view(*r), nil
+}
+
+func (s *srv) repair(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, reqView, error) {
+	r, err := s.svc.RequestRepair(ctx, s.p, in.ID)
 	if err != nil {
 		return nil, reqView{}, userErr(err)
 	}

@@ -36,6 +36,25 @@ type Source interface {
 	Approved(ctx context.Context) ([]Desired, error)
 }
 
+// ErrUnrepairable means the live resource differs from what was approved in a
+// way that cannot be corrected automatically and safely (for example Kafka
+// cannot shrink partitions or change replication without a reassignment). The
+// backend must have changed nothing when it returns this.
+var ErrUnrepairable = errors.New("unrepairable automatically")
+
+// Repairer is an optional Backend capability: bring an existing resource back to
+// the approved spec. Idempotent, fenced like Apply, and only ever called for a
+// repair that humans approved.
+type Repairer interface {
+	Repair(ctx context.Context, token uint64, d Desired) error
+}
+
+// RepairSource lists approved repairs and closes them once executed.
+type RepairSource interface {
+	Repairs(ctx context.Context) ([]Desired, error)
+	Complete(ctx context.Context, id string, ok bool, detail string) error
+}
+
 // SourceFunc adapts a function to Source.
 type SourceFunc func(context.Context) ([]Desired, error)
 
@@ -84,6 +103,7 @@ type Result struct {
 	Applied  []string
 	Existing int
 	Drifted  []Drifted
+	Repaired []string
 	Failed   []string
 	Dead     []Dead
 	Fenced   bool // this instance was superseded and stopped
@@ -94,6 +114,7 @@ type Reconciler struct {
 	Be          Backend
 	Token       uint64 // fencing token of this instance (from the lock)
 	MaxAttempts int
+	Repairs     RepairSource // optional: approved repairs to execute
 
 	attempts map[string]int
 	dead     map[string]bool
@@ -152,7 +173,70 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			}
 		}
 	}
+	if r.Repairs != nil && !res.Fenced {
+		r.repairs(ctx, &res)
+	}
 	return res, nil
+}
+
+// repairs executes approved repairs. Each runs at most once to completion: it
+// is closed on success, and closed as failed when it cannot be done safely or
+// keeps failing, so a human must request a new one.
+func (r *Reconciler) repairs(ctx context.Context, res *Result) {
+	list, err := r.Repairs.Repairs(ctx)
+	if err != nil {
+		res.Failed = append(res.Failed, "repairs: "+err.Error())
+		return
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	for _, d := range list {
+		if ctx.Err() != nil || res.Fenced {
+			return
+		}
+		finish := func(ok bool, detail string) {
+			if err := r.Repairs.Complete(ctx, d.ID, ok, detail); err != nil {
+				res.Failed = append(res.Failed, d.ID)
+				return
+			}
+			if ok {
+				res.Repaired = append(res.Repaired, d.ID)
+			} else {
+				res.Dead = append(res.Dead, Dead{ID: d.ID, Reason: detail})
+			}
+		}
+		rep, ok := r.Be.(Repairer)
+		if !ok {
+			finish(false, "backend cannot repair this resource type")
+			continue
+		}
+		if dec := policy.Evaluate(d.Spec); !dec.Allowed {
+			finish(false, "policy re-check failed: "+dec.Violations[0].Code)
+			continue
+		}
+		has, err := r.Be.Has(ctx, d)
+		if err != nil {
+			res.Failed = append(res.Failed, d.ID)
+			continue
+		}
+		if !has { // nothing to correct; the normal pass creates it
+			finish(true, "resource does not exist; nothing to repair")
+			continue
+		}
+		switch err := rep.Repair(ctx, r.Token, d); {
+		case err == nil:
+			delete(r.attempts, d.ID)
+			finish(true, "live settings restored to the approved spec")
+		case errors.Is(err, ErrStaleToken):
+			res.Fenced = true
+		case errors.Is(err, ErrUnrepairable):
+			finish(false, err.Error())
+		default:
+			res.Failed = append(res.Failed, d.ID)
+			if r.attempts[d.ID]++; r.attempts[d.ID] >= r.MaxAttempts {
+				finish(false, fmt.Sprintf("gave up after %d attempts: %v", r.MaxAttempts, err))
+			}
+		}
+	}
 }
 
 func (r *Reconciler) kill(res *Result, id, reason string) {

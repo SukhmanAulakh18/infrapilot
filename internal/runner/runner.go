@@ -53,6 +53,9 @@ func Run(ctx context.Context, l Locker, build func(token uint64) *reconciler.Rec
 				log.Warn("fenced by a newer leader; standing down")
 				cur = nil
 			}
+			if n := len(res.Repaired); n > 0 {
+				log.Info("repaired to approved settings", "count", n, "ids", res.Repaired)
+			}
 			if n := len(res.Applied); n > 0 {
 				log.Info("applied", "count", n, "ids", res.Applied)
 			}

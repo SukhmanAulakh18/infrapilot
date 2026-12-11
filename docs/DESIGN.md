@@ -58,6 +58,15 @@ Not adopted: Kafka Topology Builder (its maintainer says it is mostly hibernatin
     behind a two-method interface, so the backend is unit-tested with a fake and verified
     against a real broker in CI. The real broker found a defect the fake could not (see below).
 
+12. **Repair is a request, not a reflex.** Drift is common and sometimes deliberate (an on-call
+    raising retention during an incident), so auto-repair would undo human decisions silently.
+    Instead a repair is an ordinary request: it needs the original's approvals, its spec is
+    copied from the approved original so a client cannot change what was approved, and it is
+    one-shot (Approved, then Repaired or RepairFailed). It is kept out of desired state and
+    capacity accounting because it describes an action, not a second resource. Kafka repair is
+    all-or-nothing and refuses what it cannot do safely: partitions cannot shrink and a
+    replication change needs a reassignment, so those need a human with a runbook.
+
 ## Findings from the tests
 
 **Fairness.** The first version of the fairness test asserted that max-min always has a higher Jain's index
