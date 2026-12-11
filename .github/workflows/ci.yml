@@ -87,19 +87,25 @@ jobs:
       - run: python3 -m pip install --user semgrep==1.189.0 && ~/.local/bin/semgrep scan --config p/golang --error --quiet .
 
   image:
-    # Builds the API image exactly as the Dockerfile defines it and fails on
+    # Builds each image exactly as the Dockerfile defines it and fails on
     # HIGH or CRITICAL vulnerabilities that have a fix available.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cmd: infrapilot, tag: "infrapilot:ci", expect: "auth:"}
+          - {cmd: infrapilot-reconciler, tag: "infrapilot-reconciler:ci", expect: "DATABASE_URL and REDIS_ADDR are required"}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: docker build -t infrapilot:ci .
+      - run: docker build --build-arg CMD=${{ matrix.cmd }} -t ${{ matrix.tag }} .
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: infrapilot:ci
+          image-ref: ${{ matrix.tag }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
       - name: Image runs as non-root and starts
         run: |
-          test "$(docker image inspect infrapilot:ci -f '{{.Config.User}}')" = "65532:65532"
-          docker run --rm infrapilot:ci 2>&1 | head -3 | grep -q "auth:" 
+          test "$(docker image inspect ${{ matrix.tag }} -f '{{.Config.User}}')" = "65532:65532"
+          docker run --rm ${{ matrix.tag }} 2>&1 | head -3 | grep -q "${{ matrix.expect }}"
