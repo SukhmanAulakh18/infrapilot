@@ -9,6 +9,7 @@
 //	ES_URL, ES_API_KEY   Elasticsearch base URL / API key; ES requests dead-letter if unset
 //	RECONCILE_INTERVAL   default 15s
 //	INSTANCE_ID          default hostname-pid
+//	HEALTH_ADDR          default 0.0.0.0:8081; GET /healthz is 200 while the loop makes progress
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -93,11 +95,29 @@ func run(log *slog.Logger) error {
 	// leadership away, yet be short enough for fast failover.
 	l := lock.Lock{C: rc, Name: "reconciler", Owner: id, TTL: 4 * interval}
 
+	// Unhealthy if no iteration completes for several intervals plus headroom for
+	// slow backend calls: a hung Kafka or Elasticsearch call gets the pod restarted.
+	hb := &runner.Heartbeat{}
+	hsrv := &http.Server{Addr: envOr("HEALTH_ADDR", "0.0.0.0:8081"), Handler: hb.Handler(4*interval + time.Minute), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := hsrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("health server", "err", err)
+		}
+	}()
+	defer hsrv.Close()
+
 	log.Info("starting", "instance", id, "interval", interval.String())
-	runner.Run(ctx, l, func(token uint64) *reconciler.Reconciler {
+	runner.RunWithHeartbeat(ctx, l, func(token uint64) *reconciler.Reconciler {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
 		return r
-	}, interval, log)
+	}, interval, log, hb)
 	return nil
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
 }
