@@ -269,3 +269,164 @@ func TestMultiReplicaDeploymentUsesSharedLimiterAndCanReachIt(t *testing.T) {
 		t.Error("REDIS_ADDR is set but no network policy allows egress to Redis")
 	}
 }
+
+// The reconciler writes to production Kafka, Elasticsearch and Redis, so its
+// manifest gets its own checks on top of the shared hardening rules.
+func reconcilerObjects(ds []doc) (dep doc, sa bool, egress map[int]bool, ingressToIt bool) {
+	egress = map[int]bool{}
+	for _, d := range ds {
+		name, _ := dig(d, "metadata", "name").(string)
+		switch d["kind"] {
+		case "Deployment":
+			if name == "infrapilot-reconciler" {
+				dep = d
+			}
+		case "ServiceAccount":
+			if name == "infrapilot-reconciler" && dig(d, "automountServiceAccountToken") == false {
+				sa = true
+			}
+		case "NetworkPolicy":
+			if dig(d, "spec", "podSelector", "matchLabels", "app") != "infrapilot-reconciler" {
+				continue
+			}
+			for _, r := range asList(dig(d, "spec", "ingress")) {
+				_ = r
+				ingressToIt = true
+			}
+			for _, r := range asList(dig(d, "spec", "egress")) {
+				for _, p := range asList(dig(r, "ports")) {
+					if n, ok := dig(p, "port").(int); ok {
+						egress[n] = true
+					}
+				}
+			}
+		}
+	}
+	return
+}
+
+func reconcilerProblems(ds []doc) []string {
+	var ps []string
+	dep, sa, egress, ingress := reconcilerObjects(ds)
+	if dep == nil {
+		return []string{"no infrapilot-reconciler Deployment"}
+	}
+	if !sa {
+		ps = append(ps, "reconciler has no dedicated ServiceAccount with the token disabled")
+	}
+	if ingress {
+		ps = append(ps, "a NetworkPolicy allows ingress to the reconciler, which serves no clients")
+	}
+	for port, what := range map[int]string{53: "DNS", 5432: "Postgres", 6379: "Redis (leader lock and fencing)"} {
+		if !egress[port] {
+			ps = append(ps, "no egress to "+what)
+		}
+	}
+	c, _ := asList(dig(dep, "spec", "template", "spec", "containers"))[0].(map[string]any)
+	env := map[string]any{}
+	for _, e := range asList(dig(c, "env")) {
+		n, _ := dig(e, "name").(string)
+		env[n] = e
+	}
+	for _, need := range []string{"DATABASE_URL", "REDIS_ADDR"} {
+		if env[need] == nil {
+			ps = append(ps, "missing required env "+need)
+		}
+	}
+	if e := env["DATABASE_URL"]; e != nil && dig(e, "valueFrom", "secretKeyRef") == nil {
+		ps = append(ps, "DATABASE_URL is not read from a Secret")
+	}
+	if e := env["ES_API_KEY"]; e != nil && dig(e, "valueFrom", "secretKeyRef") == nil {
+		ps = append(ps, "ES_API_KEY is not read from a Secret")
+	}
+	// the probe must hit the port the binary actually serves on
+	if env["HEALTH_ADDR"] == nil {
+		ps = append(ps, "HEALTH_ADDR not set, so the probes cannot be tied to the served port")
+	}
+	if n, _ := dig(asList(dig(c, "ports"))[0], "containerPort").(int); n != 8081 {
+		ps = append(ps, "health container port is not 8081")
+	}
+	return ps
+}
+
+func TestReconcilerManifestIsCompleteAndLeastPrivilege(t *testing.T) {
+	if ps := reconcilerProblems(load(t, "../../deploy/k8s")); len(ps) > 0 {
+		t.Fatalf("reconciler manifest problems:\n - %s", strings.Join(ps, "\n - "))
+	}
+}
+
+func TestReconcilerChecksCanFail(t *testing.T) {
+	weaken := map[string]func([]doc){
+		"no database url": func(ds []doc) { dropEnv(ds, "DATABASE_URL") },
+		"no redis":        func(ds []doc) { dropEnv(ds, "REDIS_ADDR") },
+		"literal db url": func(ds []doc) {
+			dep, _, _, _ := reconcilerObjects(ds)
+			c := asList(dig(dep, "spec", "template", "spec", "containers"))[0].(map[string]any)
+			var out []any
+			for _, e := range asList(c["env"]) {
+				if dig(e, "name") == "DATABASE_URL" {
+					e = map[string]any{"name": "DATABASE_URL", "value": "postgres://u:p@h/db"}
+				}
+				out = append(out, e)
+			}
+			c["env"] = out
+		},
+		"no redis egress":    func(ds []doc) { dropEgressPort(ds, 6379) },
+		"no postgres egress": func(ds []doc) { dropEgressPort(ds, 5432) },
+		"ingress allowed": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "NetworkPolicy" && dig(d, "spec", "podSelector", "matchLabels", "app") == "infrapilot-reconciler" {
+					dig(d, "spec").(map[string]any)["ingress"] = []any{map[string]any{"from": []any{}}}
+				}
+			}
+		},
+		"shared service account": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "ServiceAccount" && dig(d, "metadata", "name") == "infrapilot-reconciler" {
+					d["kind"] = "ConfigMap"
+				}
+			}
+		},
+	}
+	for name, f := range weaken {
+		ds := load(t, "../../deploy/k8s")
+		f(ds)
+		if len(reconcilerProblems(ds)) == 0 {
+			t.Errorf("%s: weakened reconciler manifest passed", name)
+		}
+	}
+}
+
+func dropEnv(ds []doc, name string) {
+	dep, _, _, _ := reconcilerObjects(ds)
+	c := asList(dig(dep, "spec", "template", "spec", "containers"))[0].(map[string]any)
+	var out []any
+	for _, e := range asList(c["env"]) {
+		if dig(e, "name") != name {
+			out = append(out, e)
+		}
+	}
+	c["env"] = out
+}
+
+func dropEgressPort(ds []doc, port int) {
+	for _, d := range ds {
+		if d["kind"] != "NetworkPolicy" || dig(d, "spec", "podSelector", "matchLabels", "app") != "infrapilot-reconciler" {
+			continue
+		}
+		spec := dig(d, "spec").(map[string]any)
+		var rules []any
+		for _, r := range asList(spec["egress"]) {
+			keep := true
+			for _, p := range asList(dig(r, "ports")) {
+				if dig(p, "port") == port {
+					keep = false
+				}
+			}
+			if keep {
+				rules = append(rules, r)
+			}
+		}
+		spec["egress"] = rules
+	}
+}

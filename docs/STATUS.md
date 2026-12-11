@@ -30,13 +30,13 @@ containers in CI, but not yet against production-like clusters.
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; v0.1.0 published, signed and attested (never run in a cluster) |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.2.2) published, signed and attested; reconciler manifests added (never run in a cluster) |
 
 ## Verification
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 169 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 173 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
@@ -78,7 +78,8 @@ nothing because RBAC already rejects non-human approvers. Both layers are kept.
 | 8 | A fairness property that I wrote (max-min beats first-come-first-served on Jain's index) was false | `rapid` counterexample | Replaced by a true property; Jain's index reported as a metric only |
 | 9 | Audit entry was written after the state change, so a crash or audit failure could leave them inconsistent | Roadmap | Written in the same transaction; failure rolls back the change; failing-write tests on both stores |
 | 10 | Two replicas starting together on a fresh database raced in the schema migration and one died | Live two-replica test | Migration runs under a Postgres advisory lock; test with 8 concurrent boots fails without it |
-| 11 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
+| 11 | The workflow token was denied creating a second package, so the first reconciler release (v0.2.0) published only the API image | Release run | Both images now share one package, told apart by tag |
+| 12 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
 
 The external review's other points were checked against the code and found accurate, with one
 exception worth recording: a committed `rapid` failure file was a stale artefact from an early
