@@ -90,14 +90,15 @@ Each limit lists its impact and what would close it.
    placeholders, not live metrics.
 9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
 10. **Images are signed and attested, but supply-chain coverage is partial.** A `vX.Y.Z` tag on a
-    commit from `main` builds the API image, runs the Trivy gate, publishes it to GHCR, signs
-    it by digest (keyless cosign, tied to the release workflow) and attaches a build-provenance
-    attestation; the workflow verifies both before succeeding, and the Kubernetes manifest must
-    reference a digest (tested). Not covered: the reconciler has no image, base images are
+    commit from `main` builds the API and reconciler images, runs the Trivy gate on each,
+    publishes them to GHCR, signs each by digest (keyless cosign, tied to the release workflow)
+    and attaches a build-provenance attestation; the workflow verifies both before succeeding,
+    and the Kubernetes manifests must reference digests (tested). Not covered: base images are
     referenced by tag rather than digest, there is no SBOM, and nothing enforces signature
-    verification at admission (nothing in the cluster rejects an unsigned image).
-    See [docs/RELEASING.md](docs/RELEASING.md). *Closes with:* a reconciler image, digest-pinned
-    bases, an SBOM, and an admission policy that requires a valid signature.
+    verification at admission (nothing in the cluster rejects an unsigned image). Both images
+    share one package, so package-level permissions cannot be set per image.
+    See [docs/RELEASING.md](docs/RELEASING.md). *Closes with:* digest-pinned bases, an SBOM, and
+    an admission policy that requires a valid signature.
 11. **Kafka and Elasticsearch backends are verified against real services in CI only**, not
     against multi-broker or multi-node clusters.
 12. **Incident triage runs on a simulator**, not on a live cluster.

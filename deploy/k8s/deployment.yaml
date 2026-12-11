@@ -31,9 +31,9 @@ spec:
             matchLabels: {app: infrapilot}
       containers:
         - name: infrapilot
-          # Pinned by digest (a test enforces it). v0.1.0, signed and attested by
+          # Pinned by digest (a test enforces it). v0.2.2, signed and attested by
           # .github/workflows/release.yml; verify with the command in docs/RELEASING.md.
-          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:c20b7b87441506704f88f7a3c99b47babdb657dc01cf49a53b455a58daf3db4e
+          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:d997329493e592397dbd640047bd7886c1c7d6fa4669f8c7bbd5efee3e9b7ccb
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}
