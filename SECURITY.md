@@ -89,9 +89,15 @@ Each limit lists its impact and what would close it.
 8. **Placeholder economics.** Cluster capacity, tier quotas and unit prices are static
    placeholders, not live metrics.
 9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
-10. **The image is built and scanned in CI but not published or signed.** Trivy fails the build on
-    HIGH or CRITICAL findings that have a fix; unfixed findings are ignored. *Closes with:*
-    publishing to a registry with a signed provenance attestation.
+10. **Images are signed and attested, but supply-chain coverage is partial.** A `vX.Y.Z` tag on a
+    commit from `main` builds the API image, runs the Trivy gate, publishes it to GHCR, signs
+    it by digest (keyless cosign, tied to the release workflow) and attaches a build-provenance
+    attestation; the workflow verifies both before succeeding, and the Kubernetes manifest must
+    reference a digest (tested). Not covered: the reconciler has no image, base images are
+    referenced by tag rather than digest, there is no SBOM, and nothing enforces signature
+    verification at admission (nothing in the cluster rejects an unsigned image).
+    See [docs/RELEASING.md](docs/RELEASING.md). *Closes with:* a reconciler image, digest-pinned
+    bases, an SBOM, and an admission policy that requires a valid signature.
 11. **Kafka and Elasticsearch backends are verified against real services in CI only**, not
     against multi-broker or multi-node clusters.
 12. **Incident triage runs on a simulator**, not on a live cluster.

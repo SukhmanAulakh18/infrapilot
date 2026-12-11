@@ -30,7 +30,7 @@ containers in CI, but not yet against production-like clusters.
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI (not run locally or published) |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; v0.1.0 published, signed and attested (never run in a cluster) |
 
 ## Verification
 
@@ -41,7 +41,7 @@ containers in CI, but not yet against production-like clusters.
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
-| Supply chain | CI `security` and `image` jobs | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
+| Supply chain | CI `security` and `image` jobs, `release` workflow | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
 30 integration tests in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
