@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/lock"
@@ -20,8 +22,49 @@ type Locker interface {
 	Release(ctx context.Context) error
 }
 
+// Heartbeat records that the loop is making progress, so a liveness probe can
+// tell a working process (leader or follower) from one stuck inside a call.
+type Heartbeat struct{ last atomic.Int64 }
+
+// Beat marks one completed iteration.
+func (h *Heartbeat) Beat() {
+	if h != nil {
+		h.last.Store(time.Now().UnixNano())
+	}
+}
+
+// Healthy reports whether an iteration completed within maxAge. Before the
+// first one it is healthy for maxAge after start, so slow startup is not killed.
+func (h *Heartbeat) Healthy(started time.Time, maxAge time.Duration) bool {
+	last := h.last.Load()
+	ref := started
+	if last != 0 {
+		ref = time.Unix(0, last)
+	}
+	return time.Since(ref) <= maxAge
+}
+
+// Handler serves /healthz from a heartbeat.
+func (h *Heartbeat) Handler(maxAge time.Duration) http.Handler {
+	started := time.Now()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if h.Healthy(started, maxAge) {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "reconcile loop made no progress", http.StatusServiceUnavailable)
+	})
+	return mux
+}
+
 // Run loops until ctx is cancelled. build creates a reconciler for a token.
 func Run(ctx context.Context, l Locker, build func(token uint64) *reconciler.Reconciler, interval time.Duration, log *slog.Logger) {
+	RunWithHeartbeat(ctx, l, build, interval, log, nil)
+}
+
+// RunWithHeartbeat is Run that also beats hb after every iteration.
+func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *reconciler.Reconciler, interval time.Duration, log *slog.Logger, hb *Heartbeat) {
 	var cur *reconciler.Reconciler
 	var curTok uint64
 	t := time.NewTicker(interval)
@@ -60,6 +103,7 @@ func Run(ctx context.Context, l Locker, build func(token uint64) *reconciler.Rec
 				log.Info("applied", "count", n, "ids", res.Applied)
 			}
 		}
+		hb.Beat()
 		select {
 		case <-ctx.Done():
 			rctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
