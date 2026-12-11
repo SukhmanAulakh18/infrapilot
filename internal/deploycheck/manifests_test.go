@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -117,6 +118,11 @@ func problems(docs []doc) []string {
 				if dig(c, "securityContext", "readOnlyRootFilesystem") != true {
 					add(n + ": root filesystem is writable")
 				}
+				// A tag can be moved to different content; a digest cannot. Only an
+				// immutable reference can be tied to the signature and provenance.
+				if img, _ := dig(c, "image").(string); !pinnedImage.MatchString(img) {
+					add(n + ": image is not pinned by digest (" + img + ")")
+				}
 				if dig(c, "securityContext", "privileged") == true {
 					add(n + ": privileged")
 				}
@@ -161,13 +167,24 @@ func TestShippedManifestsAreHardened(t *testing.T) {
 
 // The checker must actually be able to fail: weaken one thing at a time and
 // confirm each weakening is reported.
+var pinnedImage = regexp.MustCompile(`^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$`)
+
 func TestCheckerCatchesWeakenedManifests(t *testing.T) {
 	weaken := map[string]func([]doc){
 		"root":        func(ds []doc) { setPod(ds, "securityContext", "runAsNonRoot", false) },
 		"writable fs": func(ds []doc) { setCtr(ds, "readOnlyRootFilesystem", false) },
 		"priv esc":    func(ds []doc) { setCtr(ds, "allowPrivilegeEscalation", true) },
-		"token":       func(ds []doc) { setPod(ds, "", "automountServiceAccountToken", true) },
-		"drop caps":   func(ds []doc) { setCtr(ds, "capabilities", map[string]any{"drop": []any{"NET_RAW"}}) },
+		"mutable tag": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "Deployment" {
+					for _, c := range asList(dig(d, "spec", "template", "spec", "containers")) {
+						c.(map[string]any)["image"] = "ghcr.io/sukhmanaulakh18/infrapilot:0.1.0"
+					}
+				}
+			}
+		},
+		"token":     func(ds []doc) { setPod(ds, "", "automountServiceAccountToken", true) },
+		"drop caps": func(ds []doc) { setCtr(ds, "capabilities", map[string]any{"drop": []any{"NET_RAW"}}) },
 		"no deny": func(ds []doc) {
 			for _, d := range ds {
 				if d["kind"] == "NetworkPolicy" && dig(d, "metadata", "name") == "default-deny-all" {
