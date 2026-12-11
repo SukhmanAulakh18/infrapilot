@@ -14,6 +14,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -23,10 +24,16 @@ type API struct {
 	svc *service.Service
 	ver *auth.Verifier
 	rl  ratelimit.Limiter
+	rev *revoke.Cache // nil: no revocation list (tests, single-user dev)
 }
 
 func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Handler {
-	a := &API{svc: svc, ver: v, rl: rl}
+	return NewWithRevocations(svc, v, rl, nil)
+}
+
+// NewWithRevocations is New plus a revocation list checked on every request.
+func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *revoke.Cache) http.Handler {
+	a := &API{svc: svc, ver: v, rl: rl, rev: rev}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
@@ -34,6 +41,7 @@ func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Hand
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
+	mux.HandleFunc("POST /v1/tokens/revoke", a.authed(a.revoke))
 	mux.HandleFunc("GET /v1/audit", a.authed(a.audit))
 	mux.HandleFunc("GET /v1/audit/verify", a.authed(a.auditVerify))
 	return secure(mux)
@@ -58,8 +66,9 @@ func (a *API) authed(h handler) http.HandlerFunc {
 			writeErr(w, http.StatusUnauthorized, "unauthenticated", "missing bearer token")
 			return
 		}
-		p, err := a.ver.Verify(tok)
-		if err != nil {
+		p, meta, err := a.ver.VerifyMeta(tok)
+		// A revoked token is indistinguishable from an invalid one to the caller.
+		if err != nil || (a.rev != nil && a.rev.Revoked(meta.Jti, p.Subject, meta.Iat)) {
 			writeErr(w, http.StatusUnauthorized, "unauthenticated", "invalid token")
 			return
 		}
@@ -138,6 +147,40 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) 
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
+}
+
+type revokeBody struct {
+	JTI     string `json:"jti"`
+	Subject string `json:"subject"`
+	Token   string `json:"token"` // alternative to jti: the leaked token itself
+	Reason  string `json:"reason"`
+}
+
+// revoke cuts off one token (by jti, or by presenting the token) or every token
+// of a subject. Admin humans only.
+func (a *API) revoke(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	var b revokeBody
+	if !decode(w, r, &b) {
+		return
+	}
+	if b.Token != "" {
+		if b.JTI != "" {
+			writeErr(w, http.StatusBadRequest, "bad_request", "give exactly one of jti, token or subject")
+			return
+		}
+		_, m, err := a.ver.VerifyMeta(b.Token)
+		if err != nil { // an invalid or expired token is already dead
+			writeErr(w, http.StatusBadRequest, "bad_request", "token is not a currently valid token")
+			return
+		}
+		b.JTI = m.Jti
+	}
+	e, err := a.svc.Revoke(r.Context(), p, service.RevokeInput{JTI: b.JTI, Subject: b.Subject, Reason: b.Reason})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, e)
 }
 
 // repair opens an approval-gated request to restore a drifted resource. The

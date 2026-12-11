@@ -1,9 +1,12 @@
 package service
 
 import (
+	"time"
+
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"sync"
 )
 
@@ -25,6 +28,10 @@ type Store interface {
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context) ([]AuditEntry, error)
 	TierOf(ctx context.Context, tenant string) (string, bool, error)
+	// AddRevocation stores e and writes its audit entry in one transaction.
+	AddRevocation(ctx context.Context, e revoke.Entry, audit AuditEntry) error
+	// ListRevocations returns revocations that have not yet expired.
+	ListRevocations(ctx context.Context) ([]revoke.Entry, error)
 }
 
 // SubmitLocker is an optional Store capability: a lock shared by every API
@@ -41,6 +48,7 @@ type MemStore struct {
 	reqs  map[string]*Request
 	next  int
 	audit []AuditEntry
+	revs  []revoke.Entry
 }
 
 func NewMemStore(tenantTiers map[string]string) *MemStore {
@@ -150,4 +158,26 @@ func (m *MemStore) TierOf(_ context.Context, tenant string) (string, bool, error
 func clone(r Request) Request {
 	r.Approvers = append([]string(nil), r.Approvers...)
 	return r
+}
+
+func (m *MemStore) AddRevocation(_ context.Context, e revoke.Entry, audit AuditEntry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.appendLocked(audit); err != nil {
+		return err
+	}
+	m.revs = append(m.revs, e)
+	return nil
+}
+
+func (m *MemStore) ListRevocations(_ context.Context) ([]revoke.Entry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []revoke.Entry
+	for _, e := range m.revs {
+		if e.Expires.After(time.Now()) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }

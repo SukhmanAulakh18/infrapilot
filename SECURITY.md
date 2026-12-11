@@ -21,6 +21,7 @@ backed by a test, the test is named so the claim can be checked.
 | Repair is approval-gated | A repair needs the original's approvals, copies its spec from the original, is excluded from desired state and capacity, runs once, fenced, and refuses unsafe Kafka changes without touching anything | Service, reconciler, backend, HTTP and Postgres tests; four rules mutation-checked |
 | Audit anchors | Recorded (count, head) pairs detect truncation of newest entries and consistent rewrites; opt-in via `AUDIT_ANCHOR_FILE` | Unit and end-to-end tests; mutation-checked |
 | Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
+| Token revocation | Per-token and per-subject, human admin only, audited atomically, shared across replicas via Postgres, enforced in the request path; stale or unreadable list never un-revokes | Revoke, cache, service, HTTP and Postgres tests; five rules mutation-checked; two-replica live test |
 | Key rotation | Key ids; a token must name a trusted key (no try-every-key fallback); empty key sets and failed refreshes never lock out or widen trust; verified live on the server binary | Auth tests incl. rotation overlap, revocation, wrong-kid and watcher tests; mutation-checked |
 | Server cannot mint tokens | EdDSA mode: the server holds only a public key; a verifier accepts exactly one algorithm, so HS256-with-public-key forgeries fail; ambiguous configuration is refused at startup | Auth tests including the algorithm-confusion attack; smoke test |
 | Bounded token lifetime | `exp - iat` at most 24 hours; future `iat` rejected beyond one minute of skew | Auth tests |
@@ -44,16 +45,24 @@ Each limit lists its impact and what would close it.
    system); on the same host as the database it protects only against database-only attackers.
    Without the setting, truncation of the newest entries is undetectable. *Closes with:*
    shipping anchors to object storage with retention lock.
-3. **Key rotation is supported; token revocation is not.** `INFRAPILOT_JWKS` points at a file or
-   URL holding Ed25519 keys with key ids; the server re-reads it (default every minute) and
-   swaps keys atomically. Publish a new key beside the old, switch the issuer, then remove the
-   old key; removing a key retires every token it signed at the next refresh. A refresh that
-   fails keeps the previous keys, so a revocation is delayed while the source is unreachable.
-   Individual tokens cannot be revoked before they expire (24 hour cap). The JWKS source is
-   trusted: whoever can write it can mint identities. Only Ed25519 keys are used; RSA keys
-   from an identity provider are ignored. *Closes with:* a revocation list, and RS256/ES256
-   support for providers that cannot issue Ed25519.
-
+3. **Keys rotate and tokens can be revoked, with bounded delay.** `INFRAPILOT_JWKS` points at a
+   file or URL of Ed25519 keys with key ids; the server re-reads it (default every minute) and
+   swaps keys atomically. Removing a key retires every token it signed at the next refresh. A
+   refresh that fails keeps the previous keys. The JWKS source is trusted: whoever can write it
+   can mint identities. Only Ed25519 keys are used; RSA keys from an identity provider are
+   ignored. Every token carries a unique id (`jti`); tokens without one are rejected.
+   `POST /v1/tokens/revoke` (human admins only; audited in the same transaction) revokes one
+   token (by `jti`, or by presenting the token) or every token a subject holds up to now; a
+   token issued afterwards works, which is how access is restored. Revocations live in
+   Postgres, so replicas share them and they survive restarts. The replica that handled the
+   call enforces it immediately; others within `REVOCATION_REFRESH` (default 10 s). Startup
+   fails if the list cannot be read, and a failed refresh keeps the last list, so a database
+   blip never un-revokes anyone; the `InfraPilotRevocationListStale` alert fires when refresh
+   keeps failing. Issue times are whole seconds, so a subject cutoff also covers tokens issued in
+   the same second, and an issuer whose clock runs behind the server may see a fresh token
+   revoked until its clock catches up. The MCP server checks its one token only at startup and
+   does not consult the list; it is meant for short-lived tokens. *Closes with:* RS256/ES256
+   for providers that cannot issue Ed25519, and push-based revocation to remove the refresh lag.
 4. **Fencing is check-then-write for Kafka and Elasticsearch.** The Redis backend fences
    atomically in a script, but a paused old leader could pass the check on the other backends
    and then write after a newer leader took over. Writes are idempotent and derived only from

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,17 @@ CREATE TABLE IF NOT EXISTS audit (
   prev_hash  text NOT NULL DEFAULT '',
   hash       text NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS revocations (
+  id      bigserial PRIMARY KEY,
+  kind    text NOT NULL CHECK (kind IN ('jti','subject')),
+  key     text NOT NULL,
+  cutoff  timestamptz,
+  expires timestamptz NOT NULL,
+  by      text NOT NULL,
+  reason  text NOT NULL DEFAULT '',
+  at      timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS revocations_expires_idx ON revocations(expires);
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS repair_of text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS hash text NOT NULL DEFAULT '';
@@ -73,11 +85,30 @@ func NewPGStore(ctx context.Context, dsn string) (*PGStore, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
-	if _, err := pool.Exec(ctx, Schema); err != nil {
+	if err := migrate(ctx, pool); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return &PGStore{pool}, nil
+}
+
+// migrate applies Schema under a transaction-level advisory lock. Without it,
+// replicas that boot together on a fresh database race inside CREATE TABLE IF
+// NOT EXISTS and one of them dies with a duplicate-key error. The lock is
+// released when the transaction ends, even if this process crashes.
+func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7000)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, Schema); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // LockSubmit takes a Postgres advisory lock on a dedicated connection. It is a
@@ -280,6 +311,47 @@ func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
 		var e AuditEntry
 		if err := rows.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Target, &e.Outcome, &e.RequestID, &e.Detail, &e.PrevHash, &e.Hash); err != nil {
 			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *PGStore) AddRevocation(ctx context.Context, e revoke.Entry, audit AuditEntry) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	var cutoff *time.Time
+	if e.Kind == revoke.KindSubject {
+		cutoff = &e.Cutoff
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO revocations(kind,key,cutoff,expires,by,reason,at) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+		e.Kind, e.Key, cutoff, e.Expires, e.By, e.Reason, e.At); err != nil {
+		return err
+	}
+	if err := appendAuditTx(ctx, tx, audit); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PGStore) ListRevocations(ctx context.Context) ([]revoke.Entry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT kind,key,cutoff,expires,by,reason,at FROM revocations WHERE expires > now() ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []revoke.Entry
+	for rows.Next() {
+		var e revoke.Entry
+		var cutoff *time.Time
+		if err := rows.Scan(&e.Kind, &e.Key, &cutoff, &e.Expires, &e.By, &e.Reason, &e.At); err != nil {
+			return nil, err
+		}
+		if cutoff != nil {
+			e.Cutoff = *cutoff
 		}
 		out = append(out, e)
 	}

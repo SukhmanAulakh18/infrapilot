@@ -13,7 +13,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Area | Package(s) | State | Evidence |
 |---|---|---|---|
-| Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. JWKS key sets with rotation; no revocation list |
+| Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. JWKS key sets with rotation; every token has a unique id; revocation list (per token or per subject) shared through Postgres |
 | Authorization | `rbac` | Done | Role by permission by own/other-tenant matrix; cross-tenant is "not found"; only humans approve; agent tokens cannot hold approve or apply |
 | Policy | `policy` | Done | Kafka, Elasticsearch and Redis rules; deny by default; every denial has a code, message and fix |
 | Fair share, packing, forecasting, sizing, cost | `alloc`, `placement`, `forecast`, `sizing`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
@@ -36,14 +36,14 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 155 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 169 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
 | Supply chain | CI `security` and `image` jobs | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-28 integration tests in total. Tests are mutation-checked: each safety rule below was
+30 integration tests in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |
@@ -52,6 +52,7 @@ deliberately broken to confirm a test fails.
 | Agent or service token may approve | Invariant fuzzer, RBAC regression |
 | Prod needs only one approver | Invariant fuzzer |
 | Reconciler skips the existence check, the policy re-check, or dead-lettering | Reconciler tests |
+| A revoked token or subject is still accepted, a failed refresh un-revokes, or a non-human may revoke | Revoke, service and HTTP tests |
 | A repair becomes desired state, runs unapproved, or is counted as capacity | Service repair tests |
 | Kafka repair changes anything before refusing an unsafe repair | Kafka backend tests |
 | Triage bounds removed; scales idle consumers | Triage tests |
@@ -76,7 +77,8 @@ nothing because RBAC already rejects non-human approvers. Both layers are kept.
 | 7 | A spec reloaded from storage had no tier and failed the reconciler's policy re-check | Reconciler tests | Tier is never persisted by design; the reconciler's source re-attaches it from the authoritative lookup |
 | 8 | A fairness property that I wrote (max-min beats first-come-first-served on Jain's index) was false | `rapid` counterexample | Replaced by a true property; Jain's index reported as a metric only |
 | 9 | Audit entry was written after the state change, so a crash or audit failure could leave them inconsistent | Roadmap | Written in the same transaction; failure rolls back the change; failing-write tests on both stores |
-| 10 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
+| 10 | Two replicas starting together on a fresh database raced in the schema migration and one died | Live two-replica test | Migration runs under a Postgres advisory lock; test with 8 concurrent boots fails without it |
+| 11 | CI deprecations: unpinned actions, deprecated semgrep action | External review | Pinned SHAs; pinned semgrep CLI and `govulncheck` |
 
 The external review's other points were checked against the code and found accurate, with one
 exception worth recording: a committed `rapid` failure file was a stale artefact from an early
@@ -99,7 +101,7 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 1. Exercise Kafka and Elasticsearch against realistic multi-broker and multi-node clusters, and
    add scheduled repair proposals and Kafka partition reassignment.
 2. Ship audit anchors to retention-locked object storage (local file implemented).
-3. Add a token revocation list; RS256/ES256 for providers without Ed25519.
+3. RS256/ES256 for providers without Ed25519; push-based revocation to remove the refresh lag.
 4. Publish the container image to a registry and sign it; add a Helm chart.
 5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
 6. Optional: a language-model step that phrases explanations only.
