@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -150,5 +151,26 @@ func TestTokenLifetimeIsCappedAndIssuedAtIsChecked(t *testing.T) {
 	st, _ := skewed.Issue(claims, time.Hour)
 	if _, err := v.Verify(st); err != nil {
 		t.Errorf("20s of clock skew must be tolerated: %v", err)
+	}
+}
+
+func TestEveryIssuedTokenHasAUniqueIDAndTokensWithoutOneAreRejected(t *testing.T) {
+	v := newV(t)
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		tok, _ := v.Issue(Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, time.Hour)
+		_, m, err := v.VerifyMeta(tok)
+		if err != nil || len(m.Jti) != 32 || seen[m.Jti] {
+			t.Fatalf("jti %q err=%v duplicate=%v", m.Jti, err, seen[m.Jti])
+		}
+		seen[m.Jti] = true
+	}
+	// a correctly signed token that lacks a jti cannot be individually revoked, so it is refused
+	hdr, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	c := Claims{Sub: "dana", Kind: rbac.KindHuman, Iss: "infrapilot", Aud: "infrapilot-api", Iat: time.Now().Unix(), Exp: time.Now().Add(time.Hour).Unix()}
+	body, _ := json.Marshal(c)
+	in := enc.EncodeToString(hdr) + "." + enc.EncodeToString(body)
+	if _, err := v.Verify(in + "." + enc.EncodeToString(v.sign(in))); err == nil {
+		t.Fatal("a token without a jti was accepted")
 	}
 }

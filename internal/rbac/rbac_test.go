@@ -13,7 +13,7 @@ var expected = map[Role][]Permission{
 	PlatformOperator: {ReadResources, CreateRequest, ViewCapacity, Rebalance},
 	PlatformApprover: {ReadResources, ApproveNonProd, ApproveProd},
 	Auditor:          {ReadAudit},
-	Admin:            {ManageRoles},
+	Admin:            {ManageRoles, RevokeTokens},
 }
 
 func has(list []Permission, p Permission) bool {

@@ -67,6 +67,16 @@ Not adopted: Kafka Topology Builder (its maintainer says it is mostly hibernatin
     all-or-nothing and refuses what it cannot do safely: partitions cannot shrink and a
     replication change needs a reassignment, so those need a human with a runbook.
 
+13. **Revocation is a list checked on every request, not shorter tokens.** Tokens already last at
+    most 24 hours, but a leaked admin token for a day is too long. Each token has a unique id, and
+    a revocation names either that id or a subject plus a cutoff time (tokens issued up to then
+    are dead, later ones are fine). Entries are kept only as long as a covered token could live,
+    so the list stays tiny. The list lives in Postgres so replicas agree, and each replica keeps
+    an in-memory copy refreshed every few seconds, so authentication never waits on the database.
+    The cost is a lag of at most one refresh on other replicas; the alternative, a database read
+    per request, was rejected. If the list cannot be loaded at startup the server refuses to
+    start rather than assume nothing is revoked, and a failed refresh keeps the last list.
+
 ## Findings from the tests
 
 **Fairness.** The first version of the fairness test asserted that max-min always has a higher Jain's index

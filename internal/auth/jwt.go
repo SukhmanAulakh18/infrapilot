@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,15 @@ type Claims struct {
 	Aud    string      `json:"aud"`
 	Iat    int64       `json:"iat"`
 	Exp    int64       `json:"exp"`
+	// Jti uniquely names this token so it can be revoked individually. Issue
+	// always sets it; Verify rejects tokens without one.
+	Jti string `json:"jti"`
+}
+
+// Meta is the token-level data a revocation check needs.
+type Meta struct {
+	Jti string
+	Iat time.Time
 }
 
 type Verifier struct {
@@ -207,6 +217,11 @@ func (v *Verifier) Issue(c Claims, ttl time.Duration) (string, error) {
 		return "", ErrNoSigningKey
 	}
 	c.Iss, c.Aud = v.iss, v.aud
+	jti := make([]byte, 16)
+	if _, err := rand.Read(jti); err != nil {
+		return "", err
+	}
+	c.Jti = hex.EncodeToString(jti)
 	c.Iat = v.now().Unix()
 	c.Exp = v.now().Add(ttl).Unix()
 	hdr, _ := json.Marshal(map[string]string{"alg": v.alg, "typ": "JWT", "kid": v.kid})
@@ -223,46 +238,53 @@ func (v *Verifier) Issue(c Claims, ttl time.Duration) (string, error) {
 // signature in constant time, expiry, issuer and audience, then maps
 // the claims to a Principal.
 func (v *Verifier) Verify(token string) (rbac.Principal, error) {
+	p, _, err := v.VerifyMeta(token)
+	return p, err
+}
+
+// VerifyMeta is Verify that also returns the token's id and issue time, for
+// checking the revocation list.
+func (v *Verifier) VerifyMeta(token string) (rbac.Principal, Meta, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	hdrB, err := enc.DecodeString(parts[0])
 	if err != nil {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	var hdr struct {
 		Alg string `json:"alg"`
 		Kid string `json:"kid"`
 	}
 	if json.Unmarshal(hdrB, &hdr) != nil || hdr.Alg != v.alg {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	sig, err := enc.DecodeString(parts[2])
 	if err != nil || !v.validSig(hdr.Kid, parts[0]+"."+parts[1], sig) {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	bodyB, err := enc.DecodeString(parts[1])
 	if err != nil {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	var c Claims
 	if json.Unmarshal(bodyB, &c) != nil {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
-	if c.Sub == "" || c.Iss != v.iss || c.Aud != v.aud || v.now().Unix() >= c.Exp {
-		return rbac.Principal{}, ErrInvalidToken
+	if c.Jti == "" || len(c.Jti) > 64 || c.Sub == "" || c.Iss != v.iss || c.Aud != v.aud || v.now().Unix() >= c.Exp {
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	// Lifetime and issue-time sanity: exp must be after iat, the span must not
 	// exceed MaxTTL, and iat may not lie in the future beyond clock skew.
 	if c.Exp <= c.Iat || time.Duration(c.Exp-c.Iat)*time.Second > MaxTTL ||
 		time.Unix(c.Iat, 0).After(v.now().Add(clockSkew)) {
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
 	switch c.Kind {
 	case rbac.KindHuman, rbac.KindAgent, rbac.KindService:
 	default:
-		return rbac.Principal{}, ErrInvalidToken
+		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
-	return rbac.Principal{Subject: c.Sub, Kind: c.Kind, Roles: c.Roles, TenantID: c.Tenant, Envs: c.Envs}, nil
+	return rbac.Principal{Subject: c.Sub, Kind: c.Kind, Roles: c.Roles, TenantID: c.Tenant, Envs: c.Envs}, Meta{Jti: c.Jti, Iat: time.Unix(c.Iat, 0)}, nil
 }

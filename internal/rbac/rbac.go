@@ -40,12 +40,13 @@ const (
 	ReadAudit      Permission = "audit:read"
 	ManageRoles    Permission = "iam:manage"
 	Apply          Permission = "requests:apply"
+	RevokeTokens   Permission = "tokens:revoke"
 )
 
 // AllPermissions lists every permission (used by matrix tests).
 var AllPermissions = []Permission{
 	ReadResources, CreateRequest, ApproveNonProd, ApproveProd,
-	ViewCapacity, Rebalance, ReadAudit, ManageRoles, Apply,
+	ViewCapacity, Rebalance, ReadAudit, ManageRoles, Apply, RevokeTokens,
 }
 
 // AllRoles lists every role (used by matrix tests).
@@ -81,7 +82,7 @@ var roleGrants = map[Role]map[Permission]grant{
 		ApproveProd: {scopeAllTenants},
 	},
 	Auditor: {ReadAudit: {scopeAllTenants}},
-	Admin:   {ManageRoles: {scopeAllTenants}}, // admin can NOT approve
+	Admin:   {ManageRoles: {scopeAllTenants}, RevokeTokens: {scopeAllTenants}}, // admin can NOT approve
 }
 
 // agentAllowed is the only set of permissions an agent principal may ever

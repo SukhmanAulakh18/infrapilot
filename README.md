@@ -135,6 +135,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
+| `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
 | `GET /v1/audit` | Read the audit log (auditor role). |
 | `GET /v1/audit/verify` | Walk the hash chain and report the first inconsistency, if any. |
@@ -151,6 +152,7 @@ Configuration is environment only. Secrets are never flags.
 
 | Variable | Used by | Meaning |
 |---|---|---|
+| `REVOCATION_REFRESH` | API | How often to reload the token revocation list from the database; default `10s`, minimum `1s`. |
 | `AUDIT_ANCHOR_FILE` | API | Append-only file of audit anchors; enables truncation detection. Put it outside the database owner's reach. |
 | `INFRAPILOT_JWKS` | API | Path or URL of a JWKS of Ed25519 keys (rotation). Exactly one of this, the public key and the secret. |
 | `INFRAPILOT_JWKS_REFRESH` | API | How often to re-read the JWKS; default `1m`, minimum `10s`. |
@@ -213,7 +215,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 155 unit test results (including subtests) and 28 integration tests across
+Current counts: 169 unit test results (including subtests) and 30 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -275,7 +277,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
    clusters, and add scheduled repair proposals and Kafka partition reassignment.
 2. Ship audit anchors to retention-locked object storage (local anchor file exists).
-3. Add a token revocation list, and RS256/ES256 for identity providers that cannot issue Ed25519 (JWKS rotation is in place).
+3. Support RS256/ES256 for identity providers that cannot issue Ed25519, and push revocations to replicas instead of polling.
 4. Publish and sign the container image; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
    as the fallback.

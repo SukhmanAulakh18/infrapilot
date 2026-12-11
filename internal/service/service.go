@@ -14,6 +14,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 )
 
 type Status string
@@ -88,6 +89,16 @@ type Service struct {
 	// Across several API replicas a database-level lock would be needed
 	// (documented as a known limit in SECURITY.md).
 	submitMu sync.Mutex
+	revCache *revoke.Cache
+}
+
+// WithRevocationCache lets Revoke take effect on this replica immediately
+// instead of at the next periodic refresh.
+func (s *Service) WithRevocationCache(c *revoke.Cache) *Service { s.revCache = c; return s }
+
+// RevocationLoader is what a revoke.Cache refreshes from.
+func (s *Service) RevocationLoader() func(context.Context) ([]revoke.Entry, error) {
+	return s.store.ListRevocations
 }
 
 // WithCluster sets the capacity the planner checks requests against.
@@ -426,4 +437,53 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 		return nil, err
 	}
 	return r, nil
+}
+
+// RevokeInput names what to revoke: exactly one of JTI (one token) or Subject
+// (every token issued to that subject up to now).
+type RevokeInput struct {
+	JTI     string `json:"jti,omitempty"`
+	Subject string `json:"subject,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// Revoke cuts off a token or a subject. Only a human with the revoke permission
+// may do it, the entry and its audit record commit together, and it is expired
+// automatically once no covered token could still be alive.
+func (s *Service) Revoke(ctx context.Context, p rbac.Principal, in RevokeInput) (*revoke.Entry, error) {
+	target := in.JTI
+	if in.Subject != "" {
+		target = "subject:" + in.Subject
+	}
+	deny := func(detail string, err error) (*revoke.Entry, error) {
+		if lerr := s.log(ctx, p.Subject, "token.revoke", target, "deny", "", detail); lerr != nil {
+			return nil, lerr
+		}
+		return nil, err
+	}
+	if p.Kind != rbac.KindHuman {
+		return deny("only humans may revoke", fmt.Errorf("%w: only humans may revoke tokens (token kind %q)", ErrDenied, p.Kind))
+	}
+	if err := rbac.Authorize(p, rbac.RevokeTokens, "", ""); err != nil {
+		return deny(err.Error(), err)
+	}
+	if (in.JTI == "") == (in.Subject == "") {
+		return deny("exactly one of jti or subject", fmt.Errorf("%w: give exactly one of jti or subject", ErrConflict))
+	}
+	if len(in.JTI) > 64 || len(in.Subject) > 128 || len(in.Reason) > 500 {
+		return deny("field too long", fmt.Errorf("%w: field too long", ErrConflict))
+	}
+	now := s.now()
+	e := revoke.Entry{Kind: revoke.KindJTI, Key: in.JTI, Expires: now.Add(revoke.Retention), By: p.Subject, Reason: in.Reason, At: now.UTC()}
+	if in.Subject != "" {
+		e.Kind, e.Key, e.Cutoff = revoke.KindSubject, in.Subject, now.UTC()
+	}
+	audit := s.entry(p.Subject, "token.revoke", target, "allow", "", in.Reason)
+	if err := s.store.AddRevocation(ctx, e, audit); err != nil {
+		return nil, err
+	}
+	if s.revCache != nil {
+		_ = s.revCache.Refresh(ctx) // best effort: the periodic refresh also picks it up
+	}
+	return &e, nil
 }

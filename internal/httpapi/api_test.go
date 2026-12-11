@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -279,5 +281,90 @@ func TestRepairOverHTTPIsProposedByAgentsAndApprovedByHumans(t *testing.T) {
 	e.do("POST", "/v1/requests/"+rid+"/approve", pa1, nil)
 	if code, body := e.do("POST", "/v1/requests/"+rid+"/approve", pa2, nil); code != 200 || body["status"] != "approved" {
 		t.Fatalf("%d %v", code, body)
+	}
+}
+
+func newEnvWithRevocations(t *testing.T) *env {
+	v, _ := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
+	svc := service.New(map[string]string{"acme": "B"}, time.Hour)
+	cache := revoke.NewCache(svc.RevocationLoader())
+	_ = cache.Refresh(context.Background())
+	svc.WithRevocationCache(cache)
+	srv := httptest.NewServer(NewWithRevocations(svc, v, ratelimit.NewMemory(1000, 1000), cache))
+	t.Cleanup(srv.Close)
+	return &env{t, srv, v}
+}
+
+func TestRevokingATokenStopsItImmediatelyAndLeavesOthersAlone(t *testing.T) {
+	e := newEnvWithRevocations(t)
+	admin := e.token("root", rbac.KindHuman, "", rbac.Admin)
+	dev1 := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	dev2 := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper) // same subject, different token
+	ok := func(tok string) int { c, _ := e.do("POST", "/v1/plan", tok, topic(3)); return c }
+	if ok(dev1) != 200 || ok(dev2) != 200 {
+		t.Fatal("premise")
+	}
+	// present the token itself, as an operator holding a leaked token would
+	if code, body := e.do("POST", "/v1/tokens/revoke", admin, map[string]any{"token": dev1, "reason": "leaked in a log"}); code != 201 || body["kind"] != "jti" {
+		t.Fatalf("%d %v", code, body)
+	}
+	if ok(dev1) != 401 {
+		t.Fatal("the revoked token still works")
+	}
+	if ok(dev2) != 200 {
+		t.Fatal("revoking one token must not affect the subject's other tokens")
+	}
+}
+
+func TestRevokingASubjectCutsOffEveryEarlierTokenButNotNewOnes(t *testing.T) {
+	e := newEnvWithRevocations(t)
+	admin := e.token("root", rbac.KindHuman, "", rbac.Admin)
+	d1 := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	d2 := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	other := e.token("erin", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	if code, _ := e.do("POST", "/v1/tokens/revoke", admin, map[string]any{"subject": "dana"}); code != 201 {
+		t.Fatal(code)
+	}
+	for i, tok := range []string{d1, d2} {
+		if c, _ := e.do("POST", "/v1/plan", tok, topic(3)); c != 401 {
+			t.Errorf("token %d of the revoked subject still works: %d", i, c)
+		}
+	}
+	if c, _ := e.do("POST", "/v1/plan", other, topic(3)); c != 200 {
+		t.Errorf("another subject was affected: %d", c)
+	}
+	time.Sleep(1100 * time.Millisecond) // tokens carry whole-second issue times
+	fresh := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	if c, _ := e.do("POST", "/v1/plan", fresh, topic(3)); c != 200 {
+		t.Errorf("a token issued after the revocation must work: %d", c)
+	}
+}
+
+func TestRevokeEndpointAuthorizationAndInput(t *testing.T) {
+	e := newEnvWithRevocations(t)
+	admin := e.token("root", rbac.KindHuman, "", rbac.Admin)
+	for name, tok := range map[string]string{
+		"developer": e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper),
+		"approver":  e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover),
+		"agent":     e.token("bot", rbac.KindAgent, "", rbac.Admin),
+	} {
+		if c, _ := e.do("POST", "/v1/tokens/revoke", tok, map[string]any{"subject": "root"}); c != 403 {
+			t.Errorf("%s: want 403, got %d", name, c)
+		}
+	}
+	if c, _ := e.do("POST", "/v1/tokens/revoke", admin, map[string]any{}); c != 409 {
+		t.Errorf("empty body: %d", c)
+	}
+	if c, _ := e.do("POST", "/v1/tokens/revoke", admin, map[string]any{"token": "not.a.token"}); c != 400 {
+		t.Errorf("garbage token: %d", c)
+	}
+	if c, _ := e.do("POST", "/v1/tokens/revoke", admin, map[string]any{"token": admin, "jti": "x"}); c != 400 {
+		t.Errorf("token and jti together: %d", c)
+	}
+	if c, _ := e.do("POST", "/v1/tokens/revoke", admin, `{"subject":"a","extra":1}`); c != 400 {
+		t.Errorf("unknown field: %d", c)
+	}
+	if c, _ := e.do("POST", "/v1/tokens/revoke", "", nil); c != 401 {
+		t.Errorf("anonymous: %d", c)
 	}
 }

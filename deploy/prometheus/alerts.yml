@@ -50,3 +50,11 @@ groups:
         labels: {severity: page}
         annotations:
           summary: "Audit hash chain failed verification: treat as a security incident"
+      - alert: InfraPilotRevocationListStale
+        # A replica that cannot refresh keeps enforcing its last list, so a token
+        # revoked on another replica is not yet blocked here.
+        expr: infrapilot_revocation_refresh_ok == 0
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "Token revocation list is not refreshing; recent revocations may not be enforced on this replica"

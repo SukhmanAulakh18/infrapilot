@@ -29,6 +29,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -131,7 +132,27 @@ func run(log *slog.Logger) error {
 		rl = ratelimit.NewRedis(redisstore.Evaler{C: rc}, 10, 20) // shared across replicas
 		log.Info("rate limiter", "kind", "redis", "addr", addr)
 	}
-	api := reg.Middleware(httpapi.New(svc, v, rl))
+	// Revocations: loaded before serving (a list we cannot read must not be
+	// treated as empty), then refreshed so a revocation made on another replica
+	// arrives within one interval.
+	revs := revoke.NewCache(svc.RevocationLoader())
+	if err := revs.Refresh(ctx); err != nil {
+		return errors.New("load revocation list: " + err.Error())
+	}
+	svc.WithRevocationCache(revs)
+	reg.SetGauge("infrapilot_revocation_refresh_ok", 1)
+	every := 10 * time.Second
+	if d, err := time.ParseDuration(os.Getenv("REVOCATION_REFRESH")); err == nil && d >= time.Second {
+		every = d
+	}
+	go revs.Watch(ctx, every, log, func(ok bool) {
+		if ok {
+			reg.SetGauge("infrapilot_revocation_refresh_ok", 1)
+		} else {
+			reg.SetGauge("infrapilot_revocation_refresh_ok", 0)
+		}
+	})
+	api := reg.Middleware(httpapi.NewWithRevocations(svc, v, rl, revs))
 
 	apiSrv := &http.Server{Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

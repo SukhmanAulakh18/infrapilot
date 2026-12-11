@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
+	"github.com/jackc/pgx/v5"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -321,6 +324,90 @@ func TestPGRepairRequestRoundTripsAndOneShotCompletion(t *testing.T) {
 	}() {
 		if d == rep.ID {
 			t.Fatal("completed repair still listed")
+		}
+	}
+}
+
+func TestPGRevocationsPersistExpireAndRollBackWithTheirAudit(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	good := func(a string) AuditEntry {
+		return AuditEntry{TS: time.Now(), Actor: "root", Action: "token.revoke", Target: a, Outcome: "allow"}
+	}
+	live := revoke.Entry{Kind: revoke.KindJTI, Key: "pg-live-" + time.Now().Format("150405.000000"), Expires: time.Now().Add(time.Hour), By: "root", At: time.Now()}
+	sub := revoke.Entry{Kind: revoke.KindSubject, Key: "pg-sub-" + time.Now().Format("150405.000000"), Cutoff: time.Now().Truncate(time.Second), Expires: time.Now().Add(time.Hour), By: "root", At: time.Now()}
+	dead := revoke.Entry{Kind: revoke.KindJTI, Key: "pg-dead-" + time.Now().Format("150405.000000"), Expires: time.Now().Add(-time.Minute), By: "root", At: time.Now()}
+	for _, e := range []revoke.Entry{live, sub, dead} {
+		if err := st.AddRevocation(ctx, e, good(e.Key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.ListRevocations(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]revoke.Entry{}
+	for _, e := range got {
+		have[e.Key] = e
+	}
+	if _, ok := have[live.Key]; !ok {
+		t.Error("live jti revocation missing")
+	}
+	if e, ok := have[sub.Key]; !ok || e.Cutoff.IsZero() {
+		t.Errorf("subject revocation lost its cutoff: %+v", e)
+	}
+	if _, ok := have[dead.Key]; ok {
+		t.Error("an expired revocation is still listed")
+	}
+	// a rejected audit entry rolls the revocation back
+	ghost := revoke.Entry{Kind: revoke.KindJTI, Key: "pg-ghost", Expires: time.Now().Add(time.Hour), By: "root", At: time.Now()}
+	bad := AuditEntry{TS: time.Now(), Actor: "root", Action: "token.revoke", Target: "x", Outcome: "bogus"}
+	if err := st.AddRevocation(ctx, ghost, bad); !errors.Is(err, ErrAuditWrite) {
+		t.Fatalf("%v", err)
+	}
+	after, _ := st.ListRevocations(ctx)
+	for _, e := range after {
+		if e.Key == "pg-ghost" {
+			t.Fatal("a revocation persisted without its audit entry")
+		}
+	}
+}
+
+// Replicas that boot together on a fresh database must not race each other in
+// the schema migration (this once killed one of two starting replicas).
+func TestPGConcurrentFirstBootMigratesOnce(t *testing.T) {
+	base := os.Getenv("INFRAPILOT_TEST_PG_DSN")
+	if base == "" {
+		t.Skip("INFRAPILOT_TEST_PG_DSN not set; run scripts/pg-test.sh")
+	}
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(ctx)
+	db := fmt.Sprintf("ip_boot_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+db); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+db+" WITH (FORCE)") })
+	u, _ := url.Parse(base)
+	u.Path = "/" + db
+
+	const replicas = 8
+	errs := make(chan error, replicas)
+	for i := 0; i < replicas; i++ {
+		go func() {
+			st, err := NewPGStore(ctx, u.String())
+			if err == nil {
+				st.Close()
+			}
+			errs <- err
+		}()
+	}
+	for i := 0; i < replicas; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("a replica failed to start during concurrent first boot: %v", err)
 		}
 	}
 }
