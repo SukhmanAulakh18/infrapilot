@@ -22,6 +22,10 @@ const (
 	PendingApproval Status = "pending_approval"
 	Approved        Status = "approved"
 	Expired         Status = "expired"
+	// Repair requests only: Repaired once the reconciler has corrected the live
+	// resource, RepairFailed if it could not (the reason is in the audit log).
+	Repaired     Status = "repaired"
+	RepairFailed Status = "repair_failed"
 )
 
 type Request struct {
@@ -34,6 +38,10 @@ type Request struct {
 	Needed    int            `json:"approvals_needed"`
 	Created   time.Time      `json:"created"`
 	Expires   time.Time      `json:"expires"`
+	// RepairOf is set when this request asks to bring an already approved
+	// resource's live settings back to what was approved. The spec is copied
+	// server-side from that request; a client can never supply it.
+	RepairOf string `json:"repair_of,omitempty"`
 }
 
 type AuditEntry struct {
@@ -368,4 +376,54 @@ func (s *Service) Record(ctx context.Context, actor, action, target, outcome, de
 // TierOf returns a tenant's tier.
 func (s *Service) TierOf(ctx context.Context, tenant string) (string, bool, error) {
 	return s.store.TierOf(ctx, tenant)
+}
+
+// RequestRepair proposes bringing an approved resource's live settings back to
+// what was approved. It needs the same approvals as the original (two distinct
+// humans in prod), and the requester cannot approve their own. The client names
+// only the original request: the spec is copied from it, so a repair can never
+// be used to change what was approved. Agents may propose; only humans approve.
+func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalID string) (*Request, error) {
+	orig, err := s.get(ctx, p, originalID)
+	if err != nil {
+		if lerr := s.log(ctx, p.Subject, "repair", originalID, "deny", originalID, err.Error()); lerr != nil {
+			return nil, lerr
+		}
+		return nil, err
+	}
+	spec, err := s.check(ctx, p, "repair", orig.Spec)
+	if err != nil {
+		return nil, err
+	}
+	deny := func(detail string, err error) (*Request, error) {
+		if lerr := s.log(ctx, p.Subject, "repair", spec.Name, "deny", originalID, detail); lerr != nil {
+			return nil, lerr
+		}
+		return nil, err
+	}
+	if orig.RepairOf != "" || orig.Status != Approved {
+		return deny("not an approved resource", fmt.Errorf("%w: only an approved resource can be repaired (request is %s)", ErrConflict, orig.Status))
+	}
+	if d := policy.Evaluate(spec); !d.Allowed { // policy may have tightened since approval
+		return deny("policy", &PolicyError{d})
+	}
+	all, err := s.store.ListRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range all {
+		if r.RepairOf == originalID && (r.Status == PendingApproval || r.Status == Approved) {
+			return deny("repair already open", fmt.Errorf("%w: repair %s is already open for this resource", ErrConflict, r.ID))
+		}
+	}
+	r := &Request{
+		Tenant: orig.Tenant, Requester: p.Subject, Spec: orig.Spec, Status: PendingApproval, RepairOf: originalID,
+		Needed: needed(orig.Spec.Env), Created: s.now(), Expires: s.now().Add(s.ttl),
+	}
+	if err := s.store.CreateRequest(ctx, r, func(c Request) AuditEntry {
+		return s.entry(p.Subject, "repair.request", spec.Name, "allow", c.ID, "repair of "+originalID)
+	}); err != nil {
+		return nil, err
+	}
+	return r, nil
 }

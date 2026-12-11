@@ -18,6 +18,7 @@ backed by a test, the test is named so the claim can be checked.
 | Prompt-injection resistance | Text written by users is sanitized, truncated and flagged before an agent sees it; decisions never read it | Triage injection test |
 | No capacity overbooking | Check-and-reserve is atomic in process and, with Postgres, across replicas by an advisory lock | Property test; two-replica integration test (overbooked in 3 of 3 runs without the lock) |
 | Audit tied to state | Submit, approve and expire write the audit entry in the same transaction as the change; a rejected entry rolls the change back | Unit and Postgres tests; mutation-checked |
+| Repair is approval-gated | A repair needs the original's approvals, copies its spec from the original, is excluded from desired state and capacity, runs once, fenced, and refuses unsafe Kafka changes without touching anything | Service, reconciler, backend, HTTP and Postgres tests; four rules mutation-checked |
 | Audit anchors | Recorded (count, head) pairs detect truncation of newest entries and consistent rewrites; opt-in via `AUDIT_ANCHOR_FILE` | Unit and end-to-end tests; mutation-checked |
 | Tamper-evident audit | Append-only trigger plus a SHA-256 hash chain; the server re-verifies the chain every five minutes and alerts on failure | Postgres tamper test with the trigger disabled by a superuser |
 | Key rotation | Key ids; a token must name a trusted key (no try-every-key fallback); empty key sets and failed refreshes never lock out or widen trust; verified live on the server binary | Auth tests incl. rotation overlap, revocation, wrong-kid and watcher tests; mutation-checked |
@@ -58,13 +59,19 @@ Each limit lists its impact and what would close it.
    and then write after a newer leader took over. Writes are idempotent and derived only from
    an approved request, so the worst case repeats authorized work. *Closes with:* a fence the
    backend itself enforces.
-5. **Drift is detected for all three backends and never repaired.** The reconciler reports when a
-   live Kafka topic (partitions, replication, configs), Elasticsearch template (patterns,
-   shards, replicas, ILM reference) or Redis namespace (tenant, env, memory, eviction) differs
-   from what was approved (log line `DRIFT`, `Result.Drifted`). Repair is intentionally
-   manual: partitions cannot shrink, replication changes need reassignment, and overwriting an
-   incident-time change silently would be worse. Settings outside those listed, and resources
-   created outside this system, are not inspected. *Closes with:* an approval-gated repair request.
+5. **Drift is detected automatically; repair happens only when humans approve it.** The reconciler
+   logs `DRIFT` when a live Kafka topic, Elasticsearch template or Redis namespace differs from
+   what was approved. `POST /v1/requests/{id}/repair` (or the `request_repair` agent tool)
+   opens a repair request that needs the same approvals as the original (two distinct humans in
+   prod; the requester cannot approve their own) and whose spec is copied from the original,
+   never from the client. Once approved the leader executes it once, fenced, and records the
+   result. Kafka repair fixes configs and grows partitions that are fewer than approved; it
+   refuses, changing nothing, when the topic has more partitions or a different replication
+   factor (needs a manual reassignment). Elasticsearch repair rewrites the template only;
+   existing indices keep their settings. Settings outside those compared, and resources created
+   outside this system, are not inspected. The check for an already open repair is not atomic
+   across replicas, which is harmless because repairs are idempotent. *Closes with:* scheduled
+   repair proposals and Kafka partition reassignment.
 6. **The leader lock uses a single Redis.** If Redis failover loses the key, two instances may
    briefly believe they lead. Fencing keeps this from corrupting state, but it is not a
    consensus lock.

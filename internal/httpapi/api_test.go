@@ -244,3 +244,40 @@ func TestAuditVerifyEndpoint(t *testing.T) {
 		t.Errorf("auditor verify: %d %v", code, body)
 	}
 }
+
+func TestRepairOverHTTPIsProposedByAgentsAndApprovedByHumans(t *testing.T) {
+	e := newEnv(t, nil)
+	bot := e.token("dana-agent", rbac.KindAgent, "acme", rbac.TenantDeveloper)
+	dev := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pa1 := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	pa2 := e.token("paul", rbac.KindHuman, "", rbac.PlatformApprover)
+	globex := e.token("olga", rbac.KindHuman, "globex", rbac.TenantAdmin)
+
+	_, body := e.do("POST", "/v1/requests", dev, topic(3))
+	id := body["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/repair", bot, nil); code != 409 {
+		t.Fatalf("repairing an unapproved request: want 409, got %d", code)
+	}
+	for _, a := range []string{pa1, pa2} {
+		e.do("POST", "/v1/requests/"+id+"/approve", a, nil)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/repair", globex, nil); code != 404 {
+		t.Fatalf("other tenant: want 404, got %d", code)
+	}
+	// the body is ignored: a client cannot smuggle in a different spec
+	code, rep := e.do("POST", "/v1/requests/"+id+"/repair", bot, topic(1))
+	if code != 201 || rep["repair_of"] != id || rep["status"] != "pending_approval" {
+		t.Fatalf("%d %v", code, rep)
+	}
+	if spec := rep["spec"].(map[string]any); spec["replication_factor"] != float64(3) {
+		t.Fatalf("repair spec came from the client, not the original: %v", spec)
+	}
+	rid := rep["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+rid+"/approve", bot, nil); code != 403 && code != 404 {
+		t.Fatalf("an agent approved a repair: %d", code)
+	}
+	e.do("POST", "/v1/requests/"+rid+"/approve", pa1, nil)
+	if code, body := e.do("POST", "/v1/requests/"+rid+"/approve", pa2, nil); code != 200 || body["status"] != "approved" {
+		t.Fatalf("%d %v", code, body)
+	}
+}

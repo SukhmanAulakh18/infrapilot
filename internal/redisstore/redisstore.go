@@ -47,6 +47,40 @@ for i = 2, #ARGV, 2 do redis.call('HSET', KEYS[2], ARGV[i], ARGV[i+1]) end
 return 1
 `
 
+// repairScript is applyScript without the "already exists" short-circuit: it
+// fences, then rewrites every approved field. Fields not in the approved set are
+// left alone.
+const repairScript = `
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local tok = tonumber(ARGV[1])
+if tok < cur then return -1 end
+redis.call('SET', KEYS[1], tok)
+for i = 2, #ARGV, 2 do redis.call('HSET', KEYS[2], ARGV[i], ARGV[i+1]) end
+return 1
+`
+
+// Repair restores the approved limits on an existing namespace.
+func (b *Backend) Repair(ctx context.Context, token uint64, d reconciler.Desired) error {
+	if d.Spec.Type != policy.Redis {
+		return fmt.Errorf("redis backend cannot repair %q", d.Spec.Type)
+	}
+	res, err := b.C.Eval(ctx, repairScript, []string{fenceKey, key(d)}, nsArgs(token, d)...).Int64()
+	if err != nil {
+		return err
+	}
+	if res == -1 {
+		return reconciler.ErrStaleToken
+	}
+	return nil
+}
+
+func nsArgs(token uint64, d reconciler.Desired) []any {
+	return []any{token,
+		"request_id", d.ID, "tenant", d.Spec.Tenant, "env", string(d.Spec.Env),
+		"max_memory_gb", d.Spec.MaxMemoryGB, "eviction", d.Spec.EvictionPolicy,
+	}
+}
+
 func key(d reconciler.Desired) string { return "ph:ns:" + d.Spec.Tenant + ":" + d.Spec.Name }
 
 func (b *Backend) Has(ctx context.Context, d reconciler.Desired) (bool, error) {
@@ -58,11 +92,7 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	if d.Spec.Type != policy.Redis {
 		return fmt.Errorf("redis backend cannot apply %q", d.Spec.Type)
 	}
-	args := []any{token,
-		"request_id", d.ID, "tenant", d.Spec.Tenant, "env", string(d.Spec.Env),
-		"max_memory_gb", d.Spec.MaxMemoryGB, "eviction", d.Spec.EvictionPolicy,
-	}
-	res, err := b.C.Eval(ctx, applyScript, []string{fenceKey, key(d)}, args...).Int64()
+	res, err := b.C.Eval(ctx, applyScript, []string{fenceKey, key(d)}, nsArgs(token, d)...).Int64()
 	if err != nil {
 		return err
 	}
@@ -102,6 +132,7 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 var (
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
+	_ reconciler.Repairer      = (*Backend)(nil)
 )
 
 // Fence is the shared, atomic fencing store used by every backend.

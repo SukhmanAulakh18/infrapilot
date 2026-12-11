@@ -4,6 +4,7 @@ package kafkastore
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -97,5 +98,34 @@ func TestRealBrokerCreatesTopicWithApprovedConfig(t *testing.T) {
 	}
 	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "retention.ms") {
 		t.Fatalf("expected exactly the retention drift, got %v (%v)", diffs, err)
+	}
+
+	// Repair on a real broker: configs restored, and a topic with MORE partitions
+	// than approved is refused without touching anything.
+	if err := b.Repair(ctx, 1, d); err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	eventually := func(what string, cond func() bool) { // the broker applies changes asynchronously
+		t.Helper()
+		for i := 0; i < 50; i++ {
+			if cond() {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	eventually("repair to take effect", func() bool { diffs, err := b.Drift(ctx, d); return err == nil && len(diffs) == 0 })
+	if _, err := adm.UpdatePartitions(ctx, 8, name); err != nil {
+		t.Fatal(err)
+	}
+	eventually("partitions to grow", func() bool {
+		st, err := b.Adm.TopicState(ctx, name)
+		return err == nil && st.Partitions == 8
+	})
+	other := "5"
+	_, _ = adm.AlterTopicConfigs(ctx, []kadm.AlterConfig{{Op: kadm.SetConfig, Name: "retention.ms", Value: &other}}, name)
+	if err := b.Repair(ctx, 1, d); !errors.Is(err, reconciler.ErrUnrepairable) {
+		t.Fatalf("shrinking is impossible, want ErrUnrepairable: %v", err)
 	}
 }

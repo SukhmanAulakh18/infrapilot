@@ -62,7 +62,7 @@ func topic(rf int, name string) map[string]any {
 
 var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 
-// The tool surface is exactly the seven read/propose tools. No approve,
+// The tool surface is exactly the eight read/propose tools. No approve,
 // apply or delete, ever.
 func TestToolSurfaceIsPinned(t *testing.T) {
 	cs := connect(t, newSvc(), agent)

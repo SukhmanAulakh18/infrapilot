@@ -33,6 +33,7 @@ func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Hand
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
+	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
 	mux.HandleFunc("GET /v1/audit", a.authed(a.audit))
 	mux.HandleFunc("GET /v1/audit/verify", a.authed(a.auditVerify))
 	return secure(mux)
@@ -137,6 +138,17 @@ func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) 
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
+}
+
+// repair opens an approval-gated request to restore a drifted resource. The
+// body is ignored: the spec comes from the original request.
+func (a *API) repair(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	req, err := a.svc.RequestRepair(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, req)
 }
 
 func (a *API) audit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {

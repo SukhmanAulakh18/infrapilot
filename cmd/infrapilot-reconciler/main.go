@@ -95,7 +95,9 @@ func run(log *slog.Logger) error {
 
 	log.Info("starting", "instance", id, "interval", interval.String())
 	runner.Run(ctx, l, func(token uint64) *reconciler.Reconciler {
-		return reconciler.New(svc.ApprovedSource(), router, token, 5)
+		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
+		r.Repairs = svc.RepairSource()
+		return r
 	}, interval, log)
 	return nil
 }

@@ -29,6 +29,11 @@ type Admin interface {
 	TopicExists(ctx context.Context, topic string) (bool, error)
 	// TopicState returns the live partitions, replication factor and configs.
 	TopicState(ctx context.Context, topic string) (TopicState, error)
+	// SetConfigs sets the given topic configs (and touches no others).
+	SetConfigs(ctx context.Context, topic string, configs map[string]string) error
+	// SetPartitions grows the topic to total partitions. It must not be called
+	// with a smaller number: Kafka cannot shrink a topic.
+	SetPartitions(ctx context.Context, topic string, total int32) error
 }
 
 // TopicState is the live shape of a topic.
@@ -87,6 +92,47 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	return out, nil
 }
 
+// Repair brings a live topic back to the approved spec. It is all-or-nothing: if
+// anything differs that cannot be fixed safely (more partitions than approved,
+// or a different replication factor, both of which need a manual reassignment or
+// recreation) it changes NOTHING and returns reconciler.ErrUnrepairable. It
+// fixes configs, and grows partitions that are fewer than approved. Growing
+// partitions changes which partition a given key lands on for new records;
+// that is why it is only ever done under an approved repair.
+func (b *Backend) Repair(ctx context.Context, token uint64, d reconciler.Desired) error {
+	if d.Spec.Type != policy.Kafka {
+		return fmt.Errorf("kafka backend cannot repair %q", d.Spec.Type)
+	}
+	if err := b.Fence.Advance(ctx, token); err != nil {
+		return err
+	}
+	st, err := b.Adm.TopicState(ctx, d.Spec.Name)
+	if err != nil {
+		return err
+	}
+	if st.Partitions > int32(d.Spec.Partitions) {
+		return fmt.Errorf("%w: topic has %d partitions, approved %d, and Kafka cannot shrink a topic", reconciler.ErrUnrepairable, st.Partitions, d.Spec.Partitions)
+	}
+	if st.RF != int16(d.Spec.ReplicationFactor) {
+		return fmt.Errorf("%w: replication factor is %d, approved %d; changing it needs a partition reassignment", reconciler.ErrUnrepairable, st.RF, d.Spec.ReplicationFactor)
+	}
+	fix := map[string]string{}
+	for k, v := range Configs(d.Spec) {
+		if live, ok := st.Configs[k]; !ok || live != *v {
+			fix[k] = *v
+		}
+	}
+	if len(fix) > 0 {
+		if err := b.Adm.SetConfigs(ctx, d.Spec.Name, fix); err != nil {
+			return err
+		}
+	}
+	if st.Partitions < int32(d.Spec.Partitions) {
+		return b.Adm.SetPartitions(ctx, d.Spec.Name, int32(d.Spec.Partitions))
+	}
+	return nil
+}
+
 func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired) error {
 	if d.Spec.Type != policy.Kafka {
 		return fmt.Errorf("kafka backend cannot apply %q", d.Spec.Type)
@@ -100,6 +146,7 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 var (
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
+	_ reconciler.Repairer      = (*Backend)(nil)
 )
 
 // FranzAdmin adapts franz-go's admin client to Admin.
@@ -161,4 +208,45 @@ func (f FranzAdmin) TopicState(ctx context.Context, topic string) (TopicState, e
 		}
 	}
 	return st, nil
+}
+
+func (f FranzAdmin) SetConfigs(ctx context.Context, topic string, cfg map[string]string) error {
+	var alters []kadm.AlterConfig
+	for k, v := range cfg {
+		v := v
+		alters = append(alters, kadm.AlterConfig{Op: kadm.SetConfig, Name: k, Value: &v})
+	}
+	rs, err := f.C.AlterTopicConfigs(ctx, alters, topic)
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if r.Err != nil {
+			return fmt.Errorf("alter configs %q: %w", topic, r.Err)
+		}
+	}
+	return nil
+}
+
+func (f FranzAdmin) SetPartitions(ctx context.Context, topic string, total int32) error {
+	st, err := f.TopicState(ctx, topic)
+	if err != nil {
+		return err
+	}
+	if total < st.Partitions {
+		return fmt.Errorf("refusing to shrink %q from %d to %d partitions", topic, st.Partitions, total)
+	}
+	if total == st.Partitions {
+		return nil
+	}
+	rs, err := f.C.UpdatePartitions(ctx, int(total), topic)
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if r.Err != nil {
+			return fmt.Errorf("add partitions %q: %w", topic, r.Err)
+		}
+	}
+	return nil
 }

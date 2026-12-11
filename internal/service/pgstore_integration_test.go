@@ -278,3 +278,49 @@ func TestPGStateChangeRollsBackWhenAuditIsRejected(t *testing.T) {
 		t.Fatalf("audit entries %d -> %d, want exactly +1", auditBefore, len(es))
 	}
 }
+
+func TestPGRepairRequestRoundTripsAndOneShotCompletion(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	if err := st.UpsertTenant(ctx, "acme", "B"); err != nil {
+		t.Fatal(err)
+	}
+	s := NewWithStore(st, time.Hour)
+	orig, err := s.Submit(ctx, dev, goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Approve(ctx, pa1, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := s.RequestRepair(ctx, dev, orig.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, _ := st.GetRequest(ctx, rep.ID)
+	if !ok || got.RepairOf != orig.ID {
+		t.Fatalf("repair_of did not persist: %+v", got)
+	}
+	if _, err := s.Approve(ctx, pa1, rep.ID); err != nil {
+		t.Fatal(err)
+	}
+	src := s.RepairSource()
+	if err := src.Complete(ctx, rep.ID, true, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Complete(ctx, rep.ID, true, "twice"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("%v", err)
+	}
+	for _, d := range func() []string {
+		ds, _ := src.Repairs(ctx)
+		var ids []string
+		for _, x := range ds {
+			ids = append(ids, x.ID)
+		}
+		return ids
+	}() {
+		if d == rep.ID {
+			t.Fatal("completed repair still listed")
+		}
+	}
+}

@@ -257,3 +257,29 @@ func TestDriftTreatsEquivalentNumbersAsEqual(t *testing.T) {
 		t.Fatalf("2 and 2.0 are the same limit: %v", diffs)
 	}
 }
+
+func TestRepairRestoresApprovedLimitsAndIsFenced(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	d := reconciler.Desired{ID: "req-1", Spec: redisSpec("fix")}
+	_ = b.Apply(ctx, 5, d)
+	k := "ph:ns:acme:acme:fix"
+	c.HSet(ctx, k, "max_memory_gb", "64", "eviction", "noeviction", "extra", "keep-me")
+	c.HDel(ctx, k, "env")
+	if err := b.Repair(ctx, 5, d); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("after repair: %v %v", diffs, err)
+	}
+	if v, _ := c.HGet(ctx, k, "extra").Result(); v != "keep-me" {
+		t.Fatal("repair must not delete fields it does not manage")
+	}
+	c.HSet(ctx, k, "max_memory_gb", "64")
+	if err := b.Repair(ctx, 4, d); !errors.Is(err, reconciler.ErrStaleToken) {
+		t.Fatalf("stale token: %v", err)
+	}
+	if v, _ := c.HGet(ctx, k, "max_memory_gb").Result(); v != "64" {
+		t.Fatal("a stale writer repaired the namespace")
+	}
+}
