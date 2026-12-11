@@ -17,8 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {cmd: infrapilot, suffix: ""}
-          - {cmd: infrapilot-reconciler, suffix: "-reconciler"}
+          # Both images live in ONE package (ghcr.io/<owner>/<repo>), told apart by
+          # tag prefix. GITHUB_TOKEN may create the package named after the repo but
+          # is denied when asked to create a second package, so a separate
+          # <repo>-reconciler package would need a manually created PAT-owned package.
+          - {cmd: infrapilot, tagprefix: ""}
+          - {cmd: infrapilot-reconciler, tagprefix: "reconciler-"}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -35,18 +39,19 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main; refusing to publish"; exit 1; }
       - name: Settings
         run: |
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}${{ matrix.suffix }}" >> "$GITHUB_ENV"   # GHCR names are lowercase
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"   # GHCR names are lowercase
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "TAG=${{ matrix.tagprefix }}${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - name: Build
         run: |
           docker build \
             --build-arg CMD="${{ matrix.cmd }}" \
             --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
-            -t "$IMAGE:$VERSION" .
+            -t "$IMAGE:$TAG" .
       - name: Vulnerability gate (same rule as CI)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.IMAGE }}:${{ env.VERSION }}
+          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
@@ -58,8 +63,8 @@ jobs:
       - name: Push and resolve the digest
         id: push
         run: |
-          docker push "$IMAGE:$VERSION"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" | cut -d@ -f2)
+          docker push "$IMAGE:$TAG"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | cut -d@ -f2)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
