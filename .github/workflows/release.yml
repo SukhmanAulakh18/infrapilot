@@ -12,6 +12,13 @@ permissions:
 
 jobs:
   publish:
+    # One image per binary. Each is scanned, signed and attested on its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cmd: infrapilot, suffix: ""}
+          - {cmd: infrapilot-reconciler, suffix: "-reconciler"}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -28,11 +35,12 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main; refusing to publish"; exit 1; }
       - name: Settings
         run: |
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"   # GHCR names are lowercase
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}${{ matrix.suffix }}" >> "$GITHUB_ENV"   # GHCR names are lowercase
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - name: Build
         run: |
           docker build \
+            --build-arg CMD="${{ matrix.cmd }}" \
             --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
             -t "$IMAGE:$VERSION" .
       - name: Vulnerability gate (same rule as CI)
