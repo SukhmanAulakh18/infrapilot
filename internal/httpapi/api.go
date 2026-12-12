@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
@@ -37,6 +38,8 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
+	mux.HandleFunc("GET /v1/me", a.authed(a.me))
+	mux.HandleFunc("GET /v1/requests", a.authed(a.list))
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
@@ -129,6 +132,46 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, req)
+}
+
+type meOut struct {
+	Subject      string   `json:"subject"`
+	Kind         string   `json:"kind"`
+	Roles        []string `json:"roles"`
+	Tenant       string   `json:"tenant,omitempty"`
+	Envs         []string `json:"envs,omitempty"`
+	CanReadAudit bool     `json:"can_read_audit"`
+	CanRevoke    bool     `json:"can_revoke_tokens"`
+}
+
+// me describes the caller. The capability flags only hint at what a UI should
+// offer: every action is still authorised by the server when it is attempted.
+func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
+	o := meOut{Subject: p.Subject, Kind: string(p.Kind), Tenant: p.TenantID,
+		CanReadAudit: rbac.Authorize(p, rbac.ReadAudit, "", "") == nil,
+		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil}
+	for _, r := range p.Roles {
+		o.Roles = append(o.Roles, string(r))
+	}
+	for _, e := range p.Envs {
+		o.Envs = append(o.Envs, string(e))
+	}
+	writeJSON(w, http.StatusOK, o)
+}
+
+// list returns the requests the caller may read (their tenant's, or all for
+// roles with all-tenant read), newest first.
+func (a *API) list(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	rs, err := a.svc.List(r.Context(), p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
+	if rs == nil {
+		rs = []service.Request{}
+	}
+	writeJSON(w, http.StatusOK, rs)
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
