@@ -330,7 +330,7 @@
     const search = h('input', { id: 'a-q', type: 'search', 'data-search': '', placeholder: 'Actor, action or target', autocomplete: 'off' });
     const outc = h('select', { id: 'a-o', class: 'fixed' }, ['all', 'allow', 'deny'].map((s) => h('option', { value: s, text: s === 'all' ? 'All outcomes' : s })));
     search.value = q.get('q') || ''; outc.value = q.get('outcome') || 'all';
-    const list = h('div'), ver = h('div', { 'aria-live': 'polite' });
+    const list = h('div'), ver = h('div', { 'aria-live': 'polite' }), cut = h('p', { class: 'sub', 'aria-live': 'polite' });
     let rows = null;
     const sync = () => { const p = new URLSearchParams(); if (outc.value !== 'all') p.set('outcome', outc.value); if (search.value.trim()) p.set('q', search.value.trim()); setQuery('audit', p); };
     const draw = () => {
@@ -360,14 +360,14 @@
       rows = null; draw();
       const r = await api('/v1/audit');
       if (!r.ok) { clear(list).append(errorState(r, load)); return; }
-      rows = r.body; draw(); say(rows.length + ' audit entries');
+      rows = r.body; cut.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' audit entries. Older ones are in the database; Verify chain still checks all of them.' : ''; draw(); say(rows.length + ' audit entries');
     };
     search.addEventListener('input', () => { sync(); draw(); }); outc.addEventListener('change', () => { sync(); draw(); });
     clear($('main')).append(
       h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Audit log' }), h('p', { class: 'sub', text: 'Hash-chained and tamper-evident. Opening this page is itself audited.' })),
         h('div', { class: 'actions' }, h('button', { onclick: verify, text: 'Verify chain' }), h('button', { onclick: load, text: 'Reload' }))),
       h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('label', { for: 'a-q', text: 'Search' }), search), h('div', {}, h('label', { for: 'a-o', text: 'Outcome' }), outc)),
-      ver, h('div', { class: 'panel' }, list));
+      ver, cut, h('div', { class: 'panel' }, list));
     await load();
   }
 

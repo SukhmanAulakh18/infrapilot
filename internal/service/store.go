@@ -24,12 +24,19 @@ type Store interface {
 	// written in the same transaction as the update; if the entry cannot be
 	// written the update is rolled back. A nil audit or nil entry writes none.
 	UpdateRequest(ctx context.Context, id string, fn func(*Request) error, audit func(Request) *AuditEntry) (Request, error)
-	ListRequests(ctx context.Context) ([]Request, error)
+	// ListActive returns every pending or approved request (all tenants, oldest
+	// first): the only ones that hold capacity or describe desired state. Finished
+	// requests (expired, repaired, failed) are not read.
+	ListActive(ctx context.Context) ([]Request, error)
 	// ListRequestsFor returns the newest `limit` requests (oldest first) of one tenant,
 	// or of every tenant when tenant is "". A limit of 0 or less means no limit.
 	ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error)
 	AppendAudit(ctx context.Context, e AuditEntry) error
-	ListAudit(ctx context.Context) ([]AuditEntry, error)
+	// ListAuditAfter returns up to limit entries with id > afterID, oldest first
+	// (limit <= 0: no limit). Walking the chain in batches keeps memory flat.
+	ListAuditAfter(ctx context.Context, afterID, limit int) ([]AuditEntry, error)
+	// ListAuditNewest returns the newest `limit` entries, oldest first.
+	ListAuditNewest(ctx context.Context, limit int) ([]AuditEntry, error)
 	TierOf(ctx context.Context, tenant string) (string, bool, error)
 	// AddRevocation stores e and writes its audit entry in one transaction.
 	AddRevocation(ctx context.Context, e revoke.Entry, audit AuditEntry) error
@@ -129,30 +136,31 @@ func (m *MemStore) UpdateRequest(_ context.Context, id string, fn func(*Request)
 	return clone(work), nil
 }
 
-func (m *MemStore) ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error) {
-	all, _ := m.ListRequests(ctx)
-	out := all[:0:0]
-	for _, r := range all {
-		if tenant == "" || r.Tenant == tenant {
-			out = append(out, r)
+// ordered returns the requests in creation order; the caller holds the lock.
+func (m *MemStore) ordered(keep func(*Request) bool) []Request {
+	out := make([]Request, 0, len(m.reqs))
+	for i := 1; i <= m.next; i++ {
+		if r, ok := m.reqs[fmt.Sprintf("req-%04d", i)]; ok && keep(r) {
+			out = append(out, clone(*r))
 		}
 	}
+	return out
+}
+
+func (m *MemStore) ListRequestsFor(_ context.Context, tenant string, limit int) ([]Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.ordered(func(r *Request) bool { return tenant == "" || r.Tenant == tenant })
 	if limit > 0 && len(out) > limit {
 		out = out[len(out)-limit:]
 	}
 	return out, nil
 }
 
-func (m *MemStore) ListRequests(_ context.Context) ([]Request, error) {
+func (m *MemStore) ListActive(_ context.Context) ([]Request, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]Request, 0, len(m.reqs))
-	for i := 1; i <= m.next; i++ {
-		if r, ok := m.reqs[fmt.Sprintf("req-%04d", i)]; ok {
-			out = append(out, clone(*r))
-		}
-	}
-	return out, nil
+	return m.ordered(func(r *Request) bool { return r.Status == PendingApproval || r.Status == Approved }), nil
 }
 
 func (m *MemStore) AppendAudit(_ context.Context, e AuditEntry) error {
@@ -161,10 +169,29 @@ func (m *MemStore) AppendAudit(_ context.Context, e AuditEntry) error {
 	return m.appendLocked(e)
 }
 
-func (m *MemStore) ListAudit(_ context.Context) ([]AuditEntry, error) {
+func (m *MemStore) ListAuditAfter(_ context.Context, afterID, limit int) ([]AuditEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]AuditEntry(nil), m.audit...), nil
+	var out []AuditEntry
+	for _, e := range m.audit {
+		if e.ID > afterID {
+			out = append(out, e)
+			if limit > 0 && len(out) == limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *MemStore) ListAuditNewest(_ context.Context, limit int) ([]AuditEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	from := 0
+	if limit > 0 && len(m.audit) > limit {
+		from = len(m.audit) - limit
+	}
+	return append([]AuditEntry(nil), m.audit[from:]...), nil
 }
 
 func (m *MemStore) TierOf(_ context.Context, tenant string) (string, bool, error) {

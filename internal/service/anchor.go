@@ -24,19 +24,9 @@ type Anchor struct {
 // the chain is at least as long as the anchor says and the entry at that
 // position has the anchored hash.
 func CheckAnchors(entries []AuditEntry, anchors []Anchor) VerifyResult {
-	res := VerifyChain(entries)
-	if !res.OK {
-		return res
-	}
-	for _, a := range anchors {
-		if a.Count > len(entries) {
-			return VerifyResult{Count: len(entries), FirstBad: len(entries), Reason: fmt.Sprintf("chain has %d entries but an anchor from %s recorded %d: newest entries were deleted", len(entries), a.At.Format(time.RFC3339), a.Count)}
-		}
-		if a.Count > 0 && entries[a.Count-1].Hash != a.Head {
-			return VerifyResult{Count: len(entries), FirstBad: a.Count - 1, Reason: fmt.Sprintf("entry %d no longer matches the hash anchored on %s: history was rewritten", a.Count-1, a.At.Format(time.RFC3339))}
-		}
-	}
-	return res
+	w := newChainWalker(anchors)
+	w.feed(entries)
+	return w.result()
 }
 
 // AnchorFile is an append-only JSON-lines file of anchors. The file is only a

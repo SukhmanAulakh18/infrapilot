@@ -18,7 +18,7 @@ func buildChain(n int) []AuditEntry {
 		_ = m.AppendAudit(bg, AuditEntry{TS: time.Unix(int64(1000+i), 123456789), Actor: fmt.Sprintf("a%d", i),
 			Action: "submit", Target: "acme.orders.events", Outcome: "allow", RequestID: fmt.Sprintf("req-%04d", i)})
 	}
-	es, _ := m.ListAudit(bg)
+	es, _ := m.ListAuditAfter(bg, 0, 0)
 	return es
 }
 

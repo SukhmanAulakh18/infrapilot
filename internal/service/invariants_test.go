@@ -65,7 +65,7 @@ func (w *world) pick(label string) rbac.Principal {
 }
 
 func (w *world) reqIDs() []string {
-	rs, _ := w.s.store.ListRequests(bg)
+	rs, _ := w.s.store.ListRequestsFor(bg, "", 0)
 	ids := make([]string, len(rs))
 	for i, r := range rs {
 		ids[i] = r.ID
@@ -79,7 +79,7 @@ func (w *world) check(t *rapid.T) {
 	for _, p := range cast {
 		byName[p.Subject] = p
 	}
-	rs, err := w.s.store.ListRequests(bg)
+	rs, err := w.s.store.ListRequestsFor(bg, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func (w *world) check(t *rapid.T) {
 		}
 	}
 	// I6: every successful approval wrote exactly one allow audit entry.
-	es, _ := w.s.store.ListAudit(bg)
+	es, _ := w.s.store.ListAuditAfter(bg, 0, 0)
 	allows := 0
 	for _, e := range es {
 		if e.Action == "approve" && e.Outcome == "allow" {

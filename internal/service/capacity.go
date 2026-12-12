@@ -82,7 +82,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 	if kind == "" {
 		return nil, line, notes, nil, nil
 	}
-	all, err := s.store.ListRequests(ctx)
+	all, err := s.store.ListActive(ctx)
 	if err != nil {
 		return nil, line, notes, nil, err
 	}

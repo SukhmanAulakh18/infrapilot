@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS requests (
   expires   timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS requests_tenant_idx ON requests(tenant);
+CREATE INDEX IF NOT EXISTS requests_active_idx ON requests(created, id) WHERE status IN ('pending_approval','approved');
 CREATE TABLE IF NOT EXISTS audit (
   id         bigserial PRIMARY KEY,
   ts         timestamptz NOT NULL,
@@ -245,14 +246,7 @@ func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request
 	return r, tx.Commit(ctx)
 }
 
-func (s *PGStore) ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM (
-		SELECT `+cols+` FROM requests WHERE ($1 = '' OR tenant = $1)
-		ORDER BY created DESC, id DESC LIMIT CASE WHEN $2 > 0 THEN $2 END) newest
-		ORDER BY created, id`, tenant, limit)
-	if err != nil {
-		return nil, err
-	}
+func collectRequests(rows pgx.Rows) ([]Request, error) {
 	defer rows.Close()
 	var out []Request
 	for rows.Next() {
@@ -265,21 +259,23 @@ func (s *PGStore) ListRequestsFor(ctx context.Context, tenant string, limit int)
 	return out, rows.Err()
 }
 
-func (s *PGStore) ListRequests(ctx context.Context) ([]Request, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM requests ORDER BY created, id`)
+func (s *PGStore) ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM (
+		SELECT `+cols+` FROM requests WHERE ($1 = '' OR tenant = $1)
+		ORDER BY created DESC, id DESC LIMIT CASE WHEN $2 > 0 THEN $2 END) newest
+		ORDER BY created, id`, tenant, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Request
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	return collectRequests(rows)
+}
+
+func (s *PGStore) ListActive(ctx context.Context) ([]Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM requests WHERE status IN ('pending_approval','approved') ORDER BY created, id`)
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return collectRequests(rows)
 }
 
 // appendAuditTx extends the hash chain inside tx. An advisory transaction lock
@@ -320,11 +316,9 @@ func (s *PGStore) AppendAudit(ctx context.Context, e AuditEntry) error {
 	return tx.Commit(ctx)
 }
 
-func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,ts,actor,action,target,outcome,request_id,detail,prev_hash,hash FROM audit ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
+const auditCols = `id,ts,actor,action,target,outcome,request_id,detail,prev_hash,hash`
+
+func collectAudit(rows pgx.Rows) ([]AuditEntry, error) {
 	defer rows.Close()
 	var out []AuditEntry
 	for rows.Next() {
@@ -335,6 +329,22 @@ func (s *PGStore) ListAudit(ctx context.Context) ([]AuditEntry, error) {
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func (s *PGStore) ListAuditAfter(ctx context.Context, afterID, limit int) ([]AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE id > $1 ORDER BY id LIMIT CASE WHEN $2 > 0 THEN $2 END`, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collectAudit(rows)
+}
+
+func (s *PGStore) ListAuditNewest(ctx context.Context, limit int) ([]AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM (SELECT `+auditCols+` FROM audit ORDER BY id DESC LIMIT CASE WHEN $1 > 0 THEN $1 END) newest ORDER BY id`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collectAudit(rows)
 }
 
 func (s *PGStore) AddRevocation(ctx context.Context, e revoke.Entry, audit AuditEntry) error {

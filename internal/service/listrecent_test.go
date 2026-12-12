@@ -22,7 +22,7 @@ func seeded(t *testing.T) *Service {
 
 func auditLen(t *testing.T, s *Service) int {
 	t.Helper()
-	a, err := s.store.ListAudit(bg)
+	a, err := s.store.ListAuditAfter(bg, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

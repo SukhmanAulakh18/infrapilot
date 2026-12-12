@@ -180,18 +180,27 @@ const (
 	maxListLimit     = 1000
 )
 
+// limitParam reads ?limit= (default 200, 1 to 1000) or answers 400.
+func limitParam(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v := r.URL.Query().Get("limit")
+	if v == "" {
+		return defaultListLimit, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > maxListLimit {
+		writeErr(w, http.StatusBadRequest, "bad_request", "limit must be between 1 and 1000")
+		return 0, false
+	}
+	return n, true
+}
+
 // list returns the newest requests the caller may read (their tenant's, or all
 // for roles with all-tenant read), newest first, at most ?limit= (default 200).
 // It is not audited: the console polls it.
 func (a *API) list(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	limit := defaultListLimit
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxListLimit {
-			http.Error(w, `{"error":"bad_request","message":"limit must be between 1 and 1000"}`, http.StatusBadRequest)
-			return
-		}
-		limit = n
+	limit, ok := limitParam(w, r)
+	if !ok {
+		return
 	}
 	rs, truncated, err := a.svc.ListRecent(r.Context(), p, limit)
 	if err != nil {
@@ -273,10 +282,17 @@ func (a *API) repair(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 }
 
 func (a *API) audit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	entries, err := a.svc.Audit(r.Context(), p)
+	limit, ok := limitParam(w, r)
+	if !ok {
+		return
+	}
+	entries, truncated, err := a.svc.Audit(r.Context(), p, limit)
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	if truncated {
+		w.Header().Set("X-Truncated", "true")
 	}
 	writeJSON(w, http.StatusOK, entries)
 }

@@ -342,32 +342,58 @@ func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Re
 	return &upd, nil
 }
 
-func (s *Service) Audit(ctx context.Context, p rbac.Principal) ([]AuditEntry, error) {
+// Audit returns the newest `limit` audit entries, oldest first, and whether
+// older ones were left out. The log only grows, so it is never returned whole.
+func (s *Service) Audit(ctx context.Context, p rbac.Principal, limit int) ([]AuditEntry, bool, error) {
 	if err := rbac.Authorize(p, rbac.ReadAudit, "", ""); err != nil {
 		if lerr := s.log(ctx, p.Subject, "audit.read", "audit", "deny", "", err.Error()); lerr != nil {
-			return nil, lerr
+			return nil, false, lerr
 		}
-		return nil, err
+		return nil, false, err
 	}
 	if err := s.log(ctx, p.Subject, "audit.read", "audit", "allow", "", ""); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return s.store.ListAudit(ctx)
+	es, err := s.store.ListAuditNewest(ctx, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(es) > limit {
+		return es[len(es)-limit:], true, nil
+	}
+	return es, false, nil
 }
 
 // VerifyAudit walks the audit hash chain and reports whether history is intact.
 func (s *Service) VerifyAudit(ctx context.Context, p rbac.Principal) (VerifyResult, error) {
+	return s.VerifyAuditAnchored(ctx, p, nil)
+}
+
+// auditBatch is how many entries a verification holds in memory at once.
+const auditBatch = 2000
+
+// VerifyAuditAnchored walks the chain in batches (memory stays flat however long
+// the log is) and also checks every anchor still holds.
+func (s *Service) VerifyAuditAnchored(ctx context.Context, p rbac.Principal, anchors []Anchor) (VerifyResult, error) {
 	if err := rbac.Authorize(p, rbac.ReadAudit, "", ""); err != nil {
 		if lerr := s.log(ctx, p.Subject, "audit.verify", "audit", "deny", "", err.Error()); lerr != nil {
 			return VerifyResult{}, lerr
 		}
 		return VerifyResult{}, err
 	}
-	es, err := s.store.ListAudit(ctx)
-	if err != nil {
-		return VerifyResult{}, err
+	w := newChainWalker(anchors)
+	for after := 0; ; {
+		es, err := s.store.ListAuditAfter(ctx, after, auditBatch)
+		if err != nil {
+			return VerifyResult{}, err
+		}
+		if len(es) == 0 {
+			break
+		}
+		w.feed(es)
+		after = es[len(es)-1].ID
 	}
-	res := VerifyChain(es)
+	res := w.result()
 	out := "allow"
 	if !res.OK {
 		out = "deny" // a broken chain is itself a security event
@@ -380,7 +406,24 @@ func (s *Service) VerifyAudit(ctx context.Context, p rbac.Principal) (VerifyResu
 
 // List returns requests the principal may read (tenant-filtered), oldest first.
 func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error) {
-	all, err := s.store.ListRequests(ctx)
+	out, err := s.readable(ctx, p, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.log(ctx, p.Subject, "list", "requests", "allow", "", ""); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// readable returns the newest `limit` requests the caller may read (0: all),
+// filtered by tenant in the store, oldest first.
+func (s *Service) readable(ctx context.Context, p rbac.Principal, limit int) ([]Request, error) {
+	tenant := p.TenantID
+	if rbac.Authorize(p, rbac.ReadResources, "", "") == nil {
+		tenant = "" // an all-tenant role
+	}
+	all, err := s.store.ListRequestsFor(ctx, tenant, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -389,9 +432,6 @@ func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error)
 		if rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
 			out = append(out, r)
 		}
-	}
-	if err := s.log(ctx, p.Subject, "list", "requests", "allow", "", ""); err != nil {
-		return nil, err
 	}
 	return out, nil
 }
@@ -402,21 +442,12 @@ func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error)
 // add thousands of entries a day to the hash chain and queue behind its lock.
 // It reports whether older requests were left out.
 func (s *Service) ListRecent(ctx context.Context, p rbac.Principal, limit int) (out []Request, truncated bool, err error) {
-	tenant := p.TenantID
-	if rbac.Authorize(p, rbac.ReadResources, "", "") == nil {
-		tenant = "" // an all-tenant role
-	}
-	all, err := s.store.ListRequestsFor(ctx, tenant, limit+1)
+	out, err = s.readable(ctx, p, limit+1)
 	if err != nil {
 		return nil, false, err
 	}
-	if len(all) > limit {
-		all, truncated = all[len(all)-limit:], true
-	}
-	for _, r := range all {
-		if rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
-			out = append(out, r)
-		}
+	if len(out) > limit {
+		out, truncated = out[len(out)-limit:], true
 	}
 	return out, truncated, nil
 }
@@ -460,7 +491,7 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 	if d := policy.EvaluateWith(spec, s.lim.PolicyTiers()); !d.Allowed { // policy may have tightened since approval
 		return deny("policy", &PolicyError{d})
 	}
-	all, err := s.store.ListRequests(ctx)
+	all, err := s.store.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}

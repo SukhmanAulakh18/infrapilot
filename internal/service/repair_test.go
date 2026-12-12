@@ -162,7 +162,7 @@ func TestRepairCompletionIsOneShotAndAudited(t *testing.T) {
 	if _, err := s.RequestRepair(bg, dev, orig.ID); err != nil {
 		t.Fatalf("a second repair after the first finished: %v", err)
 	}
-	es, _ := s.store.ListAudit(bg)
+	es, _ := s.store.ListAuditAfter(bg, 0, 0)
 	seen := map[string]bool{}
 	for _, e := range es {
 		seen[e.Action] = true

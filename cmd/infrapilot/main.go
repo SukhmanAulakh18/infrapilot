@@ -65,19 +65,19 @@ func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry
 // verifyOnce walks the chain, checks it against previously recorded anchors
 // (when configured) and records a new anchor if the chain grew.
 func verifyOnce(ctx context.Context, svc *service.Service, p rbac.Principal, af service.AnchorFile, anchored bool, reg *metrics.Registry, log *slog.Logger) {
-	entries, err := svc.Audit(ctx, p)
-	if err != nil {
-		log.Error("audit verify failed to run", "err", err)
-		return
-	}
 	var anchors []service.Anchor
+	var err error
 	if anchored {
 		if anchors, err = af.Load(); err != nil {
 			log.Error("cannot read audit anchors", "err", err)
 			return
 		}
 	}
-	res := service.CheckAnchors(entries, anchors)
+	res, err := svc.VerifyAuditAnchored(ctx, p, anchors)
+	if err != nil {
+		log.Error("audit verify failed to run", "err", err)
+		return
+	}
 	if !res.OK {
 		reg.SetGauge("infrapilot_audit_chain_ok", 0)
 		log.Error("AUDIT CHAIN BROKEN", "first_bad_index", res.FirstBad, "reason", res.Reason)

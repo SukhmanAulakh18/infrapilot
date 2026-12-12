@@ -118,7 +118,7 @@ func TestPGAuditIsAppendOnly(t *testing.T) {
 	if err := st.AppendAudit(ctx, AuditEntry{TS: time.Now(), Actor: "a", Action: "x", Target: "t", Outcome: "maybe"}); err == nil {
 		t.Error("invalid outcome accepted")
 	}
-	if es, err := st.ListAudit(ctx); err != nil || len(es) == 0 {
+	if es, err := st.ListAuditAfter(ctx, 0, 0); err != nil || len(es) == 0 {
 		t.Errorf("list: %d %v", len(es), err)
 	}
 }
@@ -154,7 +154,7 @@ func TestPGAuditChainUnderConcurrency(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	es, err := st.ListAudit(ctx)
+	es, err := st.ListAuditAfter(ctx, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestPGSuperuserTamperingIsDetected(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		_ = st.AppendAudit(ctx, AuditEntry{TS: time.Now(), Actor: "honest", Action: "x", Target: "t", Outcome: "allow"})
 	}
-	es, _ := st.ListAudit(ctx)
+	es, _ := st.ListAuditAfter(ctx, 0, 0)
 	if !VerifyChain(es).OK {
 		t.Fatal("chain should start intact")
 	}
@@ -195,7 +195,7 @@ func TestPGSuperuserTamperingIsDetected(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	es, _ = st.ListAudit(ctx)
+	es, _ = st.ListAuditAfter(ctx, 0, 0)
 	r := VerifyChain(es)
 	if r.OK {
 		t.Fatal("superuser edit went undetected")
@@ -245,8 +245,8 @@ func TestPGCapacityCannotBeOverbookedAcrossReplicas(t *testing.T) {
 func TestPGStateChangeRollsBackWhenAuditIsRejected(t *testing.T) {
 	st := pg(t)
 	ctx := context.Background()
-	before, _ := st.ListRequests(ctx)
-	es0, _ := st.ListAudit(ctx)
+	before, _ := st.ListRequestsFor(ctx, "", 0)
+	es0, _ := st.ListAuditAfter(ctx, 0, 0)
 	auditBefore := len(es0)
 	bad := func(Request) AuditEntry {
 		return AuditEntry{TS: time.Now(), Actor: "x", Action: "submit", Target: "t", Outcome: "bogus"}
@@ -255,7 +255,7 @@ func TestPGStateChangeRollsBackWhenAuditIsRejected(t *testing.T) {
 	if err := st.CreateRequest(ctx, r, bad); !errors.Is(err, ErrAuditWrite) {
 		t.Fatalf("err=%v", err)
 	}
-	if after, _ := st.ListRequests(ctx); len(after) != len(before) {
+	if after, _ := st.ListRequestsFor(ctx, "", 0); len(after) != len(before) {
 		t.Fatalf("request persisted without its audit entry (%d -> %d)", len(before), len(after))
 	}
 
@@ -276,7 +276,7 @@ func TestPGStateChangeRollsBackWhenAuditIsRejected(t *testing.T) {
 		t.Fatalf("status %s: the approval was not rolled back", got.Status)
 	}
 	// Only the one valid submit entry was added; the two rejected entries left no trace.
-	es, _ := st.ListAudit(ctx)
+	es, _ := st.ListAuditAfter(ctx, 0, 0)
 	if len(es) != auditBefore+1 {
 		t.Fatalf("audit entries %d -> %d, want exactly +1", auditBefore, len(es))
 	}
@@ -444,5 +444,70 @@ func TestPGListRequestsForFiltersAndKeepsTheNewest(t *testing.T) {
 	}
 	if top2[1].ID != acme[len(acme)-1].ID || top2[0].ID != acme[len(acme)-2].ID {
 		t.Fatalf("limit must keep the newest, oldest first: %v vs tail of %v", top2, acme)
+	}
+}
+
+func TestPGActiveAndPagedAuditReads(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	mk := func(status Status) string {
+		r := &Request{Tenant: "acme", Requester: "dana", Spec: goodSpec(policy.Dev), Status: PendingApproval, Needed: 1, Created: time.Now(), Expires: time.Now().Add(time.Hour)}
+		if err := st.CreateRequest(ctx, r, func(c Request) AuditEntry {
+			return AuditEntry{TS: time.Now(), Actor: "dana", Action: "submit", Target: "t", Outcome: "allow", RequestID: c.ID}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if status != PendingApproval {
+			if _, err := st.UpdateRequest(ctx, r.ID, func(w *Request) error { w.Status = status; return nil }, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r.ID
+	}
+	live := []string{mk(PendingApproval), mk(Approved)}
+	dead := []string{mk(Expired), mk(Repaired), mk(RepairFailed)}
+	act, err := st.ListActive(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, r := range act {
+		have[r.ID] = true
+	}
+	for _, id := range live {
+		if !have[id] {
+			t.Errorf("active request %s missing", id)
+		}
+	}
+	for _, id := range dead {
+		if have[id] {
+			t.Errorf("finished request %s listed as active", id)
+		}
+	}
+
+	all, _ := st.ListAuditAfter(ctx, 0, 0)
+	if len(all) < 5 {
+		t.Fatalf("audit has %d entries", len(all))
+	}
+	page, _ := st.ListAuditAfter(ctx, all[1].ID, 2)
+	if len(page) != 2 || page[0].ID != all[2].ID || page[1].ID != all[3].ID {
+		t.Fatalf("page after id %d: %v", all[1].ID, page)
+	}
+	newest, _ := st.ListAuditNewest(ctx, 3)
+	if len(newest) != 3 || newest[2].ID != all[len(all)-1].ID || newest[0].ID != all[len(all)-3].ID {
+		t.Fatalf("newest 3 must be the last three, oldest first: %v", newest)
+	}
+	// batches stitch back into the same chain the whole read gives
+	var stitched []AuditEntry
+	for after := 0; ; {
+		b, _ := st.ListAuditAfter(ctx, after, 2)
+		if len(b) == 0 {
+			break
+		}
+		stitched = append(stitched, b...)
+		after = b[len(b)-1].ID
+	}
+	if len(stitched) != len(all) || !VerifyChain(stitched).OK {
+		t.Fatalf("stitched %d vs %d", len(stitched), len(all))
 	}
 }

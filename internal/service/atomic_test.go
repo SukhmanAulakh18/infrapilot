@@ -21,7 +21,7 @@ func TestStateChangeRollsBackWhenItsAuditEntryFails(t *testing.T) {
 	if err := m.CreateRequest(bg, r, bad); err == nil {
 		t.Fatal("create succeeded although its audit entry was invalid")
 	}
-	if rs, _ := m.ListRequests(bg); len(rs) != 0 {
+	if rs, _ := m.ListRequestsFor(bg, "", 0); len(rs) != 0 {
 		t.Fatalf("request persisted without its audit entry: %d stored", len(rs))
 	}
 
@@ -41,7 +41,7 @@ func TestStateChangeRollsBackWhenItsAuditEntryFails(t *testing.T) {
 	if got, _, _ := m.GetRequest(bg, good.ID); got.Status != PendingApproval {
 		t.Fatalf("status changed to %s without its audit entry", got.Status)
 	}
-	if es, _ := m.ListAudit(bg); len(es) != 1 {
+	if es, _ := m.ListAuditAfter(bg, 0, 0); len(es) != 1 {
 		t.Fatalf("expected exactly the one valid audit entry, got %d", len(es))
 	}
 }
@@ -57,7 +57,7 @@ func TestAuditBuilderReturningNilWritesNothingButStillUpdates(t *testing.T) {
 	if _, err := m.UpdateRequest(bg, r.ID, func(w *Request) error { return nil }, func(Request) *AuditEntry { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if es, _ := m.ListAudit(bg); len(es) != 1 {
+	if es, _ := m.ListAuditAfter(bg, 0, 0); len(es) != 1 {
 		t.Fatalf("nil builder must add no entry, have %d", len(es))
 	}
 	if _, err := m.UpdateRequest(bg, "req-404", func(*Request) error { return nil }, nil); !errors.Is(err, ErrNotFound) {
