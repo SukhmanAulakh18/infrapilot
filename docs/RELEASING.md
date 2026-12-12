@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.1` adds `LIMITS_FILE`.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
