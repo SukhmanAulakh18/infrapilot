@@ -215,7 +215,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 173 unit test results (including subtests) and 30 integration tests across
+Current counts: 182 unit test results (including subtests) and 30 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -243,7 +243,7 @@ already exists" as an error value rather than a response field.
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
 Known limits (anchor storage location, HS256 shared secret,
-single-Redis lock, placeholder capacity and prices) are listed with their mitigations in
+single-Redis lock, static capacity numbers) are listed with their mitigations in
 [SECURITY.md](SECURITY.md). Do not describe InfraPilot as a production Kafka or Elasticsearch
 provisioner until the backends have been exercised against real clusters outside CI.
 

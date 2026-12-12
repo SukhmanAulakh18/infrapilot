@@ -6,6 +6,7 @@ import (
 
 	"pgregory.net/rapid"
 
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
@@ -135,5 +136,86 @@ func TestRedisAndESFootprints(t *testing.T) {
 	_, gb, _ = footprint(policy.Request{Type: policy.ES, ExpectedStorageGB: 100, Replicas: 1})
 	if gb != 200 {
 		t.Errorf("es with one replica: %v", gb)
+	}
+}
+
+// The numbers in force must be the operator's, not the built-ins.
+func TestOperatorLimitsReplaceBuiltInQuotaAndPrices(t *testing.T) {
+	lc := limits.Default()
+	tr := lc.Tiers["B"]
+	tr.Quota.KafkaGB = 50 // far below the built-in 1000
+	lc.Tiers["B"] = tr
+	lc.Prices.StorageGBMonth = 1.0 // 10x the built-in
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithLimits(lc)
+	pl, err := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0.1)) // ~177 GB
+	if err != nil {
+		t.Fatal(err)
+	}
+	var q bool
+	for _, v := range pl.Decision.Violations {
+		q = q || v.Code == "quota_exceeded"
+	}
+	if !q {
+		t.Fatalf("the operator's 50 GB quota must reject ~177 GB, got %+v", pl.Decision)
+	}
+	// 177 GB at $1/GB-month would be ~$177; the built-in $0.10 would give ~$18.
+	if pl.Cost == nil || pl.Cost.Storage < 100 {
+		t.Fatalf("operator prices not applied: %+v", pl.Cost)
+	}
+}
+
+func TestOperatorTierTableDrivesPolicy(t *testing.T) {
+	lc := limits.Default()
+	tr := lc.Tiers["B"]
+	tr.MaxPartitions = 2
+	lc.Tiers["B"] = tr
+	r := kafkaSpec("acme", 0)
+	r.Tier = "B"
+	if d := policy.EvaluateWith(r, lc.PolicyTiers()); d.Allowed {
+		t.Fatal("6 partitions must exceed the operator's cap of 2")
+	}
+	r.Tier = "Z"
+	if d := policy.EvaluateWith(r, lc.PolicyTiers()); d.Allowed || d.Violations[0].Code != "unknown_tier" {
+		t.Fatal("a tier missing from the operator's table must be unknown")
+	}
+}
+
+// Through the service, not just the policy function: a tier cap in the
+// operator's file must actually deny a submission.
+func TestServiceEnforcesOperatorTierCaps(t *testing.T) {
+	lc := limits.Default()
+	tr := lc.Tiers["B"]
+	tr.MaxPartitions = 2
+	lc.Tiers["B"] = tr
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithLimits(lc)
+	pl, err := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0)) // 6 partitions
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl.Decision.Allowed {
+		t.Fatal("6 partitions must be denied under the operator's cap of 2")
+	}
+	if d := New(map[string]string{"acme": "B"}, time.Hour); d != nil {
+		if pl2, _ := d.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0)); !pl2.Decision.Allowed {
+			t.Fatalf("control: the same request is fine under the built-in cap: %+v", pl2.Decision)
+		}
+	}
+}
+
+func TestOperatorWatermarkAndCapacityReachTheService(t *testing.T) {
+	lc := limits.Default()
+	lc.Watermark = 0.10 // 100 GB usable of 1000; the request is ~177 GB
+	lc.Cluster.Kafka = limits.Pool{CapacityGB: 1000}
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithLimits(lc)
+	pl, err := s.PlanRequest(bg, devOf("acme"), kafkaSpec("acme", 0.1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c bool
+	for _, v := range pl.Decision.Violations {
+		c = c || v.Code == "capacity_exceeded"
+	}
+	if !c {
+		t.Fatalf("a 10%% watermark must refuse 177 GB of 1000: %+v", pl.Decision)
 	}
 }

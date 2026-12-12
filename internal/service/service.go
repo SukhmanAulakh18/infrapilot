@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"sync"
 	"time"
 
@@ -85,6 +86,7 @@ type Service struct {
 	now     func() time.Time
 	ttl     time.Duration
 	cluster ClusterState
+	lim     limits.Config // tier caps, quotas, weights, prices
 	// submitMu makes "check capacity, then reserve" atomic within one process.
 	// Across several API replicas a database-level lock would be needed
 	// (documented as a known limit in SECURITY.md).
@@ -104,13 +106,28 @@ func (s *Service) RevocationLoader() func(context.Context) ([]revoke.Entry, erro
 // WithCluster sets the capacity the planner checks requests against.
 func (s *Service) WithCluster(c ClusterState) *Service { s.cluster = c; return s }
 
+// WithLimits replaces the built-in defaults with an operator's validated limits.
+func (s *Service) WithLimits(c limits.Config) *Service {
+	s.lim = c
+	s.cluster = ClusterState{
+		KafkaGB: c.Cluster.Kafka.CapacityGB, KafkaUsedGB: c.Cluster.Kafka.UsedGB,
+		RedisGB: c.Cluster.Redis.CapacityGB, RedisUsedGB: c.Cluster.Redis.UsedGB,
+		ESGB: c.Cluster.ES.CapacityGB, ESUsedGB: c.Cluster.ES.UsedGB,
+		Watermark: c.Watermark,
+	}
+	return s
+}
+
+// Limits returns the limits in force (for read-only display).
+func (s *Service) Limits() limits.Config { return s.lim }
+
 // New builds a service over an in-memory store (tests, dev).
 func New(tenantTiers map[string]string, approvalTTL time.Duration) *Service {
 	return NewWithStore(NewMemStore(tenantTiers), approvalTTL)
 }
 
 func NewWithStore(st Store, approvalTTL time.Duration) *Service {
-	return &Service{store: st, now: time.Now, ttl: approvalTTL}
+	return &Service{store: st, now: time.Now, ttl: approvalTTL, lim: limits.Default()}
 }
 
 // log writes an audit entry and returns the write error: callers that change
@@ -178,7 +195,7 @@ func (s *Service) PlanRequest(ctx context.Context, p rbac.Principal, spec policy
 // evaluate runs policy, and for policy-valid specs also cost, capacity,
 // quota and fair share. Any capacity or quota problem is a denial too.
 func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, error) {
-	d := policy.Evaluate(spec)
+	d := policy.EvaluateWith(spec, s.lim.PolicyTiers())
 	pl := Plan{Decision: d, RequiredApprovals: needed(spec.Env)}
 	if !d.Allowed {
 		return pl, nil
@@ -415,7 +432,7 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 	if orig.RepairOf != "" || orig.Status != Approved {
 		return deny("not an approved resource", fmt.Errorf("%w: only an approved resource can be repaired (request is %s)", ErrConflict, orig.Status))
 	}
-	if d := policy.Evaluate(spec); !d.Allowed { // policy may have tightened since approval
+	if d := policy.EvaluateWith(spec, s.lim.PolicyTiers()); !d.Allowed { // policy may have tightened since approval
 		return deny("policy", &PolicyError{d})
 	}
 	all, err := s.store.ListRequests(ctx)

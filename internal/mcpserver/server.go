@@ -129,7 +129,7 @@ func (s *srv) quota(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.C
 	if !ok {
 		return nil, quotaOut{}, errors.New("not found")
 	}
-	out := quotaOut{Tenant: s.p.TenantID, Tier: policy.Tiers[tier],
+	out := quotaOut{Tenant: s.p.TenantID, Tier: s.svc.Limits().PolicyTiers()[tier],
 		Note: "fair-share grants need live cluster usage and arrive with the reconciler (Phase 3)"}
 	rs, err := s.svc.List(ctx, s.p)
 	if err != nil {

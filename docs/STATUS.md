@@ -36,7 +36,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 173 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 182 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
@@ -104,5 +104,5 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. RS256/ES256 for providers without Ed25519; push-based revocation to remove the refresh lag.
 4. Publish the container image to a registry and sign it; add a Helm chart.
-5. Replace placeholder tier limits, cluster capacity and unit prices with defensible values.
+5. Live cluster usage in place of the static `used_gb`; mount `LIMITS_FILE` in the manifests once an image that reads it is released.
 6. Optional: a language-model step that phrases explanations only.

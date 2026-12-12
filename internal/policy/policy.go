@@ -7,6 +7,7 @@ package policy
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -86,10 +87,13 @@ type Rule func(Request, Tier) []Violation
 
 // Evaluate runs every rule for the request type. Anything not explicitly
 // recognised is denied.
-func Evaluate(r Request) Decision {
-	tier, ok := Tiers[r.Tier]
+func Evaluate(r Request) Decision { return EvaluateWith(r, Tiers) }
+
+// EvaluateWith is Evaluate against an operator-supplied tier table.
+func EvaluateWith(r Request, tiers map[string]Tier) Decision {
+	tier, ok := tiers[r.Tier]
 	if !ok {
-		return deny(Violation{"unknown_tier", fmt.Sprintf("tier %q is not defined", r.Tier), "use tier A or B"})
+		return deny(Violation{"unknown_tier", fmt.Sprintf("tier %q is not defined", r.Tier), "use one of the configured tiers: " + tierNames(tiers)})
 	}
 	var rules []Rule
 	switch r.Type {
@@ -110,6 +114,15 @@ func Evaluate(r Request) Decision {
 		return Decision{Violations: vs}
 	}
 	return Decision{Allowed: true}
+}
+
+func tierNames(m map[string]Tier) string {
+	ns := make([]string, 0, len(m))
+	for n := range m {
+		ns = append(ns, n)
+	}
+	sort.Strings(ns)
+	return strings.Join(ns, ", ")
 }
 
 func deny(v Violation) Decision { return Decision{Violations: []Violation{v}} }
