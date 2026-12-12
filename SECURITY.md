@@ -106,6 +106,14 @@ Each limit lists its impact and what would close it.
     against multi-broker or multi-node clusters.
 12. **Incident triage runs on a simulator**, not on a live cluster.
 
+13. **The web console holds a bearer token in page memory.** It never writes it to storage or the URL,
+    and a strict Content-Security-Policy plus `textContent`-only rendering (both tested) make script
+    injection unlikely, but a token in memory is readable by any script that does run in the page. Use
+    short-lived tokens. There are no cookies, so classic CSRF does not apply. The console shows or hides
+    buttons from `/v1/me` hints only; every action is authorised again by the server. It has no
+    single-sign-on flow yet: you paste a token. *Closes with:* an OIDC sign-in that keeps tokens out of
+    the page.
+
 One mutation survives by design: removing triage's explicit "approver must be human" check
 changes nothing, because RBAC already rejects non-human approvers. Both layers are kept.
 

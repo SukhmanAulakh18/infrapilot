@@ -22,6 +22,7 @@ containers in CI, but not yet against production-like clusters.
 | Audit | `service`, `pgstore` | Done | State changes and their audit entries commit atomically; SHA-256 hash chain, verify endpoint, 5-minute server-side verification with alert, append-only trigger |
 | Storage | `pgstore`, `store` | Done | Row-locked updates; 30 concurrent approvers give one winner on both stores |
 | REST API | `httpapi`, `cmd/infrapilot` | Done | JWT auth, per-subject rate limit (fails closed), strict JSON, 64 KiB cap |
+| Web console | `console`, `httpapi` | Done | Embedded static UI at `/console/`; strict CSP, no storage, no injection sinks (tested); `/v1/me` and `/v1/requests`; checked in a real browser. Not yet released or deployed |
 | Agent interface | `mcpserver`, `cmd/infrapilot-mcp` | Done | Seven tools, no approve/apply/delete; untrusted text sanitized and flagged |
 | Metrics and alerts | `metrics`, `deploy/prometheus` | Done | Separate metrics port; SLO burn-rate and audit-chain alerts |
 | Leader election and fencing | `lock`, `redisstore` | Done | Real Redis: exclusivity, token rises on handover, owner-only release, 40-way contention |
@@ -36,7 +37,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 190 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 202 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
