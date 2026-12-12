@@ -239,7 +239,7 @@ already exists" as an error value rather than a response field.
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
 | Incident triage | Runs on a deterministic simulator, not a live cluster. |
-| Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.0) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
+| Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.1) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
 Known limits (anchor storage location, HS256 shared secret,
