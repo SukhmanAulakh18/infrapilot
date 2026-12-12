@@ -44,11 +44,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:0a1efb8bc3ec97fd8c7b27b90f6a6fb6ced17a30abf6a329ea4d8b2d7926101d   # API, v0.3.2
-# reconciler v0.3.2: ...@sha256:612b573643e0944cdce58e425f9a2d915e44340fec21f68f1560fca6a5c218f8
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:5ddbad7d7cfcf05b876bc4ce36cbfd32c5665b6f415e7b6d8bc511c9e342d40d   # API, v0.3.3
+# reconciler v0.3.3: ...@sha256:93b9b32f61e464a1ae243023fd9f9d9adb3c30e80496e1118361c4b79f748176
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.2 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.3 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
