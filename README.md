@@ -150,7 +150,7 @@ required human, filled as each signs), a per-request approval trail, plan-before
 capacity, and the audit log with chain verification. It is static files embedded in the binary: no build step,
 nothing loaded from another origin. You paste a bearer token; it lives in that tab's memory and is never
 stored, so a reload signs you out. A strict Content-Security-Policy forbids inline script and style, and the
-code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Set `CONSOLE=off` to stop serving it. Filters and the selected
+code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Every request shows its journey (submitted, checks, approvals, approved, reconciler) and every plan shows which check it stopped at. The server derives these stages (`flow` on `/v1/plan`, `/v1/requests`, `/v1/requests/{id}`); an approved request is never shown as applied, because the record cannot prove it. Set `CONSOLE=off` to stop serving it. Filters and the selected
 request live in the URL, so a link opens the same view. Approve and repair are two-step buttons; the server
 enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
@@ -228,7 +228,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 202 unit test results (including subtests) and 30 integration tests across
+Current counts: 206 unit test results (including subtests) and 30 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

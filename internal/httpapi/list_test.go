@@ -96,3 +96,41 @@ func TestMeReportsIdentityAndCapabilities(t *testing.T) {
 		t.Fatalf("admin: %+v", got)
 	}
 }
+
+// The console draws exactly what the server derives, so each read path must carry it.
+func TestFlowIsServedOnPlanListAndStatus(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	stateOf := func(flow any, id string) string {
+		for _, s := range flow.([]any) {
+			m := s.(map[string]any)
+			if m["id"] == id {
+				return m["state"].(string)
+			}
+		}
+		return "missing"
+	}
+	code, plan := e.do("POST", "/v1/plan", acme, topic(3))
+	if code != 200 || stateOf(plan["flow"], "policy") != "done" || stateOf(plan["flow"], "approvals") != "current" {
+		t.Fatalf("plan flow: %d %v", code, plan["flow"])
+	}
+	_, bad := e.do("POST", "/v1/plan", acme, topic(2)) // RF 2 violates policy
+	if stateOf(bad["flow"], "policy") != "blocked" || stateOf(bad["flow"], "quota") != "todo" {
+		t.Fatalf("a policy failure must block policy and leave later checks unreached: %v", bad["flow"])
+	}
+	code, req := e.do("POST", "/v1/requests", acme, topic(3))
+	if code != 201 {
+		t.Fatalf("submit: %d", code)
+	}
+	id := req["id"].(string)
+	_, st := e.do("GET", "/v1/requests/"+id, acme, nil)
+	if stateOf(st["flow"], "approvals") != "current" || st["id"] != id {
+		t.Fatalf("status flow (and the request fields must stay flat): %v", st)
+	}
+	_, b := e.raw("GET", "/v1/requests", acme)
+	var list []map[string]any
+	_ = json.Unmarshal(b, &list)
+	if len(list) != 1 || stateOf(list[0]["flow"], "reconciler") != "todo" {
+		t.Fatalf("list flow: %v", list)
+	}
+}

@@ -134,3 +134,39 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
 .signin .actions { margin-top: var(--space-md); }
 .hash { display: block; margin-top: var(--space-xs); padding: var(--space-xs) var(--space-sm); background: var(--color-paper-3); border: 1px solid var(--color-rule); border-radius: var(--radius-pill); font-family: var(--font-outlier); font-size: 0.8125rem; overflow-wrap: anywhere; color: var(--color-ink-2); }
 .stack:not(:first-child) { margin-top: var(--space-md); }
+
+/* the journey: every request passes the same stages, and each marker says where this one stands */
+.journey { margin-bottom: var(--space-md); padding: var(--space-md) var(--space-lg) var(--space-lg); }
+.journey-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--space-md); }
+.journey-head h2 { font-size: var(--text-md); font-weight: 600; }
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.stage { position: relative; padding-top: var(--space-xl); padding-right: var(--space-sm); min-width: 0; }
+.stage::before { content: ""; position: absolute; top: 11px; left: 0; right: 0; height: 2px; background: var(--color-rule-2); }
+.stage:first-child::before { left: 11px; }
+.stage:last-child::before { right: calc(100% - 11px); }
+.stage.done::before, .stage.current::before { background: var(--color-accent); }
+.stage.skipped::before { background: none; border-top: 2px dashed var(--color-rule-2); height: 0; }
+.stage.blocked::before { background: var(--color-bad); }
+.marker { position: absolute; top: 0; left: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--color-paper-2); border: 2px solid var(--color-rule-2); }
+.stage.done .marker { background: var(--color-accent); border-color: var(--color-accent); }
+.stage.done .marker::after { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid var(--color-accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.stage.current .marker { border-color: var(--color-accent); box-shadow: 0 0 0 4px var(--color-accent-soft); }
+.stage.current .marker::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--color-accent); }
+.stage.blocked .marker { background: var(--color-bad-soft); border-color: var(--color-bad); }
+.stage.blocked .marker::before, .stage.blocked .marker::after { content: ""; position: absolute; left: 9px; top: 4px; width: 2px; height: 12px; background: var(--color-bad); transform: rotate(45deg); }
+.stage.blocked .marker::after { transform: rotate(-45deg); }
+.stage.skipped .marker { border-style: dashed; background: none; }
+.stage .label { display: block; font-weight: 600; overflow-wrap: break-word; }
+.stage .st-word { display: block; font-size: var(--text-xs); color: var(--color-muted); }
+.stage.done .st-word { color: var(--color-ink-2); }
+.stage.current .st-word { color: var(--color-accent); font-weight: 600; }
+.stage.blocked .st-word { color: var(--color-bad); font-weight: 600; }
+.stage .detail { margin-top: var(--space-3xs); font-size: var(--text-xs); color: var(--color-muted); overflow-wrap: break-word; }
+@media (max-width: 48rem) {
+  .flow { grid-auto-flow: row; }
+  .stage { padding: 0 0 var(--space-md) var(--space-xl); min-height: 36px; }
+  .stage::before { top: 0; bottom: 0; left: 11px; right: auto; width: 2px; height: auto; }
+  .stage:first-child::before { top: 11px; }
+  .stage:last-child::before { bottom: auto; height: 11px; }
+  .stage.skipped::before { border-top: 0; border-left: 2px dashed var(--color-rule-2); width: 0; }
+}
