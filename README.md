@@ -133,7 +133,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 |---|---|
 | `POST /v1/plan` | Dry run: policy, quota, capacity, fair share and cost showback, with fixes for any denial. |
 | `GET /v1/me` | Who the token says you are, with hints for what a UI may offer (the server still authorises every action). |
-| `GET /v1/requests` | Requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). |
+| `GET /v1/requests` | The newest requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. Not audited, because the console polls it. |
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
@@ -228,7 +228,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 206 unit test results (including subtests) and 30 integration tests across
+Current counts: 210 unit test results (including subtests) and 31 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

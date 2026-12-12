@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
@@ -174,13 +175,31 @@ func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
 	writeJSON(w, http.StatusOK, o)
 }
 
-// list returns the requests the caller may read (their tenant's, or all for
-// roles with all-tenant read), newest first.
+const (
+	defaultListLimit = 200
+	maxListLimit     = 1000
+)
+
+// list returns the newest requests the caller may read (their tenant's, or all
+// for roles with all-tenant read), newest first, at most ?limit= (default 200).
+// It is not audited: the console polls it.
 func (a *API) list(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	rs, err := a.svc.List(r.Context(), p)
+	limit := defaultListLimit
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxListLimit {
+			http.Error(w, `{"error":"bad_request","message":"limit must be between 1 and 1000"}`, http.StatusBadRequest)
+			return
+		}
+		limit = n
+	}
+	rs, truncated, err := a.svc.ListRecent(r.Context(), p, limit)
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	if truncated {
+		w.Header().Set("X-Truncated", "true") // older requests exist beyond the limit
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
 	out := make([]requestView, 0, len(rs))

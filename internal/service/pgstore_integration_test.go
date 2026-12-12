@@ -411,3 +411,38 @@ func TestPGConcurrentFirstBootMigratesOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPGListRequestsForFiltersAndKeepsTheNewest(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	if err := st.UpsertTenant(ctx, "globex", "B"); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(tenant string) {
+		r := &Request{Tenant: tenant, Requester: "dana", Spec: goodSpec(policy.Dev), Status: PendingApproval, Needed: 1, Created: time.Now(), Expires: time.Now().Add(time.Hour)}
+		if err := st.CreateRequest(ctx, r, func(c Request) AuditEntry {
+			return AuditEntry{TS: time.Now(), Actor: "dana", Action: "submit", Target: "t", Outcome: "allow", RequestID: c.ID}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		mk("acme")
+		time.Sleep(2 * time.Millisecond)
+	}
+	mk("globex")
+	all, _ := st.ListRequestsFor(ctx, "", 0)
+	acme, _ := st.ListRequestsFor(ctx, "acme", 0)
+	top2, _ := st.ListRequestsFor(ctx, "acme", 2)
+	if len(all) < 5 || len(top2) != 2 {
+		t.Fatalf("all=%d top2=%d", len(all), len(top2))
+	}
+	for _, r := range acme {
+		if r.Tenant != "acme" {
+			t.Fatalf("leaked %s", r.Tenant)
+		}
+	}
+	if top2[1].ID != acme[len(acme)-1].ID || top2[0].ID != acme[len(acme)-2].ID {
+		t.Fatalf("limit must keep the newest, oldest first: %v vs tail of %v", top2, acme)
+	}
+}
