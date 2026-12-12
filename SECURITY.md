@@ -91,16 +91,17 @@ Each limit lists its impact and what would close it.
    says, not a live metric, and changes need a restart. Without the file, illustrative defaults
    apply, with no cluster capacity check at all. *Closes with:* live usage from the clusters.
 9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
-10. **Images are signed and attested, but supply-chain coverage is partial.** A `vX.Y.Z` tag on a
-    commit from `main` builds the API and reconciler images, runs the Trivy gate on each,
-    publishes them to GHCR, signs each by digest (keyless cosign, tied to the release workflow)
-    and attaches a build-provenance attestation; the workflow verifies both before succeeding,
-    and the Kubernetes manifests must reference digests (tested). Not covered: base images are
-    referenced by tag rather than digest, there is no SBOM, and nothing enforces signature
-    verification at admission (nothing in the cluster rejects an unsigned image). Both images
-    share one package, so package-level permissions cannot be set per image.
-    See [docs/RELEASING.md](docs/RELEASING.md). *Closes with:* digest-pinned bases, an SBOM, and
-    an admission policy that requires a valid signature.
+10. **Images are signed, attested and have an SBOM, but enforcement is not in the cluster.** A
+    `vX.Y.Z` tag on a commit from `main` builds the API and reconciler images from digest-pinned
+    bases (a test rejects tag-only `FROM` lines), runs the Trivy gate, publishes to GHCR, signs
+    each by digest (keyless cosign tied to the release workflow), attaches a build-provenance
+    attestation and a CycloneDX SBOM attestation, and verifies all of it before succeeding. The
+    Kubernetes manifests must reference digests (tested). Dependabot proposes base, action and
+    module bumps as PRs gated by CI. Not covered: nothing in the cluster rejects an unsigned
+    image, and the SBOM lists what Trivy can see in the image (Go module build info and OS
+    packages), not everything that influenced the build. Both images share one package.
+    See [docs/RELEASING.md](docs/RELEASING.md). *Closes with:* an admission policy that requires
+    a valid signature.
 11. **Kafka and Elasticsearch backends are verified against real services in CI only**, not
     against multi-broker or multi-node clusters.
 12. **Incident triage runs on a simulator**, not on a live cluster.

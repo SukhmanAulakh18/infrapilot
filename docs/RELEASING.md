@@ -57,6 +57,16 @@ gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
 A passing `cosign verify` means this exact digest was signed by this repository's release
 workflow on that tag. It does not mean the code is free of bugs, only where the image came from.
 
+## SBOM
+Each image carries a CycloneDX SBOM as a cosign attestation, generated from the pushed image. Fetch and
+check it with:
+```bash
+cosign verify-attestation "$IMG" --type cyclonedx \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com | jq -r .payload | base64 -d | jq .predicate.components
+```
+Releases before v0.3.1 have no SBOM.
+
 ## Known limits
 
 - The MCP server has no image (it is run per agent session, not deployed).
