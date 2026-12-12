@@ -191,3 +191,32 @@ func TestPollingTheListDoesNotAudit(t *testing.T) {
 		t.Fatalf("3 polls added %d audit entries", after-before-1)
 	}
 }
+
+func TestAuditReadIsBoundedAndValidated(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	aud := e.token("audrey", rbac.KindHuman, "", rbac.Auditor)
+	for i := 0; i < 4; i++ { // each submit writes an audit entry
+		e.do("POST", "/v1/requests", acme, topic(3))
+	}
+	for _, bad := range []string{"0", "-5", "x", "1001"} {
+		if code, _ := e.raw("GET", "/v1/audit?limit="+bad, aud); code != 400 {
+			t.Errorf("audit limit=%s: %d, want 400", bad, code)
+		}
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/audit?limit=2", nil)
+	req.Header.Set("Authorization", "Bearer "+aud)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var es []map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&es)
+	if len(es) != 2 || resp.Header.Get("X-Truncated") != "true" {
+		t.Fatalf("limit=2: %d entries, X-Truncated=%q", len(es), resp.Header.Get("X-Truncated"))
+	}
+	if es[0]["id"].(float64) >= es[1]["id"].(float64) {
+		t.Fatal("entries must stay oldest first")
+	}
+}

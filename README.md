@@ -139,8 +139,8 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
-| `GET /v1/audit` | Read the audit log (auditor role). |
-| `GET /v1/audit/verify` | Walk the hash chain and report the first inconsistency, if any. |
+| `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
+| `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
 | `GET /healthz` | Liveness. |
 
 ### Web console
@@ -228,7 +228,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 210 unit test results (including subtests) and 31 integration tests across
+Current counts: 217 unit test results (including subtests) and 32 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

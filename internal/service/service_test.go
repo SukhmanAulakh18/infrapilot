@@ -77,7 +77,7 @@ func TestAuditRecordsEveryDecision(t *testing.T) {
 	s.Submit(bg, dev, goodSpec(policy.Prod)) // allow
 	s.Approve(bg, tadm, "req-0001")          // tenant admin on prod: deny
 	aud := rbac.Principal{Subject: "ada", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.Auditor}}
-	entries, err := s.Audit(bg, aud)
+	entries, _, err := s.Audit(bg, aud, 1000)
 	// 3 decisions above, plus the audit read itself (reading audit is audited).
 	if err != nil || len(entries) != 4 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
@@ -88,7 +88,7 @@ func TestAuditRecordsEveryDecision(t *testing.T) {
 			t.Errorf("entry %d: %+v", i, e)
 		}
 	}
-	if _, err := s.Audit(bg, dev); !errors.Is(err, rbac.ErrDenied) {
+	if _, _, err := s.Audit(bg, dev, 1000); !errors.Is(err, rbac.ErrDenied) {
 		t.Errorf("developer read audit: %v", err)
 	}
 }

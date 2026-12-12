@@ -52,7 +52,7 @@ func TestRevokeIsAuditedAtomicallyAndExpires(t *testing.T) {
 	if e.Kind != revoke.KindSubject || e.Key != "dana" || e.Cutoff.IsZero() || !e.Expires.After(e.At.Add(23*time.Hour)) {
 		t.Fatalf("%+v", e)
 	}
-	es, _ := s.store.ListAudit(bg)
+	es, _ := s.store.ListAuditAfter(bg, 0, 0)
 	last := es[len(es)-1]
 	if last.Action != "token.revoke" || last.Actor != "root" || last.Outcome != "allow" || last.Detail != "laptop stolen" {
 		t.Fatalf("%+v", last)

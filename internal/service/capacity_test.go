@@ -116,7 +116,7 @@ func TestConcurrentSubmitsCannotOverbook(t *testing.T) {
 				ok++
 			}
 		}
-		rs, _ := s.store.ListRequests(bg)
+		rs, _ := s.store.ListRequestsFor(bg, "", 0)
 		var total float64
 		for _, r := range rs {
 			_, g, _ := footprint(r.Spec)

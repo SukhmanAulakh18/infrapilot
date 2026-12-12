@@ -46,17 +46,65 @@ type VerifyResult struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// VerifyChain walks entries (oldest first) and recomputes every hash.
-func VerifyChain(entries []AuditEntry) VerifyResult {
-	prev := ""
-	for i, e := range entries {
-		if e.PrevHash != prev {
-			return VerifyResult{Count: len(entries), FirstBad: i, Reason: fmt.Sprintf("entry %d does not link to the previous entry (deleted, reordered or inserted)", i)}
-		}
-		if want := ChainHash(prev, e); e.Hash != want {
-			return VerifyResult{Count: len(entries), FirstBad: i, Reason: fmt.Sprintf("entry %d content does not match its hash (edited)", i)}
-		}
-		prev = e.Hash
-	}
-	return VerifyResult{OK: true, Count: len(entries), Head: prev}
+// chainWalker verifies a chain fed to it in batches, oldest first, so a long log
+// never has to be in memory at once. Anchors are checked as their position goes by.
+type chainWalker struct {
+	prev    string
+	n       int
+	bad     *VerifyResult // the first chain break, if any
+	anchors []Anchor
+	hashAt  map[int]string // hash of entry (count-1) for each anchored count
 }
+
+func newChainWalker(anchors []Anchor) *chainWalker {
+	w := &chainWalker{anchors: anchors, hashAt: map[int]string{}}
+	for _, a := range anchors {
+		if a.Count > 0 {
+			w.hashAt[a.Count] = ""
+		}
+	}
+	return w
+}
+
+func (w *chainWalker) feed(entries []AuditEntry) {
+	for _, e := range entries {
+		if w.bad != nil {
+			return
+		}
+		i := w.n
+		if e.PrevHash != w.prev {
+			w.bad = &VerifyResult{FirstBad: i, Reason: fmt.Sprintf("entry %d does not link to the previous entry (deleted, reordered or inserted)", i)}
+			return
+		}
+		if want := ChainHash(w.prev, e); e.Hash != want {
+			w.bad = &VerifyResult{FirstBad: i, Reason: fmt.Sprintf("entry %d content does not match its hash (edited)", i)}
+			return
+		}
+		w.prev = e.Hash
+		w.n++
+		if _, ok := w.hashAt[w.n]; ok {
+			w.hashAt[w.n] = e.Hash
+		}
+	}
+}
+
+// result reports the chain first (as VerifyChain always did), then each anchor in order.
+func (w *chainWalker) result() VerifyResult {
+	if w.bad != nil {
+		r := *w.bad
+		r.Count = w.n // entries read up to and including the bad one's position
+		return r
+	}
+	for _, a := range w.anchors {
+		if a.Count > w.n {
+			return VerifyResult{Count: w.n, FirstBad: w.n, Reason: fmt.Sprintf("chain has %d entries but an anchor from %s recorded %d: newest entries were deleted", w.n, a.At.Format(time.RFC3339), a.Count)}
+		}
+		if a.Count > 0 && w.hashAt[a.Count] != a.Head {
+			return VerifyResult{Count: w.n, FirstBad: a.Count - 1, Reason: fmt.Sprintf("entry %d no longer matches the hash anchored on %s: history was rewritten", a.Count-1, a.At.Format(time.RFC3339))}
+		}
+	}
+	return VerifyResult{OK: true, Count: w.n, Head: w.prev}
+}
+
+// VerifyChain walks entries (oldest first) and recomputes every hash.
+func VerifyChain(entries []AuditEntry) VerifyResult { return CheckAnchors(entries, nil) }

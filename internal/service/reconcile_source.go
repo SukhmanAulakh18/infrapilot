@@ -15,17 +15,18 @@ type ApprovedSource struct{ s *Service }
 func (s *Service) ApprovedSource() reconciler.Source { return ApprovedSource{s} }
 
 func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, error) {
-	rs, err := a.s.store.ListRequests(ctx)
+	rs, err := a.s.store.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
+	tiers := newTierCache(a.s.store)
 	var out []reconciler.Desired
 	for _, r := range rs {
 		if r.Status != Approved || r.RepairOf != "" { // repairs are one-shot actions, not desired state
 			continue
 		}
 		spec := r.Spec
-		if tier, ok, err := a.s.store.TierOf(ctx, r.Tenant); err != nil {
+		if tier, ok, err := tiers.of(ctx, r.Tenant); err != nil {
 			return nil, err
 		} else if ok {
 			spec.Tier = tier
@@ -42,17 +43,18 @@ func (s *Service) RepairSource() reconciler.RepairSource { return RepairSource{s
 
 // Repairs lists approved, not yet executed repair requests.
 func (a RepairSource) Repairs(ctx context.Context) ([]reconciler.Desired, error) {
-	rs, err := a.s.store.ListRequests(ctx)
+	rs, err := a.s.store.ListActive(ctx)
 	if err != nil {
 		return nil, err
 	}
+	tiers := newTierCache(a.s.store)
 	var out []reconciler.Desired
 	for _, r := range rs {
 		if r.Status != Approved || r.RepairOf == "" {
 			continue
 		}
 		spec := r.Spec
-		if tier, ok, err := a.s.store.TierOf(ctx, r.Tenant); err != nil {
+		if tier, ok, err := tiers.of(ctx, r.Tenant); err != nil {
 			return nil, err
 		} else if ok {
 			spec.Tier = tier
@@ -79,4 +81,29 @@ func (a RepairSource) Complete(ctx context.Context, id string, ok bool, detail s
 		return &e
 	})
 	return err
+}
+
+// tierCache looks each tenant's tier up once per pass instead of once per request.
+type tierCache struct {
+	st Store
+	m  map[string]tierHit
+}
+
+type tierHit struct {
+	tier string
+	ok   bool
+}
+
+func newTierCache(st Store) *tierCache { return &tierCache{st: st, m: map[string]tierHit{}} }
+
+func (c *tierCache) of(ctx context.Context, tenant string) (string, bool, error) {
+	if h, seen := c.m[tenant]; seen {
+		return h.tier, h.ok, nil
+	}
+	t, ok, err := c.st.TierOf(ctx, tenant)
+	if err != nil {
+		return "", false, err
+	}
+	c.m[tenant] = tierHit{t, ok}
+	return t, ok, nil
 }
