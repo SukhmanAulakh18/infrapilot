@@ -1,0 +1,37 @@
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  color-scheme: dark light;
+  /* Carbon (IBM, Apache-2.0) token values. Dark is Gray 100, light is White.
+     Meaning: blue is a human acting (primary action, selection, a signed seat),
+     teal is an instrument (a time, a reading), purple marks production. */
+  --color-paper: #161616; --color-paper-2: #262626; --color-paper-3: #0d0d0d; --color-field: #0d0d0d;
+  --color-ink: #f4f4f4; --color-ink-2: #c6c6c6; --color-muted: #a8a8a8;
+  --color-rule: #393939; --color-rule-2: #6f6f6f;
+  --color-accent: #4589ff; --color-accent-ink: #ffffff; --color-accent-soft: #001d6c; --color-focus: #ffffff; --color-button: #0f62fe;
+  --color-cool: #08bdba; --color-cool-soft: #022b30;
+  --color-prod: #be95ff; --color-prod-soft: #1c0f30;
+  --color-ok: #42be65; --color-ok-soft: #071908; --color-bad: #fa4d56; --color-bad-soft: #2d0709; --color-warn: #f1c21b;
+  --color-error: var(--color-bad); --color-success: var(--color-ok);
+  --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --font-body: var(--font-display);
+  --font-outlier: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-card: 4px; --radius-pill: 2px; --rule-hair: 1px;
+  --shadow-card: none;
+  --tracking-display: -0.01em; --display-weight: 400;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-paper: #ffffff; --color-paper-2: #f4f4f4; --color-paper-3: #e8e8e8; --color-field: #ffffff;
+    --color-ink: #161616; --color-ink-2: #393939; --color-muted: #525252;
+    --color-rule: #e0e0e0; --color-rule-2: #8d8d8d;
+    --color-accent: #0f62fe; --color-accent-ink: #ffffff; --color-accent-soft: #edf5ff; --color-focus: #0f62fe; --color-button: #0f62fe;
+    --color-cool: #006b68; --color-cool-soft: #d9fbfb;
+    --color-prod: #6929c4; --color-prod-soft: #f6f2ff;
+    --color-ok: #198038; --color-ok-soft: #defbe6; --color-bad: #da1e28; --color-bad-soft: #fff1f1; --color-warn: #8e6a00;
+  }
+}

@@ -1,0 +1,341 @@
+'use strict';
+// Safety rules for this file: no innerHTML, no eval, no inline handlers, no
+// storage. Every value from the API is set with textContent, so a hostile
+// resource name cannot become markup. The CSP enforces the same rules, and it
+// also blocks inline style attributes, so dynamic widths go through the CSSOM.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let token = null; // memory only: reload signs you out
+  let me = null;
+  let timer = null;
+
+  // ---------- tiny DOM helper ----------
+  function h(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'class') e.className = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat(2)) if (kid !== null && kid !== undefined && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    return e;
+  }
+  const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
+  // DOM append() turns null into the text "null"; h() skips it. Use put() for lists that may hold nulls.
+  const put = (n, ...kids) => { n.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false)); return n; };
+  const say = (t) => { $('live').textContent = t; };
+  const label = (s) => String(s).replaceAll('_', ' ');
+  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', repair_failed: 'bad' };
+  const chip = (s) => h('span', { class: 'chip ' + (statusClass[s] || ''), text: label(s) });
+  const rel = (iso) => {
+    const d = (new Date(iso) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+    if (a < 90) return f.format(Math.round(d), 'second');
+    if (a < 5400) return f.format(Math.round(d / 60), 'minute');
+    if (a < 129600) return f.format(Math.round(d / 3600), 'hour');
+    return f.format(Math.round(d / 86400), 'day');
+  };
+  const when = (iso) => h('time', { datetime: iso, title: new Date(iso).toISOString(), text: rel(iso) });
+
+  // ---------- state in the URL ----------
+  const route = () => { const [p, q] = location.hash.replace(/^#\/?/, '').split('?'); return { path: p || 'requests', q: new URLSearchParams(q || '') }; };
+  const setQuery = (path, params) => { const q = params.toString(); history.replaceState(null, '', '#/' + path + (q ? '?' + q : '')); };
+  const go = (path) => { location.hash = '#/' + path; };
+
+  // ---------- network ----------
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { method: opts.method || 'GET', headers: { Authorization: 'Bearer ' + token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, body: opts.body, cache: 'no-store', credentials: 'omit' });
+    let body = null;
+    try { body = await res.json(); } catch (_) { /* empty body */ }
+    if (res.status === 401) { signOut('Your token was rejected or has expired. Sign in again.'); throw new Error('unauthenticated'); }
+    return { ok: res.ok, status: res.status, body };
+  }
+  const errText = (r) => {
+    const b = r.body || {};
+    if (b.error === 'policy_denied') return 'Blocked by policy: ' + ((b.decision && b.decision.violations) || []).map((v) => v.code).join(', ');
+    if (r.status === 403) return 'You are not allowed to do that.';
+    if (r.status === 404) return 'Not found.';
+    if (r.status === 409) return b.message || 'That conflicts with the current state.';
+    if (r.status === 429) return 'Rate limited. Wait a moment and retry.';
+    return b.message || 'Request failed (' + r.status + ').';
+  };
+
+  // ---------- region states ----------
+  const skeleton = (n = 6) => h('div', { class: 'skel', 'aria-hidden': 'true' }, Array.from({ length: n }, () => h('i')));
+  const emptyState = (title, text, action) => h('div', { class: 'state' }, h('strong', { text: title }), text, action || null);
+  const errorState = (r, retry) => h('div', { class: 'state', role: 'alert' }, h('strong', { text: 'This did not load' }), errText(r), h('button', { text: 'Try again', onclick: retry }));
+
+  // ---------- shell ----------
+  function signOut(note) {
+    token = null; me = null; clearInterval(timer);
+    $('nav').hidden = true; $('who').hidden = true;
+    renderSignIn(note);
+  }
+
+  function renderSignIn(note) {
+    const input = h('input', { id: 'tok', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'tokhelp' });
+    const out = h('div');
+    const submit = async () => {
+      token = input.value.trim(); input.value = '';
+      if (!token) return;
+      try {
+        const r = await api('/v1/me');
+        if (!r.ok) { token = null; clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); return; }
+        me = r.body; start();
+      } catch (_) { /* 401 already rendered */ }
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    clear($('main')).append(h('section', { class: 'signin panel' }, h('div', { class: 'pad' },
+      h('h1', { text: 'Sign in to InfraPilot' }),
+      h('p', { class: 'sub', text: 'Paste a bearer token. It stays in this tab’s memory and is never stored; reloading signs you out.' }),
+      note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null,
+      h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'tok', text: 'Bearer token' }), input, h('p', { id: 'tokhelp', class: 'help', text: 'Issued by your identity provider, or by infrapilot-token for development.' }))),
+      h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: submit, text: 'Sign in' })), out)));
+    input.focus();
+  }
+
+  function start() {
+    const nav = clear($('nav')); nav.hidden = false;
+    for (const [id, text] of [['requests', 'Requests'], ['new', 'New request']].concat(me.can_read_audit ? [['audit', 'Audit']] : [])) nav.append(h('button', { 'data-v': id, text, onclick: () => go(id) }));
+    const who = clear($('who')); who.hidden = false;
+    who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
+      h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
+    if (!location.hash) location.hash = '#/requests';
+    render();
+  }
+
+  window.addEventListener('hashchange', () => { if (me) render(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && me && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { const s = document.querySelector('[data-search]'); if (s) { e.preventDefault(); s.focus(); } }
+  });
+
+  function render() {
+    clearInterval(timer);
+    const { path } = route();
+    const v = ['requests', 'new', 'audit'].includes(path) ? path : 'requests';
+    if (v === 'audit' && !me.can_read_audit) return go('requests');
+    for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    document.title = { requests: 'Requests', new: 'New request', audit: 'Audit' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, audit: viewAudit })[v]();
+  }
+
+  // ---------- the quorum: one seat per required human ----------
+  function quorum(r, big) {
+    const have = (r.approvers || []).length, need = r.approvals_needed;
+    return h('span', { class: 'quorum' + (big ? ' lg' : ''), role: 'img', 'aria-label': have + ' of ' + need + ' approvals' },
+      Array.from({ length: need }, (_, i) => h('span', { class: 'seat' + (i < have ? ' signed' : '') })));
+  }
+
+  // ---------- requests ----------
+  async function viewRequests() {
+    const { q } = route();
+    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'expired'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
+    const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
+    status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
+    const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
+    let rows = null, selected = q.get('id');
+
+    const sync = () => { const p = new URLSearchParams(); if (status.value !== 'all') p.set('status', status.value); if (search.value.trim()) p.set('q', search.value.trim()); if (selected) p.set('id', selected); setQuery('requests', p); };
+    const draw = () => {
+      clear(list);
+      if (rows === null) { list.append(skeleton()); return; }
+      const n = search.value.trim().toLowerCase();
+      const vis = rows.filter((r) => (status.value === 'all' || r.status === status.value) && (!n || [r.id, r.tenant, r.requester, r.spec.name].join(' ').toLowerCase().includes(n)));
+      if (!vis.length) {
+        list.append(rows.length ? emptyState('Nothing matches', 'Try a different status or search.', h('button', { text: 'Clear filters', onclick: () => { status.value = 'all'; search.value = ''; sync(); draw(); } }))
+          : emptyState('No requests yet', 'Requests appear here once someone submits one.', h('button', { class: 'primary', text: 'Create the first request', onclick: () => go('new') })));
+        return;
+      }
+      list.append(h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Requests, newest first' }),
+        h('thead', {}, h('tr', {}, ['Resource', 'Env', 'Status', 'Approvals', 'Requester', 'Created'].map((t) => h('th', { scope: 'col', text: t })))),
+        h('tbody', {}, vis.map((r) => h('tr', { 'data-row': '', tabindex: '0', 'aria-selected': String(selected === r.id), onclick: () => pick(r.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(r.id); } } },
+          h('td', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + (r.repair_of ? ', repair' : '') })),
+          h('td', {}, h('span', { class: 'chip ' + (r.spec.env === 'prod' ? 'prod' : ''), text: r.spec.env })),
+          h('td', {}, chip(r.status)),
+          h('td', {}, quorum(r)),
+          h('td', { text: r.requester }), h('td', {}, when(r.created))))))));
+    };
+    const pick = (id) => { selected = id; sync(); draw(); drawDetail(); };
+    const drawDetail = (keep) => { const r = rows && rows.find((x) => x.id === selected); renderDetail(r, detail, load, keep); };
+    const load = async (quiet) => {
+      if (!quiet) { rows = null; draw(); }
+      const r = await api('/v1/requests');
+      if (!r.ok) { clear(list).append(errorState(r, () => load())); return; }
+      rows = r.body; draw(); drawDetail(true); say(rows.length + ' requests');
+    };
+    status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
+    clear($('main')).append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: me.can_read_audit ? 'Every tenant. Updates every 15 seconds.' : 'Your tenant. Updates every 15 seconds.' })),
+        h('button', { text: 'Refresh', onclick: () => load(true) })),
+      h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)),
+      h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
+    await load();
+    timer = setInterval(() => { if (!document.hidden) load(true).catch(() => {}); }, 15000);
+  }
+
+  function renderDetail(r, into, reload, keep) {
+    const prior = keep ? into.querySelector('[data-msg]') : null;
+    clear(into);
+    if (!r) { into.append(h('div', { class: 'panel' }, emptyState('Select a request', 'Its approval trail and actions show here.'))); return; }
+    const msg = prior || h('div', { 'data-msg': '' });
+    const run = (text, cls, fn) => confirmButton(text, cls, async () => {
+      const res = await fn();
+      clear(msg); msg.className = 'msg ' + (res.ok ? 'ok' : 'bad'); msg.setAttribute('role', 'alert');
+      msg.textContent = res.ok ? text + ': done.' : errText(res);
+      await reload(true);
+    });
+    const post = (suffix) => api('/v1/requests/' + encodeURIComponent(r.id) + suffix, { method: 'POST' });
+    const canApprove = r.status === 'pending_approval' && me.kind === 'human' && r.requester !== me.subject && !(r.approvers || []).includes(me.subject);
+    const canRepair = ['approved', 'repaired', 'repair_failed'].includes(r.status) && !r.repair_of;
+    const have = (r.approvers || []).length;
+    const spec = Object.entries(r.spec).filter(([, v]) => v !== '' && v !== 0 && v !== null && !(Array.isArray(v) && !v.length));
+    const trail = h('ol', { class: 'trail' },
+      h('li', { class: 'person' }, h('span', { class: 'who-line' }, h('span', { class: 'person-name', text: r.requester }), ' requested this'), h('span', { class: 'when' }, when(r.created))),
+      (r.approvers || []).map((a) => h('li', { class: 'person' }, h('span', { class: 'who-line' }, h('span', { class: 'person-name', text: a }), ' approved'))),
+      r.status === 'pending_approval' ? Array.from({ length: Math.max(r.approvals_needed - have, 0) }, () => h('li', { class: 'open' }, h('span', { class: 'sub', text: 'Waiting for a human approver' }))) : null,
+      r.status === 'pending_approval' ? h('li', {}, h('span', { class: 'who-line', text: 'Approval window closes' }), h('span', { class: 'when' }, when(r.expires))) : null);
+    into.append(h('section', { class: 'panel detail' }, h('div', { class: 'pad' },
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', { text: r.spec.name }), h('div', { class: 'id mono', text: r.id })), chip(r.status)),
+      h('div', {}, quorum(r, true), h('span', { class: 'quorum-label', text: have + ' of ' + r.approvals_needed + ' human approvals' })),
+      trail,
+      h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
+      r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
+      h('div', { class: 'actions' },
+        canApprove ? run('Approve', 'primary', () => post('/approve')) : null,
+        canRepair ? run('Request repair', '', () => post('/repair')) : null),
+      r.status === 'pending_approval' && r.requester === me.subject ? h('p', { class: 'help', text: 'You requested this, so someone else must approve it.' }) : null,
+      r.status === 'pending_approval' && me.kind !== 'human' ? h('p', { class: 'help', text: 'Only humans can approve. Agents may propose.' }) : null,
+      msg)));
+  }
+
+  // First click arms the button for five seconds; the second performs the action.
+  function confirmButton(text, cls, run) {
+    const b = h('button', { class: cls, text });
+    let armed = null;
+    const reset = () => { armed = null; b.textContent = text; b.className = cls; };
+    b.addEventListener('click', async () => {
+      if (!armed) { b.textContent = 'Confirm: ' + text.toLowerCase(); b.className = 'danger'; armed = setTimeout(reset, 5000); return; }
+      clearTimeout(armed); reset(); b.disabled = true; b.setAttribute('aria-busy', 'true');
+      try { await run(); } finally { b.disabled = false; b.removeAttribute('aria-busy'); }
+    });
+    return b;
+  }
+
+  // ---------- new request ----------
+  const templates = {
+    kafka_topic: { type: 'kafka_topic', env: 'dev', name: '{t}.orders.events', partitions: 6, replication_factor: 3, min_isr: 2, retention_days: 7, cleanup_policy: 'delete', expected_mbps: 0.5 },
+    es_index: { type: 'es_index', env: 'dev', name: '{t}-audit', shard_size_gb: 30, replicas: 1, ilm_policy: 'audit-90d', expected_storage_gb: 100, access_roles: ['{t}-*'] },
+    redis_namespace: { type: 'redis_namespace', env: 'dev', name: '{t}:*', max_memory_gb: 2, eviction_policy: 'allkeys-lru', commands: ['+get', '+set'] },
+  };
+  function viewNew() {
+    const type = h('select', { id: 'n-type' }, Object.keys(templates).map((t) => h('option', { value: t, text: label(t) })));
+    const area = h('textarea', { id: 'n-spec', spellcheck: 'false', 'aria-describedby': 'n-help' });
+    const out = h('div', { 'aria-live': 'polite' });
+    const submit = h('button', { class: 'primary', text: 'Submit request', disabled: true });
+    let planned = null;
+    const fill = () => {
+      const tenant = me.tenant || 'tenant';
+      const t = JSON.parse(JSON.stringify(templates[type.value]).replaceAll('{t}', tenant));
+      area.value = JSON.stringify({ type: t.type, tenant, ...t }, null, 2);
+      planned = null; submit.disabled = true; clear(out);
+    };
+    const parse = () => { try { return JSON.parse(area.value); } catch (e) { clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: 'That is not valid JSON: ' + e.message })); return null; } };
+    const check = async (ev) => {
+      const spec = parse(); if (!spec) return;
+      const btn = ev.currentTarget; btn.disabled = true;
+      try {
+        const r = await api('/v1/plan', { method: 'POST', body: JSON.stringify(spec) });
+        clear(out);
+        if (!r.ok) { out.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); submit.disabled = true; return; }
+        renderPlan(r.body, out); planned = JSON.stringify(spec); submit.disabled = !r.body.decision.allowed; say(r.body.decision.allowed ? 'Plan passed' : 'Plan blocked');
+      } finally { btn.disabled = false; }
+    };
+    area.addEventListener('input', () => { if (planned !== null && JSON.stringify((() => { try { return JSON.parse(area.value); } catch (_) { return null; } })()) !== planned) submit.disabled = true; });
+    submit.addEventListener('click', async () => {
+      const spec = parse(); if (!spec) return;
+      if (JSON.stringify(spec) !== planned) { clear(out).append(h('div', { class: 'msg warn', text: 'The spec changed since the last check. Check the plan again first.' })); submit.disabled = true; return; }
+      submit.disabled = true;
+      const r = await api('/v1/requests', { method: 'POST', body: JSON.stringify(spec) });
+      clear(out);
+      if (!r.ok) { out.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); return; }
+      out.append(h('div', { class: 'msg ok', role: 'alert' }, 'Submitted. ' + r.body.approvals_needed + ' human approval(s) needed. ', h('button', { text: 'View it', onclick: () => go('requests?id=' + encodeURIComponent(r.body.id)) })));
+    });
+    type.addEventListener('change', fill);
+    clear($('main')).append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'New request' }), h('p', { class: 'sub', text: 'Check the plan first. It shows policy, cost and capacity before anything is submitted. The server sets your tier.' }))),
+      h('div', { class: 'split' },
+        h('section', { class: 'panel' }, h('div', { class: 'pad stack' },
+          h('div', {}, h('label', { for: 'n-type', text: 'Resource type' }), type),
+          h('div', {}, h('label', { for: 'n-spec', text: 'Spec (JSON)' }), area, h('p', { id: 'n-help', class: 'help', text: 'Unknown fields are rejected. Editing the spec after a check disables Submit until you check again.' })),
+          h('div', { class: 'actions' }, h('button', { text: 'Check plan', onclick: check }), submit))),
+        h('aside', { 'aria-label': 'Plan result' }, h('section', { class: 'panel' }, h('div', { class: 'pad' }, out)))));
+    fill();
+    out.append(h('p', { class: 'sub', text: 'The plan appears here.' }));
+  }
+
+  function renderPlan(p, into) {
+    const d = p.decision;
+    into.append(h('div', { class: 'msg ' + (d.allowed ? 'ok' : 'bad'), role: 'alert', text: d.allowed ? 'Allowed by policy. ' + p.required_approvals + ' human approval(s) required.' : 'Blocked by policy.' }));
+    for (const v of d.violations || []) into.append(h('div', { class: 'viol' }, h('b', { text: v.code }), h('div', { text: v.message }), h('div', { class: 'fix', text: 'Fix: ' + v.fix })));
+    const stack = h('div', { class: 'stack' }); into.append(stack);
+    if (p.monthly_cost_showback) stack.append(h('div', {}, h('div', { class: 'sub', text: 'Monthly showback, not billing' }), h('div', { class: 'figure', text: '$' + p.monthly_cost_showback.Total.toFixed(2) })));
+    const c = p.capacity;
+    if (c && c.capacity_gb > 0) {
+      const fill = h('i'); fill.style.width = Math.min(c.utilization_after_pct, 100) + '%';
+      stack.append(h('div', {}, h('div', { class: 'sub', text: label(c.resource) + ': ' + c.request_gb + ' GB requested' }), h('div', { class: 'figure', text: c.utilization_after_pct + '%' }), h('div', { class: 'help', text: 'of cluster capacity after this request' }),
+        h('div', { class: 'meter' + (c.within_watermark ? '' : ' over'), role: 'img', 'aria-label': c.utilization_after_pct + ' percent utilisation after' }, fill)));
+    }
+    if (c && !c.within_quota) stack.append(h('p', { class: 'msg bad', text: 'Tenant quota of ' + c.tenant_quota_gb + ' GB would be exceeded.' }));
+    for (const n of p.notes || []) stack.append(h('p', { class: 'help', text: 'Note: ' + n }));
+  }
+
+  // ---------- audit ----------
+  async function viewAudit() {
+    const { q } = route();
+    const search = h('input', { id: 'a-q', type: 'search', 'data-search': '', placeholder: 'Actor, action or target', autocomplete: 'off' });
+    const outc = h('select', { id: 'a-o', class: 'fixed' }, ['all', 'allow', 'deny'].map((s) => h('option', { value: s, text: s === 'all' ? 'All outcomes' : s })));
+    search.value = q.get('q') || ''; outc.value = q.get('outcome') || 'all';
+    const list = h('div'), ver = h('div', { 'aria-live': 'polite' });
+    let rows = null;
+    const sync = () => { const p = new URLSearchParams(); if (outc.value !== 'all') p.set('outcome', outc.value); if (search.value.trim()) p.set('q', search.value.trim()); setQuery('audit', p); };
+    const draw = () => {
+      clear(list);
+      if (rows === null) { list.append(skeleton(8)); return; }
+      const n = search.value.trim().toLowerCase();
+      const vis = rows.filter((e) => (outc.value === 'all' || e.outcome === outc.value) && (!n || [e.actor, e.action, e.target].join(' ').toLowerCase().includes(n)));
+      if (!vis.length) { list.append(emptyState('No entries match', 'Change the search or outcome filter.')); return; }
+      const shown = vis.slice(-300).reverse();
+      put(list, h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Audit log, newest first' }),
+        h('thead', {}, h('tr', {}, ['No.', 'When', 'Actor', 'Action', 'Target', 'Outcome', 'Detail'].map((t) => h('th', { scope: 'col', text: t })))),
+        h('tbody', {}, shown.map((e) => h('tr', {}, h('td', { class: 'num', text: e.id }), h('td', {}, when(e.ts)), h('td', { text: e.actor }), h('td', { text: e.action }), h('td', { class: 'mono', text: e.target }),
+          h('td', {}, h('span', { class: 'chip ' + (e.outcome === 'allow' ? 'ok' : 'bad'), text: e.outcome })), h('td', { class: 'sub', text: e.detail || '' })))))),
+        vis.length > 300 ? h('p', { class: 'help pad', text: 'Showing the newest 300 of ' + vis.length + ' matching entries.' }) : null);
+    };
+    const verify = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.setAttribute('aria-busy', 'true'); clear(ver);
+      try {
+        const r = await api('/v1/audit/verify');
+        if (!r.ok) { ver.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); return; }
+        const v = r.body;
+        ver.append(v.ok ? h('div', { class: 'msg ok', role: 'alert' }, 'Chain intact across ' + v.count + ' entries. Anchor this head hash outside the database:', h('span', { class: 'hash', text: v.head_hash }))
+          : h('div', { class: 'msg bad', role: 'alert', text: 'Chain broken at entry ' + v.first_bad_index + '. ' + (v.reason || '') + ' Treat this as a security incident.' }));
+      } finally { b.disabled = false; b.removeAttribute('aria-busy'); }
+    };
+    const load = async () => {
+      rows = null; draw();
+      const r = await api('/v1/audit');
+      if (!r.ok) { clear(list).append(errorState(r, load)); return; }
+      rows = r.body; draw(); say(rows.length + ' audit entries');
+    };
+    search.addEventListener('input', () => { sync(); draw(); }); outc.addEventListener('change', () => { sync(); draw(); });
+    clear($('main')).append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Audit log' }), h('p', { class: 'sub', text: 'Hash-chained and tamper-evident. Opening this page is itself audited.' })),
+        h('div', { class: 'actions' }, h('button', { onclick: verify, text: 'Verify chain' }), h('button', { onclick: load, text: 'Reload' }))),
+      h('div', { class: 'bar' }, h('div', { class: 'grow' }, h('label', { for: 'a-q', text: 'Search' }), search), h('div', {}, h('label', { for: 'a-o', text: 'Outcome' }), outc)),
+      ver, h('div', { class: 'panel' }, list));
+    await load();
+  }
+
+  renderSignIn();
+})();

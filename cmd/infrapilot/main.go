@@ -2,6 +2,7 @@
 //
 // Configuration (environment only; nothing secret is ever a flag):
 //
+//	CONSOLE                set to "off" to stop serving the web console at /console/
 //	LIMITS_FILE            JSON of tier caps, per-tenant quotas, weights, cluster capacity, watermark, prices (see docs/LIMITS.md); unset = illustrative defaults
 //	INFRAPILOT_JWKS        path or URL of a JWKS of Ed25519 keys; re-read every INFRAPILOT_JWKS_REFRESH (default 1m, min 10s)
 //	INFRAPILOT_PUBLIC_KEY  base64 Ed25519 public key: EdDSA tokens, server cannot mint (recommended)
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
+	"github.com/SukhmanAulakh18/infrapilot/internal/console"
 	"github.com/SukhmanAulakh18/infrapilot/internal/httpapi"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
@@ -168,7 +170,13 @@ func run(log *slog.Logger) error {
 			reg.SetGauge("infrapilot_revocation_refresh_ok", 0)
 		}
 	})
-	api := reg.Middleware(httpapi.NewWithRevocations(svc, v, rl, revs))
+	root := http.NewServeMux()
+	root.Handle("/", httpapi.NewWithRevocations(svc, v, rl, revs))
+	if os.Getenv("CONSOLE") != "off" {
+		root.Handle("/console/", console.Handler())
+		log.Info("web console enabled", "path", "/console/")
+	}
+	api := reg.Middleware(root)
 
 	apiSrv := &http.Server{Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

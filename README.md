@@ -132,6 +132,8 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | Method and path | Purpose |
 |---|---|
 | `POST /v1/plan` | Dry run: policy, quota, capacity, fair share and cost showback, with fixes for any denial. |
+| `GET /v1/me` | Who the token says you are, with hints for what a UI may offer (the server still authorises every action). |
+| `GET /v1/requests` | Requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). |
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
@@ -140,6 +142,17 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/audit` | Read the audit log (auditor role). |
 | `GET /v1/audit/verify` | Walk the hash chain and report the first inconsistency, if any. |
 | `GET /healthz` | Liveness. |
+
+### Web console
+
+`/console/` serves a browser UI from the same binary: requests with their approval **quorum** (one seat per
+required human, filled as each signs), a per-request approval trail, plan-before-submit with policy, cost and
+capacity, and the audit log with chain verification. It is static files embedded in the binary: no build step,
+nothing loaded from another origin. You paste a bearer token; it lives in that tab's memory and is never
+stored, so a reload signs you out. A strict Content-Security-Policy forbids inline script and style, and the
+code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Set `CONSOLE=off` to stop serving it. Filters and the selected
+request live in the URL, so a link opens the same view. Approve and repair are two-step buttons; the server
+enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
 The MCP server (`cmd/infrapilot-mcp`) exposes eight tools to an agent acting for one identity:
 `list_my_resources`, `check_quota`, `plan_request`, `explain_denial`, `forecast_capacity`,
@@ -215,7 +228,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 190 unit test results (including subtests) and 30 integration tests across
+Current counts: 202 unit test results (including subtests) and 30 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
