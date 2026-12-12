@@ -2,6 +2,7 @@
 //
 // Configuration (environment only; nothing secret is ever a flag):
 //
+//	LIMITS_FILE            JSON of tier caps, per-tenant quotas, weights, cluster capacity, watermark, prices (see docs/LIMITS.md); unset = illustrative defaults
 //	INFRAPILOT_JWKS        path or URL of a JWKS of Ed25519 keys; re-read every INFRAPILOT_JWKS_REFRESH (default 1m, min 10s)
 //	INFRAPILOT_PUBLIC_KEY  base64 Ed25519 public key: EdDSA tokens, server cannot mint (recommended)
 //	INFRAPILOT_SECRET      HS256 shared secret, at least 32 bytes (dev); set exactly one of the three
@@ -25,6 +26,7 @@ import (
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
 	"github.com/SukhmanAulakh18/infrapilot/internal/httpapi"
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
@@ -123,6 +125,20 @@ func run(log *slog.Logger) error {
 	} else {
 		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
 		log.Warn("store", "kind", "memory", "note", "state is lost on restart; set DATABASE_URL")
+	}
+
+	if path := os.Getenv("LIMITS_FILE"); path != "" {
+		lc, err := limits.Load(path)
+		if err != nil {
+			return err // a limits file we cannot trust must not fall back to defaults
+		}
+		svc.WithLimits(lc)
+		log.Info("limits loaded", "file", path, "tiers", len(lc.Tiers))
+		for _, w := range lc.Warnings() {
+			log.Warn("limits", "warning", w)
+		}
+	} else {
+		log.Warn("limits", "note", "LIMITS_FILE not set: using built-in illustrative tiers, no cluster capacity checks, illustrative prices")
 	}
 
 	reg := metrics.New()

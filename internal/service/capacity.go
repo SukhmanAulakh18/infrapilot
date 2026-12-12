@@ -7,6 +7,7 @@ import (
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/alloc"
 	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 )
 
@@ -19,17 +20,6 @@ type ClusterState struct {
 	ESGB, ESUsedGB       float64
 	Watermark            float64 // refuse to plan past this utilization; default 0.85
 }
-
-type tierQuota struct{ Kafka, Redis, ES float64 }
-
-// Per-tenant total footprint allowed by tier (GB). Placeholder numbers.
-var tierQuotas = map[string]tierQuota{
-	"A": {Kafka: 4000, Redis: 128, ES: 4000},
-	"B": {Kafka: 1000, Redis: 32, ES: 1000},
-}
-
-// Tier weight for fair sharing under contention.
-var tierWeight = map[string]float64{"A": 2, "B": 1}
 
 type resKind string
 
@@ -88,7 +78,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 	if note != "" {
 		notes = append(notes, note)
 	}
-	line := costFor(spec, kind, gb)
+	line := costFor(spec, kind, gb, s.lim.CostPrices())
 	if kind == "" {
 		return nil, line, notes, nil, nil
 	}
@@ -117,7 +107,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 		RequestGB: round1(gb), WithinLimit: true, QuotaWithinOK: true}
 
 	var vs []policy.Violation
-	q := tierQuotas[tier].of(kind)
+	q := quotaOf(s.lim.Tiers[tier].Quota, kind)
 	rep.QuotaGB, rep.TenantUsedGB = q, round1(demand[spec.Tenant]-gb)
 	if q > 0 && demand[spec.Tenant] > q+1e-9 {
 		rep.QuotaWithinOK = false
@@ -137,8 +127,8 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 			for tn, d := range demand {
 				w := 1.0
 				if tr, ok, _ := s.store.TierOf(ctx, tn); ok {
-					if tw, ok := tierWeight[tr]; ok {
-						w = tw
+					if t, ok := s.lim.Tiers[tr]; ok && t.Weight > 0 {
+						w = t.Weight
 					}
 				}
 				ts = append(ts, alloc.Tenant{ID: tn, Demand: d, Weight: w})
@@ -171,19 +161,19 @@ func (c ClusterState) pool(k resKind) (capGB, usedGB float64) {
 	return 0, 0
 }
 
-func (q tierQuota) of(k resKind) float64 {
+func quotaOf(q limits.Quota, k resKind) float64 {
 	switch k {
 	case kafkaRes:
-		return q.Kafka
+		return q.KafkaGB
 	case redisRes:
-		return q.Redis
+		return q.RedisGB
 	case esRes:
-		return q.ES
+		return q.ESGB
 	}
 	return 0
 }
 
-func costFor(sp policy.Request, kind resKind, gb float64) cost.Line {
+func costFor(sp policy.Request, kind resKind, gb float64, p cost.Prices) cost.Line {
 	u := cost.Usage{}
 	switch kind {
 	case kafkaRes:
@@ -193,7 +183,7 @@ func costFor(sp policy.Request, kind resKind, gb float64) cost.Line {
 	case redisRes:
 		u.MemoryGB = gb
 	}
-	return cost.Showback(u, cost.DefaultPrices)
+	return cost.Showback(u, p)
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }

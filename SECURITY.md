@@ -86,8 +86,10 @@ Each limit lists its impact and what would close it.
    consensus lock.
 7. **The in-memory store and rate limiter are single process.** Use Postgres and `REDIS_ADDR`
    for anything with more than one replica; the manifests do.
-8. **Placeholder economics.** Cluster capacity, tier quotas and unit prices are static
-   placeholders, not live metrics.
+8. **Limits are static.** Tier caps, quotas, cluster capacity and prices come from an operator's
+   validated `LIMITS_FILE` ([docs/LIMITS.md](docs/LIMITS.md)), but `used_gb` is whatever that file
+   says, not a live metric, and changes need a restart. Without the file, illustrative defaults
+   apply, with no cluster capacity check at all. *Closes with:* live usage from the clusters.
 9. **No TLS in the binary.** It expects termination by an ingress or service mesh.
 10. **Images are signed and attested, but supply-chain coverage is partial.** A `vX.Y.Z` tag on a
     commit from `main` builds the API and reconciler images, runs the Trivy gate on each,

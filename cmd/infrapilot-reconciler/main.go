@@ -7,6 +7,7 @@
 //	REDIS_PASSWORD       optional
 //	KAFKA_BROKERS        comma-separated brokers; Kafka requests dead-letter if unset
 //	ES_URL, ES_API_KEY   Elasticsearch base URL / API key; ES requests dead-letter if unset
+//	LIMITS_FILE          JSON of tier caps, quotas, capacity, prices (same file as the API)
 //	RECONCILE_INTERVAL   default 15s
 //	INSTANCE_ID          default hostname-pid
 //	HEALTH_ADDR          default 0.0.0.0:8081; GET /healthz is 200 while the loop makes progress
@@ -31,6 +32,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/backends"
 	"github.com/SukhmanAulakh18/infrapilot/internal/esstore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/kafkastore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/lock"
 	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
@@ -59,6 +61,18 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("postgres: %w", err)
 	}
 	svc := service.NewWithStore(st, time.Hour)
+	// Same file as the API: the reconciler re-checks policy before applying, so
+	// it must judge a request against the same tiers the API approved it under.
+	if path := os.Getenv("LIMITS_FILE"); path != "" {
+		lc, err := limits.Load(path)
+		if err != nil {
+			return err
+		}
+		svc.WithLimits(lc)
+		log.Info("limits loaded", "file", path, "tiers", len(lc.Tiers))
+	} else {
+		log.Warn("limits", "note", "LIMITS_FILE not set: re-checking policy against built-in illustrative tiers")
+	}
 
 	rc := redis.NewClient(&redis.Options{Addr: raddr, Password: os.Getenv("REDIS_PASSWORD")})
 	if err := rc.Ping(ctx).Err(); err != nil {
