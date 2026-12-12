@@ -31,14 +31,18 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: {app: infrapilot-reconciler}
+      volumes:
+        - name: limits
+          configMap: {name: infrapilot-limits}
       containers:
         - name: infrapilot-reconciler
-          # Pinned by digest (a test enforces it). v0.2.2, tag reconciler-0.2.2 in the
+          # Pinned by digest (a test enforces it). v0.3.0, tag reconciler-0.3.0 in the
           # same package as the API image; signed and attested by
           # .github/workflows/release.yml. Verify as in docs/RELEASING.md.
-          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:cf509c32e4a27792d8daf89394e282cd379f7abbc61f38004d0e221345a3d17c
+          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:91573ee79e2a379889f0519e0087d75930a8df4e1e963d8d141a8754c12e94b6
           imagePullPolicy: IfNotPresent
           env:
+            - {name: LIMITS_FILE, value: "/etc/infrapilot/limits.json"}
             - {name: HEALTH_ADDR, value: "0.0.0.0:8081"}
             - {name: REDIS_ADDR, value: "redis.data.svc.cluster.local:6379"}
             - {name: KAFKA_BROKERS, value: "kafka.data.svc.cluster.local:9092"}
@@ -56,6 +60,8 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: limits, mountPath: /etc/infrapilot, readOnly: true}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 128Mi}

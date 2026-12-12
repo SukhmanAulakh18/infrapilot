@@ -30,13 +30,13 @@ containers in CI, but not yet against production-like clusters.
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.2.2) published, signed and attested; reconciler manifests added (never run in a cluster) |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.0) published, signed and attested; reconciler manifests added (never run in a cluster) |
 
 ## Verification
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 182 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 184 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
@@ -104,5 +104,5 @@ Known limits and their mitigations are in [SECURITY.md](../SECURITY.md). Outstan
 2. Ship audit anchors to retention-locked object storage (local file implemented).
 3. RS256/ES256 for providers without Ed25519; push-based revocation to remove the refresh lag.
 4. Publish the container image to a registry and sign it; add a Helm chart.
-5. Live cluster usage in place of the static `used_gb`; mount `LIMITS_FILE` in the manifests once an image that reads it is released.
+5. Live cluster usage in place of the static `used_gb`; replace the illustrative numbers in the limits ConfigMap with real measurements.
 6. Optional: a language-model step that phrases explanations only.

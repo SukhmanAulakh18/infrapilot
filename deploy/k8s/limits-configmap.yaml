@@ -1,0 +1,26 @@
+# ILLUSTRATIVE numbers copied from deploy/examples/limits.json. Replace them with
+# measurements of your own clusters before relying on the capacity checks
+# (docs/LIMITS.md). Both the API and the reconciler mount this, so they judge a
+# request by the same tiers. Changing it needs a rollout of both Deployments.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: infrapilot-limits
+  namespace: infrapilot
+data:
+  limits.json: |
+    {
+      "watermark": 0.85,
+      "cluster": {
+        "kafka":         {"capacity_gb": 20000, "used_gb": 6200},
+        "redis":         {"capacity_gb": 512,   "used_gb": 140},
+        "elasticsearch": {"capacity_gb": 30000, "used_gb": 11000}
+      },
+      "tiers": {
+        "A": {"max_partitions": 48, "max_retention_days": 90, "max_redis_memory_gb": 32, "weight": 2,
+              "quota": {"kafka_gb": 4000, "redis_gb": 128, "es_gb": 4000}},
+        "B": {"max_partitions": 12, "max_retention_days": 30, "max_redis_memory_gb": 8, "weight": 1,
+              "quota": {"kafka_gb": 1000, "redis_gb": 32, "es_gb": 1000}}
+      },
+      "prices": {"storage_gb_month": 0.10, "throughput_mbps_month": 8.0, "memory_gb_month": 6.0}
+    }

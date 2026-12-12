@@ -29,16 +29,20 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: {app: infrapilot}
+      volumes:
+        - name: limits
+          configMap: {name: infrapilot-limits}
       containers:
         - name: infrapilot
-          # Pinned by digest (a test enforces it). v0.2.2, signed and attested by
+          # Pinned by digest (a test enforces it). v0.3.0, signed and attested by
           # .github/workflows/release.yml; verify with the command in docs/RELEASING.md.
-          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:d997329493e592397dbd640047bd7886c1c7d6fa4669f8c7bbd5efee3e9b7ccb
+          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:d9e4993cc4f32d8a32117f203e220cba3fe3b105391da62aaf39617263547c29
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}
             - {name: metrics, containerPort: 9090}
           env:
+            - {name: LIMITS_FILE, value: "/etc/infrapilot/limits.json"}
             - {name: LISTEN_ADDR, value: "0.0.0.0:8080"}
             - {name: METRICS_ADDR, value: "0.0.0.0:9090"}
             # Shared rate limiter across both replicas (see SECURITY.md).
@@ -54,6 +58,8 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: limits, mountPath: /etc/infrapilot, readOnly: true}
           resources:
             requests: {cpu: 100m, memory: 64Mi}
             limits: {cpu: 500m, memory: 128Mi}

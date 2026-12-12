@@ -38,7 +38,9 @@ LIMITS_FILE=deploy/examples/limits.json ./infrapilot
   checks are only as accurate as that number. Live usage from the clusters is not built.
 - Changing the file needs a restart of every replica. A replica running the old file and one running
   the new one will disagree until the roll finishes.
-- The Kubernetes manifests do not mount a limits file yet: the pinned `v0.2.2` images predate
-  `LIMITS_FILE`. Release first, then add the ConfigMap and pin the new digests.
+- The manifests mount `deploy/k8s/limits-configmap.yaml` into both Deployments at
+  `/etc/infrapilot/limits.json` (a test parses it with the real loader and checks the mounts). Its
+  numbers are the illustrative example's: **replace them before relying on capacity checks.**
+  Editing the ConfigMap does not restart pods; roll both Deployments.
 - A tenant whose tier is not in the file can no longer submit (`unknown_tier`). Check the file covers
   every tier your tenants use before rolling it out.
