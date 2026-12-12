@@ -30,7 +30,7 @@ containers in CI, but not yet against production-like clusters.
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
 | Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.0) published, signed and attested; reconciler manifests added (never run in a cluster) |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.1) published, signed and attested; reconciler manifests added (never run in a cluster) |
 
 ## Verification
 
