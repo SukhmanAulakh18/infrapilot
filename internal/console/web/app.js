@@ -120,6 +120,30 @@
     ({ requests: viewRequests, new: viewNew, audit: viewAudit })[v]();
   }
 
+  // ---------- the journey: stages come from the server; this only draws them ----------
+  const stateWord = { done: 'Done', current: 'Waiting here', blocked: 'Stopped', todo: 'Not reached', skipped: 'Not applicable' };
+  const lifecycle = [
+    { id: 'submitted', label: 'Submitted', state: 'todo', detail: 'by a person or an agent' },
+    { id: 'checks', label: 'Policy, quota, capacity', state: 'todo', detail: 'checked before it is queued' },
+    { id: 'approvals', label: 'Approvals', state: 'todo', detail: 'one human off production, two on it' },
+    { id: 'approved', label: 'Approved', state: 'todo', detail: 'agents can propose, never approve' },
+    { id: 'reconciler', label: 'Reconciler', state: 'todo', detail: 'one fenced leader applies it' },
+  ];
+  const planStages = [
+    { id: 'policy', label: 'Policy', state: 'todo', detail: 'naming, limits, durability' },
+    { id: 'quota', label: 'Quota', state: 'todo', detail: 'your tenant’s share' },
+    { id: 'capacity', label: 'Capacity', state: 'todo', detail: 'room in the shared cluster' },
+    { id: 'approvals', label: 'Approvals', state: 'todo', detail: 'humans must sign off' },
+  ];
+  function journey(into, title, note, stages) {
+    clear(into).append(
+      h('div', { class: 'journey-head' }, h('h2', { text: title }), h('span', { class: 'sub', text: note })),
+      h('ol', { class: 'flow', 'aria-label': title }, stages.map((st) => h('li', { class: 'stage ' + st.state },
+        h('span', { class: 'marker', 'aria-hidden': 'true' }),
+        h('span', { class: 'label', text: st.label }), h('span', { class: 'st-word', text: stateWord[st.state] || st.state }),
+        st.detail ? h('div', { class: 'detail', text: st.detail }) : null))));
+  }
+
   // ---------- the quorum: one seat per required human ----------
   function quorum(r, big) {
     const have = (r.approvers || []).length, need = r.approvals_needed;
@@ -134,6 +158,7 @@
     const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
+    const path = h('section', { class: 'panel journey', 'aria-label': 'Journey' });
     let rows = null, selected = q.get('id');
 
     const sync = () => { const p = new URLSearchParams(); if (status.value !== 'all') p.set('status', status.value); if (search.value.trim()) p.set('q', search.value.trim()); if (selected) p.set('id', selected); setQuery('requests', p); };
@@ -157,7 +182,11 @@
           h('td', { text: r.requester }), h('td', {}, when(r.created))))))));
     };
     const pick = (id) => { selected = id; sync(); draw(); drawDetail(); };
-    const drawDetail = (keep) => { const r = rows && rows.find((x) => x.id === selected); renderDetail(r, detail, load, keep); };
+    const drawDetail = (keep) => {
+      const r = rows && rows.find((x) => x.id === selected);
+      renderDetail(r, detail, load, keep);
+      if (r) journey(path, r.spec.name, 'where this request stands', r.flow); else journey(path, 'How every request travels', 'select a request to see where it is', lifecycle);
+    };
     const load = async (quiet) => {
       if (!quiet) { rows = null; draw(); }
       const r = await api('/v1/requests');
@@ -169,7 +198,8 @@
       h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: me.can_read_audit ? 'Every tenant. Updates every 15 seconds.' : 'Your tenant. Updates every 15 seconds.' })),
         h('button', { text: 'Refresh', onclick: () => load(true) })),
       h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)),
-      h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
+      path, h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
+    drawDetail();
     await load();
     timer = setInterval(() => { if (!document.hidden) load(true).catch(() => {}); }, 15000);
   }
@@ -232,13 +262,15 @@
     const type = h('select', { id: 'n-type' }, Object.keys(templates).map((t) => h('option', { value: t, text: label(t) })));
     const area = h('textarea', { id: 'n-spec', spellcheck: 'false', 'aria-describedby': 'n-help' });
     const out = h('div', { 'aria-live': 'polite' });
+    const path = h('section', { class: 'panel journey', 'aria-label': 'Journey' });
     const submit = h('button', { class: 'primary', text: 'Submit request', disabled: true });
     let planned = null;
+    const idle = () => journey(path, 'What happens to this request', 'check the plan to see each step', planStages);
     const fill = () => {
       const tenant = me.tenant || 'tenant';
       const t = JSON.parse(JSON.stringify(templates[type.value]).replaceAll('{t}', tenant));
       area.value = JSON.stringify({ type: t.type, tenant, ...t }, null, 2);
-      planned = null; submit.disabled = true; clear(out);
+      planned = null; submit.disabled = true; clear(out); idle();
     };
     const parse = () => { try { return JSON.parse(area.value); } catch (e) { clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: 'That is not valid JSON: ' + e.message })); return null; } };
     const check = async (ev) => {
@@ -248,6 +280,7 @@
         const r = await api('/v1/plan', { method: 'POST', body: JSON.stringify(spec) });
         clear(out);
         if (!r.ok) { out.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); submit.disabled = true; return; }
+        journey(path, 'What happens to this request', r.body.decision.allowed ? 'it can be submitted' : 'it stops at the first failed check', r.body.flow);
         renderPlan(r.body, out); planned = JSON.stringify(spec); submit.disabled = !r.body.decision.allowed; say(r.body.decision.allowed ? 'Plan passed' : 'Plan blocked');
       } finally { btn.disabled = false; }
     };
@@ -264,7 +297,7 @@
     type.addEventListener('change', fill);
     clear($('main')).append(
       h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'New request' }), h('p', { class: 'sub', text: 'Check the plan first. It shows policy, cost and capacity before anything is submitted. The server sets your tier.' }))),
-      h('div', { class: 'split' },
+      path, h('div', { class: 'split' },
         h('section', { class: 'panel' }, h('div', { class: 'pad stack' },
           h('div', {}, h('label', { for: 'n-type', text: 'Resource type' }), type),
           h('div', {}, h('label', { for: 'n-spec', text: 'Spec (JSON)' }), area, h('p', { id: 'n-help', class: 'help', text: 'Unknown fields are rejected. Editing the spec after a check disables Submit until you check again.' })),

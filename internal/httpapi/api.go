@@ -118,7 +118,7 @@ func (a *API) plan(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, pl)
+	writeJSON(w, http.StatusOK, planView{Plan: pl, Flow: service.PlanFlow(pl)})
 }
 
 func (a *API) submit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
@@ -132,6 +132,21 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, req)
+}
+
+// requestView is a request plus its derived journey; the embedded fields stay flat in JSON.
+type requestView struct {
+	service.Request
+	Flow []service.Stage `json:"flow"`
+}
+
+func viewOf(r service.Request) requestView {
+	return requestView{Request: r, Flow: service.RequestFlow(r)}
+}
+
+type planView struct {
+	service.Plan
+	Flow []service.Stage `json:"flow"`
 }
 
 type meOut struct {
@@ -168,10 +183,11 @@ func (a *API) list(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
-	if rs == nil {
-		rs = []service.Request{}
+	out := make([]requestView, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, viewOf(r))
 	}
-	writeJSON(w, http.StatusOK, rs)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
@@ -180,7 +196,7 @@ func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, viewOf(*req))
 }
 
 func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
