@@ -1,0 +1,16 @@
+# Digest-pinned bases and SHA-pinned actions never update on their own, so
+# Dependabot proposes each bump as a PR that CI (tests, Trivy gate) must pass.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: gomod
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

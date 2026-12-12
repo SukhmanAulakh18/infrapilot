@@ -75,6 +75,16 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+      - name: SBOM (CycloneDX) from the pushed image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          format: cyclonedx
+          output: sbom.cdx.json
+      - name: Attest the SBOM (keyless)
+        run: |
+          test -s sbom.cdx.json
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE@${{ steps.push.outputs.digest }}"
       - name: Verify what was just published
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -84,9 +94,16 @@ jobs:
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
           gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" >/dev/null
+          cosign verify-attestation "$ref" --type cyclonedx \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+          components=$(python3 -c "import json;print(len(json.load(open('sbom.cdx.json')).get('components',[])))")
+          test "$components" -gt 0 || { echo "::error::SBOM has no components"; exit 1; }
           {
             echo "### Published"
             echo "\`$ref\`"
+            echo
+            echo "SBOM: CycloneDX, $components components, attested to the image (cosign verify-attestation --type cyclonedx)."
             echo
             echo "Verify:"
             echo '```'
