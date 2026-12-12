@@ -21,6 +21,7 @@ type Registry struct {
 	hist   map[string]*hist  // route -> histogram
 	start  time.Time
 	gauges map[string]float64
+	counts map[string]uint64
 }
 
 type hist struct {
@@ -30,13 +31,32 @@ type hist struct {
 }
 
 func New() *Registry {
-	return &Registry{reqs: map[string]uint64{}, hist: map[string]*hist{}, start: time.Now(), gauges: map[string]float64{}}
+	return &Registry{reqs: map[string]uint64{}, hist: map[string]*hist{}, start: time.Now(), gauges: map[string]float64{}, counts: map[string]uint64{}}
 }
 
 // SetGauge sets a named gauge (name must be a valid metric name).
 func (r *Registry) SetGauge(name string, v float64) {
 	r.mu.Lock()
 	r.gauges[name] = v
+	r.mu.Unlock()
+}
+
+// Add increments a named counter (name must be a valid metric name ending in _total).
+func (r *Registry) Add(name string, n uint64) {
+	r.mu.Lock()
+	r.counts[name] += n
+	r.mu.Unlock()
+}
+
+// Seed makes a counter appear at 0, so increase() and absent() behave from the
+// first scrape instead of only after the first event.
+func (r *Registry) Seed(names ...string) {
+	r.mu.Lock()
+	for _, n := range names {
+		if _, ok := r.counts[n]; !ok {
+			r.counts[n] = 0
+		}
+	}
 	r.mu.Unlock()
 }
 
@@ -120,6 +140,14 @@ func (r *Registry) Handler() http.Handler {
 		sort.Strings(gn)
 		for _, k := range gn {
 			fmt.Fprintf(&b, "# TYPE %s gauge\n%s %g\n", k, k, r.gauges[k])
+		}
+		cn := make([]string, 0, len(r.counts))
+		for k := range r.counts {
+			cn = append(cn, k)
+		}
+		sort.Strings(cn)
+		for _, k := range cn {
+			fmt.Fprintf(&b, "# TYPE %s counter\n%s %d\n", k, k, r.counts[k])
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(b.String()))

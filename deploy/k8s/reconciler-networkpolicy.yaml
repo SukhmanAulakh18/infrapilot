@@ -1,11 +1,17 @@
-# No ingress at all (default-deny covers it): nothing connects to the reconciler.
+# Ingress: only the monitoring namespace, only the health/metrics port. Nothing
+# else connects to the reconciler (default-deny covers the rest). The kubelet's
+# probes are not subject to NetworkPolicy.
 # Egress: DNS and exactly the four systems it works with. No internet.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: allow-reconciler-egress, namespace: infrapilot}
 spec:
   podSelector: {matchLabels: {app: infrapilot-reconciler}}
-  policyTypes: [Egress]
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports: [{port: 8081, protocol: TCP}]
   egress:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}

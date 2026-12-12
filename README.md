@@ -215,7 +215,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 184 unit test results (including subtests) and 30 integration tests across
+Current counts: 190 unit test results (including subtests) and 30 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -278,7 +278,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
    clusters, and add scheduled repair proposals and Kafka partition reassignment.
 2. Ship audit anchors to retention-locked object storage (local anchor file exists).
 3. Support RS256/ES256 for identity providers that cannot issue Ed25519, and push revocations to replicas instead of polling.
-4. Attach an SBOM, pin base images by digest and enforce signatures at admission; add a Helm chart.
+4. Enforce signatures at admission; add a Helm chart.
 5. Optional language-model step that only phrases explanations, with the deterministic report
    as the fallback.
 

@@ -58,13 +58,32 @@ func (h *Heartbeat) Handler(maxAge time.Duration) http.Handler {
 	return mux
 }
 
+// Observer receives what each iteration did, so metrics can be derived without
+// the runner depending on a metrics package. Either field may be nil.
+type Observer struct {
+	Role func(leader bool)
+	Pass func(res reconciler.Result, err error)
+}
+
+func (o *Observer) role(l bool) {
+	if o != nil && o.Role != nil {
+		o.Role(l)
+	}
+}
+
+func (o *Observer) pass(r reconciler.Result, err error) {
+	if o != nil && o.Pass != nil {
+		o.Pass(r, err)
+	}
+}
+
 // Run loops until ctx is cancelled. build creates a reconciler for a token.
 func Run(ctx context.Context, l Locker, build func(token uint64) *reconciler.Reconciler, interval time.Duration, log *slog.Logger) {
-	RunWithHeartbeat(ctx, l, build, interval, log, nil)
+	RunWithHeartbeat(ctx, l, build, interval, log, nil, nil)
 }
 
 // RunWithHeartbeat is Run that also beats hb after every iteration.
-func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *reconciler.Reconciler, interval time.Duration, log *slog.Logger, hb *Heartbeat) {
+func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *reconciler.Reconciler, interval time.Duration, log *slog.Logger, hb *Heartbeat, obs *Observer) {
 	var cur *reconciler.Reconciler
 	var curTok uint64
 	t := time.NewTicker(interval)
@@ -74,15 +93,19 @@ func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *r
 		switch {
 		case errors.Is(err, lock.ErrNotHeld):
 			cur = nil // follower: do nothing
+			obs.role(false)
 		case err != nil:
 			log.Error("lock error; not reconciling", "err", err)
 			cur = nil // cannot prove leadership: fail safe
+			obs.role(false)
 		default:
 			if cur == nil || tok != curTok {
 				cur, curTok = build(tok), tok
 				log.Info("became leader", "fencing_token", tok)
 			}
+			obs.role(true)
 			res, err := cur.Pass(ctx)
+			obs.pass(res, err)
 			if err != nil {
 				log.Error("pass failed", "err", err)
 			}
@@ -95,6 +118,7 @@ func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *r
 			if res.Fenced {
 				log.Warn("fenced by a newer leader; standing down")
 				cur = nil
+				obs.role(false)
 			}
 			if n := len(res.Repaired); n > 0 {
 				log.Info("repaired to approved settings", "count", n, "ids", res.Repaired)

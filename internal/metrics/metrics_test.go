@@ -35,3 +35,24 @@ func TestRoutesAreBoundedAndCounted(t *testing.T) {
 		t.Error("raw paths leaked into labels (cardinality risk)")
 	}
 }
+
+func TestCountersAreExposedAndSeededAtZero(t *testing.T) {
+	r := New()
+	r.Seed("x_total")
+	r.Add("y_total", 2)
+	r.Add("y_total", 3)
+	rec := httptest.NewRecorder()
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	b := rec.Body.String()
+	for _, want := range []string{"# TYPE x_total counter\nx_total 0\n", "# TYPE y_total counter\ny_total 5\n"} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("missing %q in:\n%s", want, b)
+		}
+	}
+	r.Seed("y_total") // seeding must not reset an existing counter
+	rec = httptest.NewRecorder()
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), "y_total 5\n") {
+		t.Fatal("Seed reset a live counter")
+	}
+}

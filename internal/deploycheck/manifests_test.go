@@ -290,9 +290,23 @@ func reconcilerObjects(ds []doc) (dep doc, sa bool, egress map[int]bool, ingress
 			if dig(d, "spec", "podSelector", "matchLabels", "app") != "infrapilot-reconciler" {
 				continue
 			}
+			// ingress is allowed from the monitoring namespace to the health/metrics port, and nothing else
 			for _, r := range asList(dig(d, "spec", "ingress")) {
-				_ = r
-				ingressToIt = true
+				okFrom := len(asList(dig(r, "from"))) > 0
+				for _, f := range asList(dig(r, "from")) {
+					if dig(f, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "monitoring" {
+						okFrom = false
+					}
+				}
+				okPorts := len(asList(dig(r, "ports"))) > 0
+				for _, p := range asList(dig(r, "ports")) {
+					if dig(p, "port") != 8081 {
+						okPorts = false
+					}
+				}
+				if !okFrom || !okPorts {
+					ingressToIt = true
+				}
 			}
 			for _, r := range asList(dig(d, "spec", "egress")) {
 				for _, p := range asList(dig(r, "ports")) {
@@ -316,7 +330,7 @@ func reconcilerProblems(ds []doc) []string {
 		ps = append(ps, "reconciler has no dedicated ServiceAccount with the token disabled")
 	}
 	if ingress {
-		ps = append(ps, "a NetworkPolicy allows ingress to the reconciler, which serves no clients")
+		ps = append(ps, "a NetworkPolicy allows reconciler ingress from anywhere but monitoring, or to any port but 8081")
 	}
 	for port, what := range map[int]string{53: "DNS", 5432: "Postgres", 6379: "Redis (leader lock and fencing)"} {
 		if !egress[port] {

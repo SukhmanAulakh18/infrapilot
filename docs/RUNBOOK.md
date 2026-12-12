@@ -1,0 +1,69 @@
+# Runbook
+
+One section per alert in [deploy/prometheus/alerts.yml](../deploy/prometheus/alerts.yml); a test fails
+if an alert links to a section that does not exist. Thresholds are starting points, not tuned against
+production traffic. Commands assume `kubectl -n infrapilot`.
+
+## error-budget
+Fast burn pages; slow burn tickets. 5xx ratio is high.
+1. `kubectl logs deploy/infrapilot --since=15m | grep '"level":"ERROR"'`; the JSON log names the route.
+2. Postgres or Redis unreachable is the usual cause: check `/healthz` and the egress NetworkPolicy.
+3. A bad rollout: `kubectl rollout undo deploy/infrapilot` (rolling update keeps `maxUnavailable: 0`).
+4. A 5xx on a write route can be a failed audit write (`ErrAuditWrite`): the change is made only if its audit entry is, so it was **not** made. Safe to retry.
+
+## slow-requests
+More than 5% of requests over 250 ms. Look for Postgres latency first: submit takes an advisory lock
+(`7002`) to serialise capacity checks, so a long transaction elsewhere queues every submit.
+
+## down
+No metrics for 2 minutes. `kubectl get pods`, `kubectl describe pod`, then the previous container's
+logs. A crash loop on boot is usually auth config (`auth:` error), `LIMITS_FILE` failing validation (the
+error lists every problem), or an unreadable revocation list. All are deliberate refusals to start.
+
+## audit-chain
+**Treat as a security incident.** The hash chain failed verification: an entry was altered, deleted or
+reordered, or an anchor (`AUDIT_ANCHOR_FILE`) no longer matches.
+1. Do not restart to "clear" it and do not edit rows.
+2. `GET /v1/audit/verify` as an admin names the first broken sequence number.
+3. Snapshot the `audit` table, then compare against the last good anchor and backups.
+4. Who can write to Postgres directly is the question to answer. See SECURITY.md.
+
+## revocation-stale
+A replica cannot refresh the revocation list and is enforcing its last known one, so a token revoked
+elsewhere may still work **on this replica** for as long as this lasts.
+1. Check Postgres connectivity from that pod. 2. If it cannot be fixed quickly, remove the pod from the
+Service (`kubectl delete pod`) so traffic goes to healthy replicas. 3. Revoke by subject if a specific
+token is a concern; the cutoff applies once the list refreshes.
+
+## reconciler-no-leader
+No reconciler holds the lock, so approved requests are **queued, not applied**. Nothing is lost.
+1. `kubectl get pods -l app=infrapilot-reconciler`; are any running and Ready?
+2. Leadership is a Redis lease: if Redis is down or unreachable, nobody can lead (by design: a process
+   that cannot prove leadership does nothing). Fix Redis; a leader appears within one lease (4x the interval).
+3. `kubectl logs -l app=infrapilot-reconciler | grep "lock error"` shows the cause.
+
+## reconciler-split-leaders
+Fencing tokens make this safe: a stale leader's writes are rejected and it stands down
+(`infrapilot_reconciler_fenced_total` rises). Persisting for minutes means clock or Redis trouble. Check
+Redis for failovers; restart the reconciler Deployment to force a clean election.
+
+## dead-letter
+A request failed `MaxAttempts` (5) times and was set aside; it will not retry until the leader restarts.
+1. `kubectl logs -l app=infrapilot-reconciler | grep "DEAD LETTER"` gives the request id and reason.
+2. Typical reasons: the backend rejected the spec (a policy that tightened since approval, a Kafka
+   replication factor the cluster cannot hold), or the backend is not configured (`KAFKA_BROKERS` or
+   `ES_URL` unset dead-letters those requests).
+3. Fix the cause, then restart the reconciler to retry, or submit a corrected request.
+
+## drift
+The live resource differs from what was approved. It is **detected, not auto-repaired**. Someone or
+something changed it outside InfraPilot.
+1. `kubectl logs -l app=infrapilot-reconciler | grep DRIFT` lists the request and each difference.
+2. If the live value is the intended one, submit a new request that says so. If the approved value
+   is right, `POST /v1/requests/{id}/repair`; it needs the same approvals as the original (two humans for prod).
+3. Some Kafka repairs are refused as unsafe (more partitions, different replication factor): those need a
+   human with a reassignment plan.
+
+## pass-errors
+`Pass` returns an error when the approved-request source (Postgres) cannot be read. Check database
+reachability and the `infrapilot-reconciler-secrets` Secret.

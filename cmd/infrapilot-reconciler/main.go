@@ -34,6 +34,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/kafkastore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/lock"
+	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
 	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/runner"
@@ -112,7 +113,38 @@ func run(log *slog.Logger) error {
 	// Unhealthy if no iteration completes for several intervals plus headroom for
 	// slow backend calls: a hung Kafka or Elasticsearch call gets the pod restarted.
 	hb := &runner.Heartbeat{}
-	hsrv := &http.Server{Addr: envOr("HEALTH_ADDR", "0.0.0.0:8081"), Handler: hb.Handler(4*interval + time.Minute), ReadHeaderTimeout: 5 * time.Second}
+	reg := metrics.New()
+	reg.Seed("infrapilot_reconciler_passes_total", "infrapilot_reconciler_pass_errors_total", "infrapilot_reconciler_applied_total",
+		"infrapilot_reconciler_repaired_total", "infrapilot_reconciler_dead_letters_total", "infrapilot_reconciler_fenced_total")
+	reg.SetGauge("infrapilot_reconciler_leader", 0)
+	obs := &runner.Observer{
+		Role: func(l bool) {
+			v := 0.0
+			if l {
+				v = 1
+			}
+			reg.SetGauge("infrapilot_reconciler_leader", v)
+		},
+		Pass: func(r reconciler.Result, err error) {
+			reg.Add("infrapilot_reconciler_passes_total", 1)
+			if err != nil {
+				reg.Add("infrapilot_reconciler_pass_errors_total", 1)
+			}
+			reg.Add("infrapilot_reconciler_applied_total", uint64(len(r.Applied)))
+			reg.Add("infrapilot_reconciler_repaired_total", uint64(len(r.Repaired)))
+			reg.Add("infrapilot_reconciler_dead_letters_total", uint64(len(r.Dead)))
+			if r.Fenced {
+				reg.Add("infrapilot_reconciler_fenced_total", 1)
+			}
+			// State, not events: how many approved resources differ from their approval right now.
+			reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
+			reg.SetGauge("infrapilot_reconciler_last_pass_timestamp_seconds", float64(time.Now().Unix()))
+		},
+	}
+	hmux := http.NewServeMux()
+	hmux.Handle("/healthz", hb.Handler(4*interval+time.Minute))
+	hmux.Handle("GET /metrics", reg.Handler())
+	hsrv := &http.Server{Addr: envOr("HEALTH_ADDR", "0.0.0.0:8081"), Handler: hmux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := hsrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("health server", "err", err)
@@ -125,7 +157,7 @@ func run(log *slog.Logger) error {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
 		return r
-	}, interval, log, hb)
+	}, interval, log, hb, obs)
 	return nil
 }
 

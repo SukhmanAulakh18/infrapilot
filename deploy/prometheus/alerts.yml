@@ -31,6 +31,7 @@ groups:
         labels: {severity: ticket}
         annotations:
           summary: "InfraPilot burning its error budget ~3x too fast"
+          runbook: "docs/RUNBOOK.md#error-budget"
       - alert: InfraPilotSlowRequests
         expr: |
           1 - (sum(rate(infrapilot_http_request_duration_seconds_bucket{le="0.25"}[10m]))
@@ -39,10 +40,14 @@ groups:
         labels: {severity: ticket}
         annotations:
           summary: "More than 5% of requests slower than 250ms"
+          runbook: "docs/RUNBOOK.md#slow-requests"
       - alert: InfraPilotDown
         expr: absent(infrapilot_uptime_seconds)
         for: 2m
         labels: {severity: page}
+        annotations:
+          summary: "InfraPilot is down: no metrics scraped for 2 minutes"
+          runbook: "docs/RUNBOOK.md#down"
       - alert: InfraPilotAuditChainBroken
         # Gauge set by the server's own periodic chain verification.
         expr: infrapilot_audit_chain_ok == 0
@@ -50,6 +55,7 @@ groups:
         labels: {severity: page}
         annotations:
           summary: "Audit hash chain failed verification: treat as a security incident"
+          runbook: "docs/RUNBOOK.md#audit-chain"
       - alert: InfraPilotRevocationListStale
         # A replica that cannot refresh keeps enforcing its last list, so a token
         # revoked on another replica is not yet blocked here.
@@ -58,3 +64,43 @@ groups:
         labels: {severity: page}
         annotations:
           summary: "Token revocation list is not refreshing; recent revocations may not be enforced on this replica"
+          runbook: "docs/RUNBOOK.md#revocation-stale"
+  - name: infrapilot-reconciler
+    rules:
+      - alert: InfraPilotReconcilerNoLeader
+        # Exactly one replica should hold the lock. Zero means approved requests
+        # are not being applied; the lock is a Redis lease, so a Redis outage lands here.
+        expr: absent(infrapilot_reconciler_leader == 1)
+        for: 3m
+        labels: {severity: page}
+        annotations:
+          summary: "No reconciler holds the leader lock: approved changes are not being applied"
+          runbook: "docs/RUNBOOK.md#reconciler-no-leader"
+      - alert: InfraPilotReconcilerSplitLeaders
+        # Fencing tokens keep this safe, but two leaders means the lock is
+        # misbehaving and writes are being rejected as stale.
+        expr: sum(infrapilot_reconciler_leader) > 1
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "More than one reconciler believes it is leader"
+          runbook: "docs/RUNBOOK.md#reconciler-split-leaders"
+      - alert: InfraPilotReconcilerDeadLetter
+        expr: increase(infrapilot_reconciler_dead_letters_total[30m]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: "A request exhausted its retries and needs a human"
+          runbook: "docs/RUNBOOK.md#dead-letter"
+      - alert: InfraPilotReconcilerDrift
+        expr: max(infrapilot_reconciler_drifted_requests) > 0
+        for: 30m
+        labels: {severity: ticket}
+        annotations:
+          summary: "Live resources differ from what was approved"
+          runbook: "docs/RUNBOOK.md#drift"
+      - alert: InfraPilotReconcilerPassErrors
+        expr: increase(infrapilot_reconciler_pass_errors_total[15m]) > 3
+        labels: {severity: ticket}
+        annotations:
+          summary: "Reconcile passes keep failing (backend or database unreachable?)"
+          runbook: "docs/RUNBOOK.md#pass-errors"
