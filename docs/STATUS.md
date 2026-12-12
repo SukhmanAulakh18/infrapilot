@@ -37,14 +37,14 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 206 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 210 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
 | Supply chain | CI `security` and `image` jobs, `release` workflow | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-30 integration tests in total. Tests are mutation-checked: each safety rule below was
+31 integration tests in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |

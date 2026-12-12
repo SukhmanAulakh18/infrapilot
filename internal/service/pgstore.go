@@ -245,6 +245,26 @@ func (s *PGStore) UpdateRequest(ctx context.Context, id string, fn func(*Request
 	return r, tx.Commit(ctx)
 }
 
+func (s *PGStore) ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM (
+		SELECT `+cols+` FROM requests WHERE ($1 = '' OR tenant = $1)
+		ORDER BY created DESC, id DESC LIMIT CASE WHEN $2 > 0 THEN $2 END) newest
+		ORDER BY created, id`, tenant, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Request
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (s *PGStore) ListRequests(ctx context.Context) ([]Request, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM requests ORDER BY created, id`)
 	if err != nil {

@@ -25,6 +25,9 @@ type Store interface {
 	// written the update is rolled back. A nil audit or nil entry writes none.
 	UpdateRequest(ctx context.Context, id string, fn func(*Request) error, audit func(Request) *AuditEntry) (Request, error)
 	ListRequests(ctx context.Context) ([]Request, error)
+	// ListRequestsFor returns the newest `limit` requests (oldest first) of one tenant,
+	// or of every tenant when tenant is "". A limit of 0 or less means no limit.
+	ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error)
 	AppendAudit(ctx context.Context, e AuditEntry) error
 	ListAudit(ctx context.Context) ([]AuditEntry, error)
 	TierOf(ctx context.Context, tenant string) (string, bool, error)
@@ -124,6 +127,20 @@ func (m *MemStore) UpdateRequest(_ context.Context, id string, fn func(*Request)
 	}
 	m.reqs[id] = &work
 	return clone(work), nil
+}
+
+func (m *MemStore) ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error) {
+	all, _ := m.ListRequests(ctx)
+	out := all[:0:0]
+	for _, r := range all {
+		if tenant == "" || r.Tenant == tenant {
+			out = append(out, r)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
 }
 
 func (m *MemStore) ListRequests(_ context.Context) ([]Request, error) {

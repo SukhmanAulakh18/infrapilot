@@ -396,6 +396,31 @@ func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error)
 	return out, nil
 }
 
+// ListRecent is the read the web console polls: the newest `limit` requests the
+// caller may read, filtered in the store rather than in memory. Unlike List it
+// writes no audit entry: a page that refreshes every few seconds would otherwise
+// add thousands of entries a day to the hash chain and queue behind its lock.
+// It reports whether older requests were left out.
+func (s *Service) ListRecent(ctx context.Context, p rbac.Principal, limit int) (out []Request, truncated bool, err error) {
+	tenant := p.TenantID
+	if rbac.Authorize(p, rbac.ReadResources, "", "") == nil {
+		tenant = "" // an all-tenant role
+	}
+	all, err := s.store.ListRequestsFor(ctx, tenant, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(all) > limit {
+		all, truncated = all[len(all)-limit:], true
+	}
+	for _, r := range all {
+		if rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
+			out = append(out, r)
+		}
+	}
+	return out, truncated, nil
+}
+
 // Record writes an audit entry on behalf of another component (e.g. MCP).
 func (s *Service) Record(ctx context.Context, actor, action, target, outcome, detail string) error {
 	return s.log(ctx, actor, action, target, outcome, "", detail)

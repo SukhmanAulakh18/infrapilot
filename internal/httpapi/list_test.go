@@ -134,3 +134,60 @@ func TestFlowIsServedOnPlanListAndStatus(t *testing.T) {
 		t.Fatalf("list flow: %v", list)
 	}
 }
+
+func TestListLimitIsValidatedAndTruncationIsReported(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	for i := 0; i < 3; i++ {
+		if code, _ := e.do("POST", "/v1/requests", acme, topic(3)); code != 201 {
+			t.Fatalf("submit: %d", code)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "abc", "1001"} {
+		if code, _ := e.raw("GET", "/v1/requests?limit="+bad, acme); code != 400 {
+			t.Errorf("limit=%s: %d, want 400", bad, code)
+		}
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/requests?limit=2", nil)
+	req.Header.Set("Authorization", "Bearer "+acme)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got []map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	if len(got) != 2 || resp.Header.Get("X-Truncated") != "true" {
+		t.Fatalf("limit=2 of 3: %d rows, X-Truncated=%q", len(got), resp.Header.Get("X-Truncated"))
+	}
+	if got[0]["id"].(string) < got[1]["id"].(string) {
+		t.Fatal("must be newest first")
+	}
+}
+
+// Polling must not grow the audit log.
+func TestPollingTheListDoesNotAudit(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	aud := e.token("audrey", rbac.KindHuman, "", rbac.Auditor)
+	count := func() int {
+		code, b := e.raw("GET", "/v1/audit", aud)
+		if code != 200 {
+			t.Fatalf("audit: %d %s", code, b)
+		}
+		var es []any
+		_ = json.Unmarshal(b, &es)
+		return len(es)
+	}
+	count() // reading the audit log is itself audited, so measure that step first
+	before := count()
+	for i := 0; i < 3; i++ {
+		if code, _ := e.raw("GET", "/v1/requests", acme); code != 200 {
+			t.Fatal("list failed")
+		}
+	}
+	// one audit read adds exactly one entry; anything more came from the polls
+	if after := count(); after != before+1 {
+		t.Fatalf("3 polls added %d audit entries", after-before-1)
+	}
+}

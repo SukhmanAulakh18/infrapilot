@@ -49,7 +49,7 @@
     let body = null;
     try { body = await res.json(); } catch (_) { /* empty body */ }
     if (res.status === 401) { signOut('Your token was rejected or has expired. Sign in again.'); throw new Error('unauthenticated'); }
-    return { ok: res.ok, status: res.status, body };
+    return { ok: res.ok, status: res.status, body, truncated: res.headers.get('X-Truncated') === 'true' };
   }
   const errText = (r) => {
     const b = r.body || {};
@@ -159,6 +159,7 @@
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
     const path = h('section', { class: 'panel journey', 'aria-label': 'Journey' });
+    const note = h('p', { class: 'sub', 'aria-live': 'polite' });
     let rows = null, selected = q.get('id');
 
     const sync = () => { const p = new URLSearchParams(); if (status.value !== 'all') p.set('status', status.value); if (search.value.trim()) p.set('q', search.value.trim()); if (selected) p.set('id', selected); setQuery('requests', p); };
@@ -191,13 +192,13 @@
       if (!quiet) { rows = null; draw(); }
       const r = await api('/v1/requests');
       if (!r.ok) { clear(list).append(errorState(r, () => load())); return; }
-      rows = r.body; draw(); drawDetail(true); say(rows.length + ' requests');
+      rows = r.body; note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
     };
     status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
     clear($('main')).append(
       h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: me.can_read_audit ? 'Every tenant. Updates every 15 seconds.' : 'Your tenant. Updates every 15 seconds.' })),
         h('button', { text: 'Refresh', onclick: () => load(true) })),
-      h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)),
+      h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)), note,
       path, h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
     drawDetail();
     await load();
