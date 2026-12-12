@@ -4,6 +4,7 @@ package deploycheck
 
 import (
 	"bytes"
+	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"io"
 	"os"
 	"path/filepath"
@@ -428,5 +429,110 @@ func dropEgressPort(ds []doc, port int) {
 			}
 		}
 		spec["egress"] = rules
+	}
+}
+
+// Both binaries read LIMITS_FILE, so the ConfigMap must hold a file the real
+// parser accepts, and each Deployment must mount it where LIMITS_FILE points.
+func limitsProblems(ds []doc) []string {
+	var ps []string
+	cmName := ""
+	for _, d := range ds {
+		if d["kind"] != "ConfigMap" || dig(d, "metadata", "name") != "infrapilot-limits" {
+			continue
+		}
+		cmName = "infrapilot-limits"
+		raw, _ := dig(d, "data", "limits.json").(string)
+		if _, err := limits.Parse([]byte(raw)); err != nil {
+			ps = append(ps, "ConfigMap limits.json does not parse: "+err.Error())
+		}
+	}
+	if cmName == "" {
+		return append(ps, "no infrapilot-limits ConfigMap")
+	}
+	for _, d := range ds {
+		if d["kind"] != "Deployment" {
+			continue
+		}
+		name, _ := dig(d, "metadata", "name").(string)
+		pod := dig(d, "spec", "template", "spec")
+		vol := ""
+		for _, v := range asList(dig(pod, "volumes")) {
+			if dig(v, "configMap", "name") == cmName {
+				vol, _ = dig(v, "name").(string)
+			}
+		}
+		c, _ := asList(dig(pod, "containers"))[0].(map[string]any)
+		path := ""
+		for _, e := range asList(dig(c, "env")) {
+			if dig(e, "name") == "LIMITS_FILE" {
+				path, _ = dig(e, "value").(string)
+			}
+		}
+		mounted := false
+		for _, m := range asList(dig(c, "volumeMounts")) {
+			dir, _ := dig(m, "mountPath").(string)
+			if vol != "" && dig(m, "name") == vol && dig(m, "readOnly") == true && path == dir+"/limits.json" {
+				mounted = true
+			}
+		}
+		if !mounted {
+			ps = append(ps, name+": LIMITS_FILE is not backed by a read-only mount of the infrapilot-limits ConfigMap")
+		}
+	}
+	return ps
+}
+
+func TestLimitsFileIsMountedWhereBothBinariesReadIt(t *testing.T) {
+	if ps := limitsProblems(load(t, "../../deploy/k8s")); len(ps) > 0 {
+		t.Fatalf("limits problems:\n - %s", strings.Join(ps, "\n - "))
+	}
+}
+
+func TestLimitsChecksCanFail(t *testing.T) {
+	weaken := map[string]func([]doc){
+		"unparseable limits": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "ConfigMap" {
+					dig(d, "data").(map[string]any)["limits.json"] = `{"watermark": 2}`
+				}
+			}
+		},
+		"LIMITS_FILE points elsewhere": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "Deployment" {
+					c := asList(dig(d, "spec", "template", "spec", "containers"))[0].(map[string]any)
+					for _, e := range asList(c["env"]) {
+						if dig(e, "name") == "LIMITS_FILE" {
+							e.(map[string]any)["value"] = "/nope/limits.json"
+						}
+					}
+				}
+			}
+		},
+		"mount not read-only": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "Deployment" {
+					c := asList(dig(d, "spec", "template", "spec", "containers"))[0].(map[string]any)
+					for _, m := range asList(c["volumeMounts"]) {
+						m.(map[string]any)["readOnly"] = false
+					}
+				}
+			}
+		},
+		"no volume": func(ds []doc) {
+			for _, d := range ds {
+				if d["kind"] == "Deployment" {
+					dig(d, "spec", "template", "spec").(map[string]any)["volumes"] = nil
+				}
+			}
+		},
+	}
+	for name, f := range weaken {
+		ds := load(t, "../../deploy/k8s")
+		f(ds)
+		if len(limitsProblems(ds)) == 0 {
+			t.Errorf("%s: weakened manifest passed", name)
+		}
 	}
 }
