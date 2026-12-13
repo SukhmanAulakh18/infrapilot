@@ -186,3 +186,14 @@ func TestScriptParses(t *testing.T) {
 		t.Fatalf("web/app.js does not parse:\n%s", out)
 	}
 }
+
+// Someone who opens the console signed out must be told what it is and how to
+// get a token, and the help tab must exist once signed in.
+func TestSignedOutPageExplainsTheProduct(t *testing.T) {
+	js := get(t, "/console/app.js").Body.String()
+	for _, want := range []string{"People approve", "How a request travels", "I do not have a token", "scripts/demo.sh", "viewHelp", "An AI agent can never approve"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+}

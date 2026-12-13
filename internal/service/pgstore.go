@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS audit (
   prev_hash  text NOT NULL DEFAULT '',
   hash       text NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS audit_request_idx ON audit(request_id, id) WHERE request_id <> '';
+DROP INDEX IF EXISTS audit_request_idx;
+CREATE INDEX IF NOT EXISTS audit_request_id_idx ON audit(request_id, id);
 CREATE TABLE IF NOT EXISTS revocations (
   id      bigserial PRIMARY KEY,
   kind    text NOT NULL CHECK (kind IN ('jti','subject')),

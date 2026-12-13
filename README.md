@@ -74,12 +74,14 @@ carries a concrete, actionable fix.
 | **Server cannot mint identities** | With EdDSA tokens the server holds only the public key. A verifier accepts exactly one algorithm, which closes algorithm-confusion attacks. |
 | **Deny by default** | A token that lists no environments can use none. Unknown tenants, types and tiers are refusals. |
 | **Tenants cannot see each other** | Access to another tenant's resource returns "not found", never "forbidden", so existence is not leaked. |
-| **Decisions are deterministic** | Policy, capacity, fair share and incident triage are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
+| **Decisions are deterministic** | Policy, capacity and fair share are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
 | **Level-triggered reconciliation** | The reconciler compares desired and actual state on every pass and holds no memory it depends on, so crashes and restarts converge. |
 | **Fenced writes** | Leadership is a Redis lock that issues monotonically increasing fencing tokens; backends reject writes from stale leaders. |
 | **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server checks new entries every five minutes and re-reads the whole chain every hour, and alerts if it breaks. |
 
 ## Quick start
+
+Shortest way to see it: run `scripts/demo.sh`. It starts InfraPilot with sample requests and prints a token for a developer, two approvers and an auditor. Open http://127.0.0.1:8080/console/, paste a token, and the page explains what you are looking at.
 
 Requires Go 1.27 or newer. The default configuration uses an in-memory store and is for local
 development only.
@@ -214,9 +216,8 @@ flowchart TB
     RT --> RB[redisstore]
 ```
 
-Supporting packages: `placement` (rack-aware bin packing), `forecast` (Holt-Winters with
-prediction intervals), `sizing` (Little's law), `triage` (consumer-lag investigation),
-`metrics` (Prometheus text format), `deploycheck` (turns the Kubernetes security posture into
+Supporting packages: `forecast` (Holt-Winters with
+prediction intervals), `metrics` (Prometheus text format), `deploycheck` (turns the Kubernetes security posture into
 tests).
 
 ## Quality and evidence
@@ -229,10 +230,10 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Mutation checking** | Rules were deliberately broken (self-approval, agent approval, prod quorum, fencing, hard bounds, leader token, cross-replica lock) to confirm a test fails each time. |
 | **Concurrency tests on real databases** | 30 concurrent approvers yield exactly one winner on both stores. Two API replicas submitting 20 concurrent requests accept exactly one that fits. 40 concurrent audit writers produce one valid chain. |
 | **Tamper tests** | A Postgres superuser disables the append-only trigger and edits history; verification pinpoints the entry. |
-| **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
+| **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 245 unit test results (including subtests) and 34 integration tests across
+Current counts: 227 unit test results (including subtests) and 35 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -255,7 +256,6 @@ already exists" as an error value rather than a response field.
 | Redis rate limiter, leader lock, fencing, namespace backend | Implemented. Tested against real Redis locally and in CI. |
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
-| Incident triage | Runs on a deterministic simulator, not a live cluster. |
 | Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.11) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
@@ -276,13 +276,11 @@ cmd/
 internal/
   rbac, auth, policy       identity, permissions, platform rules
   service, httpapi         workflow, audit chain, REST handlers
-  alloc, cost, placement,
-  forecast, sizing         fair share, showback, packing, forecasting, consumer sizing
+  alloc, cost, forecast    fair share, showback, forecasting
   reconciler, runner,
   lock, backends           level-triggered applying, leader gating, fencing
   redisstore, kafkastore,
   esstore                  real backend adapters
-  triage                   consumer-lag investigation and bounded executor
   mcpserver, metrics,
   ratelimit, deploycheck   agent tools, Prometheus, limiter, manifest posture tests
 deploy/                    hardened Kubernetes manifests, Prometheus SLO alerts

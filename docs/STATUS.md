@@ -16,7 +16,7 @@ containers in CI, but not yet against production-like clusters.
 | Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. JWKS key sets with rotation; every token has a unique id; revocation list (per token or per subject) shared through Postgres |
 | Authorization | `rbac` | Done | Role by permission by own/other-tenant matrix; cross-tenant is "not found"; only humans approve; agent tokens cannot hold approve or apply |
 | Policy | `policy` | Done | Kafka, Elasticsearch and Redis rules; deny by default; every denial has a code, message and fix |
-| Fair share, packing, forecasting, sizing, cost | `alloc`, `placement`, `forecast`, `sizing`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
+| Fair share, forecasting, cost | `alloc`, `forecast`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
 | Quota, capacity, cost in `plan` / `submit` | `service` | Done | Pending and approved requests reserve capacity; cross-replica exclusion by Postgres advisory lock |
 | Approval workflow | `service` | Done | One approver non-prod, two distinct approvers prod, expiry, self-approval refused |
 | Audit | `service`, `pgstore` | Done | State changes and their audit entries commit atomically; SHA-256 hash chain, verify endpoint, 5-minute server-side verification with alert, append-only trigger |
@@ -30,14 +30,13 @@ containers in CI, but not yet against production-like clusters.
 | Redis backend | `redisstore` | Verified | Real Redis locally and in CI; atomic fencing script |
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; index created after the template inherits approved settings |
-| Incident triage | `triage` | Simulated | Deterministic simulator; refuses to scale idle consumers; hard bounds enforced in code |
 | Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.11) published, signed and attested; reconciler manifests added (never run in a cluster) |
 
 ## Verification
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 245 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 227 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
@@ -61,9 +60,6 @@ deliberately broken to confirm a test fails.
 | Lock token never increases | Lock tests |
 | Cross-replica capacity lock removed | Postgres integration test (overbooked 3 of 3 runs) |
 | Deployment loosened (seven variants) | Manifest posture tests |
-
-One mutation survives by design: removing triage's own "approver must be human" check changes
-nothing because RBAC already rejects non-human approvers. Both layers are kept.
 
 ## Defects found and fixed
 

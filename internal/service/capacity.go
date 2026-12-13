@@ -13,7 +13,7 @@ import (
 
 // ClusterState is what the platform currently has and uses, in GB. A zero
 // capacity means "not tracked": that resource is not capacity-checked.
-// Phase 3 replaces the static numbers with live metrics from the clusters.
+// The numbers come from the limits file; reading live metrics is on docs/ROADMAP.md.
 type ClusterState struct {
 	KafkaGB, KafkaUsedGB float64
 	RedisGB, RedisUsedGB float64

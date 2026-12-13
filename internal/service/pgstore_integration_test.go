@@ -539,3 +539,32 @@ func TestPGAuditForOneRequestIsNewestFirstLimitedAndOrdered(t *testing.T) {
 		t.Fatalf("limit 2 must give the newest two, oldest first: %+v", last2)
 	}
 }
+
+// A partial index cannot serve a prepared query whose id is a parameter, so the
+// request-history lookup would scan the whole audit table. The index must be
+// plain, and the partial one an earlier release created must be gone.
+func TestPGAuditRequestIndexIsPlain(t *testing.T) {
+	st := pg(t)
+	// Put the old partial index back, as a v0.3.11 database has it, and migrate again.
+	if _, err := st.pool.Exec(context.Background(), `CREATE INDEX IF NOT EXISTS audit_request_idx ON audit(request_id, id) WHERE request_id <> ''`); err != nil {
+		t.Fatal(err)
+	}
+	again, err := NewPGStore(context.Background(), os.Getenv("INFRAPILOT_TEST_PG_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+	var defs []string
+	rows, err := st.pool.Query(context.Background(), `SELECT indexdef FROM pg_indexes WHERE tablename='audit' AND indexname IN ('audit_request_idx','audit_request_id_idx')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var d string
+		_ = rows.Scan(&d)
+		defs = append(defs, d)
+	}
+	if len(defs) != 1 || strings.Contains(defs[0], "WHERE") || !strings.Contains(defs[0], "audit_request_id_idx") {
+		t.Fatalf("indexes: %v", defs)
+	}
+}

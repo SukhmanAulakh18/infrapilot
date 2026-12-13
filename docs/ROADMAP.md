@@ -10,6 +10,7 @@ What is done, and what is deliberately later. Nothing here is promised by date.
   Postgres as the API, with the token checked before every call.
 - Request history (`GET /v1/requests/{id}/history`, the `request_history` tool, a History panel in the console).
 - Structured access log with request IDs.
+- A console that explains itself: a signed-out welcome page, a How it works tab, role-aware hints, and `scripts/demo.sh` for a one-command local trial.
 
 ## Next (small, no new dependencies)
 

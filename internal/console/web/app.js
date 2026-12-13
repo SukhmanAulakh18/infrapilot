@@ -67,6 +67,40 @@
   const errorState = (r, retry) => h('div', { class: 'state', role: 'alert' }, h('strong', { text: 'This did not load' }), errText(r), h('button', { text: 'Try again', onclick: retry }));
 
   // ---------- shell ----------
+  // ---------- what this is, in plain words (sign-in page and the How it works tab) ----------
+  const howSteps = [
+    ['Ask', 'Someone submits a request, or an AI agent proposes one.'],
+    ['Check', 'Naming rules, size limits, your team’s quota and room in the shared cluster are checked straight away.'],
+    ['Approve', 'One person approves in dev. Two different people approve in production. An AI agent can never approve.'],
+    ['Apply', 'A single leader process makes the approved change, and later repairs drift if approved.'],
+    ['Record', 'Every step goes into an audit log that shows if anyone changes it afterwards.'],
+  ];
+  const whoAreYou = [
+    ['Developer', 'tenant-developer', 'Ask for resources for your team. You see only your team’s requests.'],
+    ['Approver', 'platform-approver', 'Approve other people’s requests. You can never approve your own.'],
+    ['Auditor', 'auditor', 'Read the audit log and check that it has not been changed.'],
+  ];
+  function explainer() {
+    return h('div', { class: 'explain' },
+      h('h2', { text: 'How a request travels' }),
+      h('ol', { class: 'steps' }, howSteps.map(([t, d]) => h('li', {}, h('strong', { text: t }), h('span', { text: d })))),
+      h('h2', { text: 'What you can do depends on your role' }),
+      h('ul', { class: 'roles' }, whoAreYou.map(([t, role, d]) => h('li', {}, h('strong', { text: t }), h('span', { class: 'role', text: role }), h('span', { text: d })))));
+  }
+  const roleHints = {
+    'tenant-developer': 'You can ask for Kafka, Elasticsearch and Redis resources for your team. Someone else has to approve them.',
+    'tenant-viewer': 'You can look at your team’s requests. You cannot create or approve any.',
+    'tenant-admin': 'You can manage requests for your team. Someone else has to approve them.',
+    'platform-approver': 'You can approve other people’s requests. One approval in dev, two different people in production.',
+    'platform-operator': 'You can see the platform’s requests and capacity.',
+    auditor: 'You can read the audit log and check that it has not been changed.',
+    admin: 'You have every role. Approvals still need a second person.',
+  };
+  const roleHint = () => {
+    if (me.kind !== 'human') return 'You are an agent. You can look up, plan and propose. Only people can approve.';
+    return (me.roles || []).map((r) => roleHints[r]).filter(Boolean).join(' ') || 'This token has no roles, so you can see very little.';
+  };
+
   function signOut(note) {
     token = null; me = null; clearInterval(timer);
     $('nav').hidden = true; $('who').hidden = true;
@@ -86,18 +120,27 @@
       } catch (_) { /* 401 already rendered */ }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-    clear($('main')).append(h('section', { class: 'signin panel' }, h('div', { class: 'pad' },
-      h('h1', { text: 'Sign in to InfraPilot' }),
-      h('p', { class: 'sub', text: 'Paste a bearer token. It stays in this tab’s memory and is never stored; reloading signs you out.' }),
-      note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null,
-      h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'tok', text: 'Bearer token' }), input, h('p', { id: 'tokhelp', class: 'help', text: 'Issued by your identity provider, or by infrapilot-token for development.' }))),
-      h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: submit, text: 'Sign in' })), out)));
+    clear($('main')).append(h('div', { class: 'welcome' },
+      h('div', { class: 'intro' },
+        h('h1', { text: 'Ask for shared infrastructure. People approve. A robot applies it.' }),
+        h('p', { class: 'lead', text: 'InfraPilot lets teams and AI agents request Kafka topics, Elasticsearch indexes and Redis namespaces. Every request is checked, approved by a person and recorded.' }),
+        explainer()),
+      h('section', { class: 'signin panel', 'aria-label': 'Sign in' }, h('div', { class: 'pad' },
+        h('h2', { text: 'Sign in' }),
+        h('p', { class: 'sub', text: 'Paste your token. It stays in this tab’s memory and is never saved; reloading signs you out.' }),
+        note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null,
+        h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'tok', text: 'Token' }), input, h('p', { id: 'tokhelp', class: 'help', text: 'It is a long string of letters and numbers with two dots in it.' }))),
+        h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: submit, text: 'Sign in' })), out,
+        h('details', { class: 'gettoken' }, h('summary', { text: 'I do not have a token' }),
+          h('p', { text: 'Your company’s login system hands them out. Ask the platform team, or whoever runs InfraPilot.' }),
+          h('p', { text: 'To try it on your own computer, run this in the project folder. It starts InfraPilot with sample requests and prints a token for each person:' }),
+          h('code', { class: 'hash', text: 'scripts/demo.sh' }))))));
     input.focus();
   }
 
   function start() {
     const nav = clear($('nav')); nav.hidden = false;
-    for (const [id, text] of [['requests', 'Requests'], ['new', 'New request']].concat(me.can_read_audit ? [['audit', 'Audit']] : [])) nav.append(h('button', { 'data-v': id, text, onclick: () => go(id) }));
+    for (const [id, text] of [['requests', 'Requests'], ['new', 'New request']].concat(me.can_read_audit ? [['audit', 'Audit']] : [], [['help', 'How it works']])) nav.append(h('button', { 'data-v': id, text, onclick: () => go(id) }));
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
       h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
@@ -113,11 +156,11 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'audit'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'audit', 'help'].includes(path) ? path : 'requests';
     if (v === 'audit' && !me.can_read_audit) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', audit: 'Audit' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, audit: viewAudit })[v]();
+    document.title = { requests: 'Requests', new: 'New request', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, audit: viewAudit, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -149,6 +192,14 @@
     const have = (r.approvers || []).length, need = r.approvals_needed;
     return h('span', { class: 'quorum' + (big ? ' lg' : ''), role: 'img', 'aria-label': have + ' of ' + need + ' approvals' },
       Array.from({ length: need }, (_, i) => h('span', { class: 'seat' + (i < have ? ' signed' : '') })));
+  }
+
+  function viewHelp() {
+    clear($('main')).append(h('section', { class: 'help-page' },
+      h('h1', { text: 'How it works' }),
+      h('p', { class: 'lead', text: 'InfraPilot is the one place to ask for Kafka, Elasticsearch and Redis. Nothing changes until the right people have said yes.' }),
+      explainer(),
+      h('p', { class: 'help', text: 'You are ' + me.subject + '. ' + roleHint() })));
   }
 
   // ---------- requests ----------
@@ -196,7 +247,7 @@
     };
     status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
     clear($('main')).append(
-      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: me.can_read_audit ? 'Every tenant. Updates every 15 seconds.' : 'Your tenant. Updates every 15 seconds.' })),
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: (me.can_read_audit || !me.tenant ? 'Every tenant. ' : 'Your team. ') + roleHint() + ' Updates every 15 seconds.' })),
         h('button', { text: 'Refresh', onclick: () => load(true) })),
       h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)), note,
       path, h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
