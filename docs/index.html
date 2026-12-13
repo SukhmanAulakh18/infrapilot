@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfraPilot: agents propose, people approve</title>
+<meta name="description" content="A governed self-service control plane for shared Kafka, Elasticsearch and Redis. AI agents can propose changes. Only people can approve them.">
+<meta property="og:title" content="InfraPilot: agents propose, people approve">
+<meta property="og:description" content="Self-service Kafka, Elasticsearch and Redis with policy checks, two-person approval for production and a tamper-evident audit log.">
+<meta property="og:image" content="assets/console-request.png">
+<style>
+:root { --bg:#0d0d0d; --panel:#1a1a1a; --rule:#393939; --ink:#f4f4f4; --mute:#a8a8a8; --blue:#4589ff; --teal:#08bdba; --purple:#be95ff; --green:#42be65; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; }
+a { color: var(--blue); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+nav { display:flex; justify-content:space-between; align-items:center; padding: 20px 0; }
+nav .brand { font-weight:600; display:flex; gap:10px; align-items:center; }
+nav .brand i { width:10px; height:10px; background:#0f62fe; display:inline-block; }
+.hero { padding: 72px 0 40px; display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 48px; align-items:center; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height:1.05; margin:0 0 20px; font-weight:500; letter-spacing:-0.02em; }
+h1 em { font-style:normal; color:var(--blue); }
+.lead { color:#c6c6c6; font-size:1.15rem; max-width: 46ch; margin:0 0 28px; }
+.cta { display:flex; gap:12px; flex-wrap:wrap; }
+.btn { display:inline-block; padding:12px 20px; background:#0f62fe; color:#fff; text-decoration:none; border:1px solid #0f62fe; }
+.btn.ghost { background:none; color:var(--ink); border-color:var(--rule); }
+.btn:hover { filter:brightness(1.15); } .btn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.shot { border:1px solid var(--rule); border-radius:6px; overflow:hidden; box-shadow: 0 30px 80px rgba(15,98,254,.18); }
+.shot img { display:block; width:100%; height:auto; }
+code, pre { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+.cmd { margin-top:24px; padding:12px 16px; background:var(--panel); border:1px solid var(--rule); color:#c6c6c6; font-size:.9rem; overflow-x:auto; white-space:nowrap; }
+section { padding: 72px 0; border-top:1px solid #262626; }
+h2 { font-size:1.8rem; font-weight:500; margin:0 0 12px; letter-spacing:-0.01em; }
+.sub { color:var(--mute); max-width:60ch; margin:0 0 36px; }
+.journey { list-style:none; margin:0; padding:0; display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap:0; counter-reset:s; }
+.journey li { position:relative; padding: 44px 16px 0 0; counter-increment:s; }
+.journey li::before { content:""; position:absolute; top:11px; left:0; right:0; height:2px; background:var(--rule); }
+.journey li::after { content:counter(s); position:absolute; top:0; left:0; width:24px; height:24px; border-radius:50%; background:var(--bg); border:2px solid var(--blue); color:var(--blue); font-size:.75rem; font-weight:600; display:grid; place-items:center; animation: lit 7.5s infinite; }
+.journey li:nth-child(1)::after{animation-delay:0s}.journey li:nth-child(2)::after{animation-delay:1.5s}.journey li:nth-child(3)::after{animation-delay:3s}.journey li:nth-child(4)::after{animation-delay:4.5s}.journey li:nth-child(5)::after{animation-delay:6s}
+@keyframes lit { 0%,18% { background:var(--blue); color:#fff; } 22%,100% { background:var(--bg); color:var(--blue); } }
+.journey strong { display:block; margin-bottom:4px; } .journey span { color:var(--mute); font-size:.92rem; }
+.cols { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:20px; }
+.card { background:var(--panel); border:1px solid var(--rule); border-radius:4px; padding:22px; }
+.card h3 { margin:0 0 8px; font-size:1.05rem; font-weight:600; } .card p { margin:0; color:#c6c6c6; font-size:.95rem; }
+.tag { font-family:"IBM Plex Mono",monospace; font-size:.75rem; color:var(--teal); }
+.agent { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:32px; align-items:start; }
+pre { margin:0; padding:18px; background:var(--panel); border:1px solid var(--rule); overflow-x:auto; font-size:.82rem; color:#c6c6c6; }
+.deny { color:#fa4d56; } .ok { color:var(--green); }
+footer { padding:40px 0 64px; border-top:1px solid #262626; color:var(--mute); font-size:.9rem; }
+@media (max-width: 860px) { .hero, .agent, .cols { grid-template-columns: minmax(0,1fr); } .journey { grid-template-columns: minmax(0,1fr); } .journey li { padding: 0 0 20px 40px; } .journey li::before { top:0; bottom:0; left:11px; right:auto; width:2px; height:auto; } }
+@media (prefers-reduced-motion: reduce) { .journey li::after { animation:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><div class="brand"><i></i>InfraPilot</div><a href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></nav>
+
+<header class="hero">
+  <div>
+    <h1>AI agents <em>propose</em>.<br>People <em>approve</em>.</h1>
+    <p class="lead">Self-service Kafka, Elasticsearch and Redis for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
+    <div class="cta"><a class="btn" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Try it in a minute</a><a class="btn ghost" href="AGENTS.md">See the agent side</a></div>
+    <div class="cmd"><code>git clone https://github.com/SukhmanAulakh18/infrapilot &amp;&amp; cd infrapilot &amp;&amp; scripts/demo.sh</code></div>
+  </div>
+  <div class="shot"><img src="assets/console-request.png" alt="The InfraPilot console showing a production Kafka topic request with two human approvals, its journey and its history"></div>
+</header>
+
+<section>
+  <h2>How a request travels</h2>
+  <p class="sub">The same five steps for a developer and for an agent. Nothing changes in a cluster until the last people have said yes.</p>
+  <ol class="journey">
+    <li><strong>Ask</strong><span>A person submits it, or an agent proposes it.</span></li>
+    <li><strong>Check</strong><span>Naming, size, quota and cluster room, straight away.</span></li>
+    <li><strong>Approve</strong><span>One person in dev. Two different people in production.</span></li>
+    <li><strong>Apply</strong><span>One leader process makes the change, safely repeatable.</span></li>
+    <li><strong>Record</strong><span>Every step goes into a hash-chained audit log.</span></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Built so the risky parts are boring</h2>
+  <p class="sub">The decisions that matter are ordinary, testable code. No language model decides anything.</p>
+  <div class="cols">
+    <div class="card"><span class="tag">governance</span><h3>Two people for production</h3><p>The requester cannot approve their own change, and the second approver must be a different person.</p></div>
+    <div class="card"><span class="tag">audit</span><h3>A log that shows tampering</h3><p>Each entry commits to the one before it. A background check re-reads the chain and alerts if it breaks.</p></div>
+    <div class="card"><span class="tag">operations</span><h3>One safe applier</h3><p>A leader-elected reconciler with fencing applies approved work, detects drift and repairs it only after approval.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>The best use of AI is a narrow door</h2>
+  <p class="sub">An agent gets typed tools to look up, plan and propose. It gets no tool to approve or apply, and its token is checked again before every call.</p>
+  <div class="agent">
+    <div class="card"><h3>What the agent can do</h3><p><code>plan_request</code>, <code>explain_denial</code>, <code>submit_request</code>, <code>request_status</code>, <code>request_history</code> and four more. Text from users comes back flagged as untrusted, so an agent treats it as data, not instructions.</p></div>
+<pre><span class="deny">plan_request</span> prod topic, replication 2
+  allowed: false
+  kafka_replication: prod replication factor is 2,
+    minimum is 3. Fix: set replication factor to 3
+  required approvals: 2
+
+<span class="ok">plan_request</span> same topic, replication 3
+  allowed: true
+  required approvals: 2
+  monthly cost estimate: 92.59</pre>
+  </div>
+</section>
+
+<footer>
+  Open source, MIT licence. Backends are tested against real services in CI and have not yet run in a production cluster: see <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/STATUS.md">STATUS</a> for what is and is not verified.
+</footer>
+</div>
+</body>
+</html>

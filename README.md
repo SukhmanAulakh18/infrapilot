@@ -13,6 +13,10 @@ quota and capacity, collects the right approvals (two distinct people for produc
 tamper-evident audit record, and hands approved work to an idempotent, leader-elected
 reconciler that applies it.
 
+<p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
+
+**Try it in a minute:** `scripts/demo.sh` starts InfraPilot with sample requests and prints a sign-in token for a developer, two approvers and an auditor. The page you open explains what you are looking at. See also the [project page](docs/index.html) and [how an AI agent uses it](docs/AGENTS.md).
+
 > **Project status: working control plane, partially verified backends.** The governance core
 > is complete and heavily tested. Kafka and Elasticsearch provisioning is implemented and
 > exercised against real service containers in CI, but has not been run against production-like
@@ -233,7 +237,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 227 unit test results (including subtests) and 35 integration tests across
+Current counts: 228 unit test results (including subtests) and 35 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -301,6 +305,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
+- [docs/AGENTS.md](docs/AGENTS.md): connecting an AI agent, with real tool output.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, what comes next, and what is deliberately not planned.
 - [docs/STATUS.md](docs/STATUS.md): progress, review findings and what remains.
 - [SECURITY.md](SECURITY.md): threat model and known limits.
