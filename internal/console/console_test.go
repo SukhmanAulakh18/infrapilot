@@ -197,3 +197,17 @@ func TestSignedOutPageExplainsTheProduct(t *testing.T) {
 		}
 	}
 }
+
+// The overview cards must be drawn from the list the page already loaded, with
+// bar widths set through the CSSOM (the policy blocks style attributes).
+func TestOverviewCardsUseTheLoadedListAndNoInlineStyle(t *testing.T) {
+	js := get(t, "/console/app.js").Body.String()
+	for _, want := range []string{"overviewCards(rows)", "Where requests stand", "Needs a person", "seg.style.flexGrow"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "setAttribute('style'") || strings.Contains(js, "style:") {
+		t.Error("inline style attributes are blocked by the policy")
+	}
+}

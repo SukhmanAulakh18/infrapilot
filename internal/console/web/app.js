@@ -202,6 +202,36 @@
       h('p', { class: 'help', text: 'You are ' + me.subject + '. ' + roleHint() })));
   }
 
+  // ---------- overview cards (counts come from the list the page already loaded) ----------
+  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'expired'];
+  function stackBar(items) {
+    const parts = items.filter(([, n]) => n > 0);
+    if (!parts.length) return [h('div', { class: 'stackbar empty', 'aria-hidden': 'true' }), null];
+    const bar = h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([l, n]) => n + ' ' + l).join(', ') },
+      parts.map(([, n], i) => { const seg = h('i', { class: 'seg s' + (i + 1) }); seg.style.flexGrow = String(n); return seg; }));
+    const legend = h('ul', { class: 'legend' }, parts.map(([l, n], i) => h('li', {}, h('span', { class: 'dot s' + (i + 1), 'aria-hidden': 'true' }), l, h('b', { text: String(n) }))));
+    return [bar, legend];
+  }
+  function overviewCards(rows) {
+    const count = (f) => rows.filter(f).length;
+    const waiting = count((r) => r.status === 'pending_approval');
+    const types = ['kafka_topic', 'es_index', 'redis_namespace'];
+    return [
+      h('section', { class: 'card', 'aria-label': 'Where requests stand' },
+        h('h2', { text: 'Where requests stand' }), h('p', { class: 'sub', text: 'How far along is the work?' }),
+        h('div', { class: 'big' }, h('strong', { text: String(rows.length) }), h('span', { text: rows.length === 1 ? 'request' : 'requests' })),
+        stackBar(statusOrder.map((s) => [label(s), count((r) => r.status === s)])),
+        h('h3', { class: 'minor', text: 'Needs a person' }),
+        waiting ? h('ul', { class: 'recent' }, rows.filter((r) => r.status === 'pending_approval').slice(0, 3).map((r) => h('li', {}, h('div', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: 'by ' + r.requester + ', ' + r.spec.env })), quorum(r))))
+          : h('p', { class: 'sub', text: 'Nothing is waiting for approval.' })),
+      h('section', { class: 'card', 'aria-label': 'What is being asked for' },
+        h('h2', { text: 'What is being asked for' }), h('p', { class: 'sub', text: 'Which resources are requested?' }),
+        h('div', { class: 'big' }, h('strong', { text: String(waiting) }), h('span', { text: 'waiting for approval' })),
+        stackBar(types.map((t) => [label(t), count((r) => r.spec.type === t)])),
+        rows.length ? h('ul', { class: 'recent' }, rows.slice(0, 4).map((r) => h('li', {}, h('div', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + ', ' + r.spec.env })), chip(r.status)))) : null),
+    ];
+  }
+
   // ---------- requests ----------
   async function viewRequests() {
     const { q } = route();
@@ -210,6 +240,7 @@
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
     const path = h('section', { class: 'panel journey', 'aria-label': 'Journey' });
+    const overview = h('div', { class: 'overview' });
     const note = h('p', { class: 'sub', 'aria-live': 'polite' });
     let rows = null, selected = q.get('id');
 
@@ -243,14 +274,14 @@
       if (!quiet) { rows = null; draw(); }
       const r = await api('/v1/requests');
       if (!r.ok) { clear(list).append(errorState(r, () => load())); return; }
-      rows = r.body; note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
+      rows = r.body; clear(overview).append(...overviewCards(rows)); note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
     };
     status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
     clear($('main')).append(
       h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Requests' }), h('p', { class: 'sub', text: (me.can_read_audit || !me.tenant ? 'Every tenant. ' : 'Your team. ') + roleHint() + ' Updates every 15 seconds.' })),
         h('button', { text: 'Refresh', onclick: () => load(true) })),
       h('div', { class: 'bar' }, h('div', {}, h('label', { for: 'f-status', text: 'Status' }), status), h('div', { class: 'grow' }, h('label', { for: 'f-q', text: 'Search' }), search)), note,
-      path, h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
+      overview, path, h('div', { class: 'split' }, h('div', { class: 'panel' }, list), detail));
     drawDetail();
     await load();
     timer = setInterval(() => { if (!document.hidden) load(true).catch(() => {}); }, 15000);

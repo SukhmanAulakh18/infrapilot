@@ -17,21 +17,23 @@
   --color-cool: #08bdba; --color-cool-soft: #022b30;
   --color-prod: #be95ff; --color-prod-soft: #1c0f30;
   --color-ok: #42be65; --color-ok-soft: #071908; --color-bad: #fa4d56; --color-bad-soft: #2d0709; --color-warn: #f1c21b;
+  --series-1: #4589ff; --series-2: #78a9ff; --series-3: #a6c8ff; --series-4: #5d6b85; --series-5: #3b4352;
   --color-error: var(--color-bad); --color-success: var(--color-ok);
   --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --font-body: var(--font-display);
   --font-outlier: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --radius-card: 4px; --radius-pill: 2px; --rule-hair: 1px;
+  --radius-card: 16px; --radius-pill: 8px; --radius-chip: 999px; --rule-hair: 1px;
   --shadow-card: none;
   --tracking-display: -0.01em; --display-weight: 400;
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --color-paper: #ffffff; --color-paper-2: #f4f4f4; --color-paper-3: #e8e8e8; --color-field: #ffffff;
-    --color-ink: #161616; --color-ink-2: #393939; --color-muted: #525252;
-    --color-rule: #e0e0e0; --color-rule-2: #8d8d8d;
-    --color-accent: #0f62fe; --color-accent-ink: #ffffff; --color-accent-soft: #edf5ff; --color-focus: #0f62fe; --color-button: #0f62fe;
-    --color-cool: #006b68; --color-cool-soft: #d9fbfb;
+    --color-paper: #ffffff; --color-paper-2: #ffffff; --color-paper-3: #f4f5f7; --color-field: #ffffff;
+    --color-ink: #0b0b0f; --color-ink-2: #3a3b44; --color-muted: #5b5d68;
+    --color-rule: #e6e7eb; --color-rule-2: #8a8c96;
+    --color-accent: #0a5fd6; --color-accent-ink: #ffffff; --color-accent-soft: #eaf2ff; --color-focus: #0a5fd6; --color-button: #0a5fd6;
+    --color-cool: #00706d; --color-cool-soft: #e0f8f7;
     --color-prod: #6929c4; --color-prod-soft: #f6f2ff;
-    --color-ok: #198038; --color-ok-soft: #defbe6; --color-bad: #da1e28; --color-bad-soft: #fff1f1; --color-warn: #8e6a00;
+    --color-ok: #157a36; --color-ok-soft: #e6f6ec; --color-bad: #c9151f; --color-bad-soft: #fff0f0; --color-warn: #8e6a00;
+    --series-1: #0a5fd6; --series-2: #3b8af2; --series-3: #7ab2f8; --series-4: #b4d3fb; --series-5: #d9e8fd;
   }
 }

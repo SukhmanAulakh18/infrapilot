@@ -9,60 +9,61 @@
 <meta property="og:description" content="Self-service Kafka, Elasticsearch and Redis with policy checks, two-person approval for production and a tamper-evident audit log.">
 <meta property="og:image" content="https://sukhmanaulakh18.github.io/infrapilot/assets/console-request.png">
 <style>
-:root { --bg:#0d0d0d; --panel:#1a1a1a; --rule:#393939; --ink:#f4f4f4; --mute:#a8a8a8; --blue:#4589ff; --teal:#08bdba; --purple:#be95ff; --green:#42be65; color-scheme: dark; }
+:root { --bg:#fff; --soft:#f4f5f7; --rule:#e6e7eb; --ink:#0b0b0f; --ink2:#3a3b44; --mute:#5b5d68; --blue:#0a5fd6; --blue2:#3b8af2; --blue3:#7ab2f8; color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Geist", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
 a { color: var(--blue); }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
 nav { display:flex; justify-content:space-between; align-items:center; padding: 20px 0; }
-nav .brand { font-weight:600; display:flex; gap:10px; align-items:center; }
-nav .brand i { width:10px; height:10px; background:#0f62fe; display:inline-block; }
-.hero { padding: 72px 0 40px; display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 48px; align-items:center; }
-h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height:1.05; margin:0 0 20px; font-weight:500; letter-spacing:-0.02em; }
-h1 em { font-style:normal; color:var(--blue); }
-.lead { color:#c6c6c6; font-size:1.15rem; max-width: 46ch; margin:0 0 28px; }
+nav .brand { font-weight:600; display:flex; gap:10px; align-items:center; letter-spacing:-0.01em; }
+nav .brand i { width:12px; height:12px; border-radius:3px; background:var(--blue); display:inline-block; }
+nav a.pill { color:var(--ink); text-decoration:none; padding:8px 16px; border:1px solid var(--rule); border-radius:10px; font-size:.9rem; }
+.hero { padding: 72px 0 40px; }
+h1 { font-size: clamp(2.4rem, 6vw, 4rem); line-height:1.04; margin:0 0 22px; font-weight:500; letter-spacing:-0.035em; max-width: 14ch; }
+.lead { color:var(--ink2); font-size:1.15rem; max-width: 50ch; margin:0 0 28px; }
 .cta { display:flex; gap:12px; flex-wrap:wrap; }
-.btn { display:inline-block; padding:12px 20px; background:#0f62fe; color:#fff; text-decoration:none; border:1px solid #0f62fe; }
-.btn.ghost { background:none; color:var(--ink); border-color:var(--rule); }
-.btn:hover { filter:brightness(1.15); } .btn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
-.shot { border:1px solid var(--rule); border-radius:6px; overflow:hidden; box-shadow: 0 30px 80px rgba(15,98,254,.18); }
-.shot img { display:block; width:100%; height:auto; }
+.btn { display:inline-block; padding:12px 20px; background:var(--ink); color:#fff; text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
+.btn.ghost { background:#fff; color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.btn:hover { opacity:.88; } .btn:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.frame { margin-top: 48px; padding: clamp(14px, 4vw, 44px); background:var(--soft); border:1px solid var(--rule); border-radius:20px; }
+.window { background:#fff; border:1px solid var(--rule); border-radius:12px; overflow:hidden; box-shadow: 0 20px 50px rgba(11,11,15,.08); }
+.dots { display:flex; gap:7px; padding:12px 14px; border-bottom:1px solid var(--rule); }
+.dots i { width:10px; height:10px; border-radius:50%; background:#d6d8de; }
+.window img { display:block; width:100%; height:auto; }
 code, pre { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
-.cmd { margin-top:24px; padding:12px 16px; background:var(--panel); border:1px solid var(--rule); color:#c6c6c6; font-size:.9rem; overflow-x:auto; white-space:nowrap; }
-section { padding: 72px 0; border-top:1px solid #262626; }
-h2 { font-size:1.8rem; font-weight:500; margin:0 0 12px; letter-spacing:-0.01em; }
-.sub { color:var(--mute); max-width:60ch; margin:0 0 36px; }
-.journey { list-style:none; margin:0; padding:0; display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap:0; counter-reset:s; }
+.cmd { margin-top:22px; padding:11px 14px; background:var(--soft); border:1px solid var(--rule); border-radius:10px; color:var(--ink2); font-size:.85rem; overflow-x:auto; white-space:nowrap; max-width:max-content; }
+section { padding: 64px 0; }
+h2 { font-size:1.9rem; font-weight:500; margin:0 0 10px; letter-spacing:-0.02em; }
+.sub { color:var(--mute); max-width:60ch; margin:0 0 32px; }
+.journey { list-style:none; margin:0; padding:0; display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); counter-reset:s; }
 .journey li { position:relative; padding: 44px 16px 0 0; counter-increment:s; }
 .journey li::before { content:""; position:absolute; top:11px; left:0; right:0; height:2px; background:var(--rule); }
-.journey li::after { content:counter(s); position:absolute; top:0; left:0; width:24px; height:24px; border-radius:50%; background:var(--bg); border:2px solid var(--blue); color:var(--blue); font-size:.75rem; font-weight:600; display:grid; place-items:center; animation: lit 7.5s infinite; }
+.journey li::after { content:counter(s); position:absolute; top:0; left:0; width:24px; height:24px; border-radius:50%; background:#fff; border:2px solid var(--blue); color:var(--blue); font-size:.75rem; font-weight:600; display:grid; place-items:center; animation: lit 7.5s infinite; }
 .journey li:nth-child(1)::after{animation-delay:0s}.journey li:nth-child(2)::after{animation-delay:1.5s}.journey li:nth-child(3)::after{animation-delay:3s}.journey li:nth-child(4)::after{animation-delay:4.5s}.journey li:nth-child(5)::after{animation-delay:6s}
-@keyframes lit { 0%,18% { background:var(--blue); color:#fff; } 22%,100% { background:var(--bg); color:var(--blue); } }
+@keyframes lit { 0%,18% { background:var(--blue); color:#fff; } 22%,100% { background:#fff; color:var(--blue); } }
 .journey strong { display:block; margin-bottom:4px; } .journey span { color:var(--mute); font-size:.92rem; }
-.cols { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:20px; }
-.card { background:var(--panel); border:1px solid var(--rule); border-radius:4px; padding:22px; }
-.card h3 { margin:0 0 8px; font-size:1.05rem; font-weight:600; } .card p { margin:0; color:#c6c6c6; font-size:.95rem; }
-.tag { font-family:"IBM Plex Mono",monospace; font-size:.75rem; color:var(--teal); }
-.agent { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:32px; align-items:start; }
-pre { margin:0; padding:18px; background:var(--panel); border:1px solid var(--rule); overflow-x:auto; font-size:.82rem; color:#c6c6c6; }
-.deny { color:#fa4d56; } .ok { color:var(--green); }
-footer { padding:40px 0 64px; border-top:1px solid #262626; color:var(--mute); font-size:.9rem; }
-@media (max-width: 860px) { .hero, .agent, .cols { grid-template-columns: minmax(0,1fr); } .journey { grid-template-columns: minmax(0,1fr); } .journey li { padding: 0 0 20px 40px; } .journey li::before { top:0; bottom:0; left:11px; right:auto; width:2px; height:auto; } }
+.cols { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:16px; }
+.card { background:#fff; border:1px solid var(--rule); border-radius:16px; padding:24px; }
+.card h3 { margin:0 0 8px; font-size:1.05rem; font-weight:500; } .card p { margin:0; color:var(--ink2); font-size:.95rem; }
+.tag { font-size:.8rem; color:var(--blue); font-weight:500; }
+.agent { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:stretch; }
+pre { margin:0; padding:20px; background:var(--soft); border:1px solid var(--rule); border-radius:16px; overflow-x:auto; font-size:.82rem; color:var(--ink2); }
+.deny { color:#c9151f; } .ok { color:#157a36; }
+footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute); font-size:.9rem; }
+@media (max-width: 860px) { .agent, .cols { grid-template-columns: minmax(0,1fr); } .journey { grid-template-columns: minmax(0,1fr); } .journey li { padding: 0 0 20px 40px; } .journey li::before { top:0; bottom:0; left:11px; right:auto; width:2px; height:auto; } }
 @media (prefers-reduced-motion: reduce) { .journey li::after { animation:none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-<nav><div class="brand"><i></i>InfraPilot</div><a href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></nav>
+<nav><div class="brand"><i></i>InfraPilot</div><a class="pill" href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></nav>
 
 <header class="hero">
-  <div>
-    <h1>AI agents <em>propose</em>.<br>People <em>approve</em>.</h1>
-    <p class="lead">Self-service Kafka, Elasticsearch and Redis for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
-    <div class="cta"><a class="btn" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Try it in a minute</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/AGENTS.md">See the agent side</a></div>
-    <div class="cmd"><code>git clone https://github.com/SukhmanAulakh18/infrapilot &amp;&amp; cd infrapilot &amp;&amp; scripts/demo.sh</code></div>
-  </div>
-  <div class="shot"><img src="assets/console-request.png" alt="The InfraPilot console showing a production Kafka topic request with two human approvals, its journey and its history"></div>
+  <h1>AI agents propose. People approve.</h1>
+  <p class="lead">Self-service Kafka, Elasticsearch and Redis for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
+  <div class="cta"><a class="btn" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Try it in a minute</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/AGENTS.md">See the agent side</a></div>
+  <div class="cmd"><code>git clone https://github.com/SukhmanAulakh18/infrapilot &amp;&amp; cd infrapilot &amp;&amp; scripts/demo.sh</code></div>
+  <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/console-request.png" alt="The InfraPilot console: overview cards, a production Kafka topic with two human approvals, its journey and its history"></div></div>
 </header>
 
 <section>

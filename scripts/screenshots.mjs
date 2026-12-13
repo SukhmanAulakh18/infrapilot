@@ -25,9 +25,10 @@ try {
   const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(out, name), Buffer.from(r.result.data, 'base64')); console.log('wrote', join(out, name)); };
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1060, deviceScaleFactor: 2, mobile: false });
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  const scheme = process.env.SCHEME || 'light'; // light or dark
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Page.navigate', { url: `${base}/console/` }); await sleep(1200);
-  await shot('console-welcome.png');
+  await shot(`console-welcome${scheme === 'dark' ? '-dark' : ''}.png`);
   await js(`(() => { const i = document.getElementById('tok'); i.value = ${JSON.stringify(token)}; i.dispatchEvent(new Event('input')); [...document.querySelectorAll('button')].find((b) => b.textContent === 'Sign in').click(); })()`);
   await sleep(1500);
   await js(`(() => { const r = [...document.querySelectorAll('tr, [role=row], li, .row')].find((e) => e.textContent.includes('acme.orders.events')); if (r) r.click(); })()`);
@@ -35,6 +36,6 @@ try {
   await js(`(() => { const d = document.querySelector('[data-hist]'); if (d) d.open = true; })()`);
   await sleep(1200);
   await js('window.scrollTo(0, 0)'); await sleep(300);
-  await shot('console-request.png');
+  await shot(`console-request${scheme === 'dark' ? '-dark' : ''}.png`);
   ws.close();
 } finally { proc.kill(); }
