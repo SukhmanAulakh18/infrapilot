@@ -115,6 +115,9 @@ type Reconciler struct {
 	Token       uint64 // fencing token of this instance (from the lock)
 	MaxAttempts int
 	Repairs     RepairSource // optional: approved repairs to execute
+	// Tiers is the tier table the policy re-check uses. It must be the one the API
+	// approved requests under; nil means the built-in tiers.
+	Tiers map[string]policy.Tier
 
 	attempts map[string]int
 	dead     map[string]bool
@@ -155,7 +158,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			}
 			continue
 		}
-		if dec := policy.Evaluate(d.Spec); !dec.Allowed {
+		if dec := r.evaluate(d.Spec); !dec.Allowed {
 			r.kill(&res, d.ID, "policy re-check failed: "+dec.Violations[0].Code)
 			continue
 		}
@@ -209,7 +212,7 @@ func (r *Reconciler) repairs(ctx context.Context, res *Result) {
 			finish(false, "backend cannot repair this resource type")
 			continue
 		}
-		if dec := policy.Evaluate(d.Spec); !dec.Allowed {
+		if dec := r.evaluate(d.Spec); !dec.Allowed {
 			finish(false, "policy re-check failed: "+dec.Violations[0].Code)
 			continue
 		}
@@ -237,6 +240,13 @@ func (r *Reconciler) repairs(ctx context.Context, res *Result) {
 			}
 		}
 	}
+}
+
+func (r *Reconciler) evaluate(sp policy.Request) policy.Decision {
+	if r.Tiers == nil {
+		return policy.Evaluate(sp)
+	}
+	return policy.EvaluateWith(sp, r.Tiers)
 }
 
 func (r *Reconciler) kill(res *Result, id, reason string) {

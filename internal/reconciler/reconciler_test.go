@@ -194,3 +194,24 @@ func TestConvergesUnderFailuresCrashesAndStaleInstances(t *testing.T) {
 		}
 	})
 }
+
+// The re-check must use the operator's tiers, not the built-ins: a request
+// approved under a tier that allows 20 partitions must be created.
+func TestPolicyRecheckUsesTheOperatorsTiers(t *testing.T) {
+	sp := good("acme.big.events")
+	sp.Partitions = 20 // built-in tier B allows 12
+	custom := map[string]policy.Tier{"B": {Name: "B", MaxPartitions: 24, MaxRetentionDays: 30, MaxRedisMemoryGB: 8}}
+
+	be := newFake()
+	r := New(&src{ds: []Desired{{"r1", sp}}}, be, 1, 3)
+	r.Tiers = custom
+	if res, _ := r.Pass(ctx); len(res.Applied) != 1 || len(res.Dead) != 0 {
+		t.Fatalf("operator tier ignored: %+v", res)
+	}
+
+	be = newFake()
+	res, _ := New(&src{ds: []Desired{{"r1", sp}}}, be, 1, 3).Pass(ctx) // built-ins still apply when unset
+	if len(res.Dead) != 1 {
+		t.Fatalf("built-in tiers not used by default: %+v", res)
+	}
+}

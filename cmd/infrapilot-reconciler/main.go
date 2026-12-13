@@ -156,6 +156,7 @@ func run(log *slog.Logger) error {
 	runner.RunWithHeartbeat(ctx, l, func(token uint64) *reconciler.Reconciler {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
+		r.Tiers = svc.Limits().PolicyTiers()
 		return r
 	}, interval, log, hb, obs)
 	return nil

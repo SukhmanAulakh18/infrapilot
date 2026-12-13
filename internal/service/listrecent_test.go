@@ -42,7 +42,7 @@ func TestListRecentWritesNoAuditEntry(t *testing.T) {
 		t.Fatalf("polling wrote %d audit entries", after-before)
 	}
 	// List (used by agents over MCP) is still audited.
-	if _, err := s.List(bg, devOf("acme")); err != nil {
+	if _, _, err := s.List(bg, devOf("acme"), 100); err != nil {
 		t.Fatal(err)
 	}
 	if auditLen(t, s) != before+1 {

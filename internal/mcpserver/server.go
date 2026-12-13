@@ -92,16 +92,21 @@ func view(r service.Request) reqView {
 		Sanitize(r.Spec.Name), len(r.Approvers), r.Needed, next}
 }
 
+// listLimit bounds what an agent is handed in one call.
+const listLimit = 50
+
 type listOut struct {
-	Requests []reqView `json:"requests"`
+	Requests  []reqView `json:"requests"`
+	Truncated bool      `json:"older_requests_omitted,omitempty"`
 }
 
 func (s *srv) list(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, listOut, error) {
 	out := listOut{Requests: []reqView{}}
-	rs, err := s.svc.List(ctx, s.p)
+	rs, truncated, err := s.svc.List(ctx, s.p, listLimit)
 	if err != nil {
 		return nil, out, userErr(err)
 	}
+	out.Truncated = truncated
 	for _, r := range rs {
 		out.Requests = append(out.Requests, view(r))
 	}
@@ -131,17 +136,8 @@ func (s *srv) quota(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.C
 	}
 	out := quotaOut{Tenant: s.p.TenantID, Tier: s.svc.Limits().PolicyTiers()[tier],
 		Note: "fair-share grants need live cluster usage and arrive with the reconciler (Phase 3)"}
-	rs, err := s.svc.List(ctx, s.p)
-	if err != nil {
+	if out.Pending, out.Approved, err = s.svc.ActiveCounts(ctx, s.p.TenantID); err != nil {
 		return nil, quotaOut{}, userErr(err)
-	}
-	for _, r := range rs {
-		switch r.Status {
-		case service.PendingApproval:
-			out.Pending++
-		case service.Approved:
-			out.Approved++
-		}
 	}
 	return nil, out, nil
 }

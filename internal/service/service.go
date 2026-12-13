@@ -11,6 +11,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
@@ -133,7 +134,24 @@ func NewWithStore(st Store, approvalTTL time.Duration) *Service {
 // log writes an audit entry and returns the write error: callers that change
 // state must not report success if the audit write failed.
 func (s *Service) entry(actor, action, target, outcome, reqID, detail string) AuditEntry {
-	return AuditEntry{TS: NormalizeTS(s.now()), Actor: actor, Action: action, Target: target, Outcome: outcome, RequestID: reqID, Detail: detail}
+	return AuditEntry{TS: NormalizeTS(s.now()), Actor: clip(actor), Action: action, Target: clip(target), Outcome: outcome, RequestID: clip(reqID), Detail: clip(detail)}
+}
+
+// maxAuditText bounds each client-influenced audit field. The log is append-only
+// and read in full by the verifier, so one oversized denial would stay forever.
+const maxAuditText = 256
+
+// clip shortens s to maxAuditText bytes on a rune boundary and says how much it
+// dropped, so the entry stays honest about being cut.
+func clip(s string) string {
+	if len(s) <= maxAuditText {
+		return s
+	}
+	cut := maxAuditText
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return fmt.Sprintf("%s...(+%d bytes)", s[:cut], len(s)-cut)
 }
 
 // log records an audit entry that is not tied to a state change (denials, reads).
@@ -211,6 +229,22 @@ func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, erro
 	return pl, nil
 }
 
+// exclusive serialises check-then-write sequences: in this process with a mutex,
+// across replicas with the store's lock when it has one.
+func (s *Service) exclusive(ctx context.Context) (func(), error) {
+	s.submitMu.Lock()
+	sl, ok := s.store.(SubmitLocker)
+	if !ok {
+		return s.submitMu.Unlock, nil
+	}
+	unlock, err := sl.LockSubmit(ctx)
+	if err != nil {
+		s.submitMu.Unlock()
+		return nil, err
+	}
+	return func() { unlock(); s.submitMu.Unlock() }, nil
+}
+
 func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Request) (*Request, error) {
 	spec, err := s.check(ctx, p, "submit", spec)
 	if err != nil {
@@ -218,15 +252,11 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 	}
 	// Check-then-reserve must be atomic, or two requests that each fit could
 	// together overflow the cluster.
-	s.submitMu.Lock()
-	defer s.submitMu.Unlock()
-	if sl, ok := s.store.(SubmitLocker); ok { // cross-replica exclusion
-		unlock, err := sl.LockSubmit(ctx)
-		if err != nil {
-			return nil, err
-		}
-		defer unlock()
+	unlock, err := s.exclusive(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer unlock()
 	pl, err := s.evaluate(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -404,16 +434,38 @@ func (s *Service) VerifyAuditAnchored(ctx context.Context, p rbac.Principal, anc
 	return res, nil
 }
 
-// List returns requests the principal may read (tenant-filtered), oldest first.
-func (s *Service) List(ctx context.Context, p rbac.Principal) ([]Request, error) {
-	out, err := s.readable(ctx, p, 0)
+// List returns the newest `limit` requests the principal may read (tenant-filtered),
+// oldest first, and whether older ones were left out. It is audited: agents use it.
+func (s *Service) List(ctx context.Context, p rbac.Principal, limit int) ([]Request, bool, error) {
+	out, truncated, err := s.ListRecent(ctx, p, limit)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := s.log(ctx, p.Subject, "list", "requests", "allow", "", ""); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return out, nil
+	return out, truncated, nil
+}
+
+// ActiveCounts counts a tenant's pending and approved requests without loading
+// its whole history. The caller must already have authorised reading the tenant.
+func (s *Service) ActiveCounts(ctx context.Context, tenant string) (pending, approved int, err error) {
+	all, err := s.store.ListActive(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, r := range all {
+		if r.Tenant != tenant {
+			continue
+		}
+		switch r.Status {
+		case PendingApproval:
+			pending++
+		case Approved:
+			approved++
+		}
+	}
+	return pending, approved, nil
 }
 
 // readable returns the newest `limit` requests the caller may read (0: all),
@@ -491,6 +543,11 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 	if d := policy.EvaluateWith(spec, s.lim.PolicyTiers()); !d.Allowed { // policy may have tightened since approval
 		return deny("policy", &PolicyError{d})
 	}
+	unlock, err := s.exclusive(ctx) // the "already open" check and the insert must be one step
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	all, err := s.store.ListActive(ctx)
 	if err != nil {
 		return nil, err
