@@ -110,3 +110,45 @@ func TestSecondOpenRequestForTheSameResourceIsRefused(t *testing.T) {
 		t.Fatalf("a different resource must still be accepted: %v", err)
 	}
 }
+
+// Expiry is only written when someone looks at a request. Until then an
+// abandoned request must not hold quota or block the same request being sent again.
+func TestAbandonedPendingRequestStopsCountingAfterItsWindow(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	s.now = func() time.Time { return clock }
+	sp := goodSpec(policy.Dev)
+	first, err := s.Submit(bg, devOf("acme"), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Submit(bg, devOf("acme"), sp); !errors.Is(err, ErrConflict) {
+		t.Fatalf("inside the window a duplicate must conflict: %v", err)
+	}
+	clock = clock.Add(2 * time.Hour)
+	if p, a, _ := s.ActiveCounts(bg, "acme"); p != 0 || a != 0 {
+		t.Fatalf("expired request still counted: pending=%d approved=%d", p, a)
+	}
+	rs, _, _ := s.ListRecent(bg, devOf("acme"), 10)
+	if len(rs) != 1 || rs[0].ID != first.ID || rs[0].Status != Expired {
+		t.Fatalf("list should show it as expired: %+v", rs)
+	}
+	if _, err := s.Submit(bg, devOf("acme"), sp); err != nil {
+		t.Fatalf("resubmitting after expiry: %v", err)
+	}
+}
+
+// A refusal must not reveal that another tenant has a request, or its ID.
+func TestDuplicateCheckNeverCrossesTenants(t *testing.T) {
+	s := New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+	if _, err := s.Submit(bg, devOf("acme"), goodSpec(policy.Dev)); err != nil {
+		t.Fatal(err)
+	}
+	probe := goodSpec(policy.Dev)
+	probe.Tenant = "globex"
+	probe.Name = "acme.orders.events1" // acme's resource name, sent by globex
+	_, err := s.Submit(bg, devOf("globex"), probe)
+	if err == nil || errors.Is(err, ErrConflict) || strings.Contains(err.Error(), "req-") {
+		t.Fatalf("globex learned about acme's request: %v", err)
+	}
+}

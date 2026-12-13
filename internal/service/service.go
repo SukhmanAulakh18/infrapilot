@@ -234,6 +234,26 @@ func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, erro
 	return pl, nil
 }
 
+// active lists the requests that still count: pending ones whose approval window
+// has not elapsed, and approved ones. Expiry is otherwise only recorded when
+// someone looks at a request, so without this an abandoned request would hold
+// quota and capacity, and block a resubmission, for good.
+func (s *Service) active(ctx context.Context) ([]Request, error) {
+	all, err := s.store.ListActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	out := all[:0:0]
+	for _, r := range all {
+		if r.Status == PendingApproval && !now.Before(r.Expires) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 // exclusive serialises check-then-write sequences: in this process with a mutex,
 // across replicas with the store's lock when it has one.
 func (s *Service) exclusive(ctx context.Context) (func(), error) {
@@ -264,12 +284,12 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 	defer unlock()
 	// One open request per resource: a second would never be applied (the
 	// resource exists), would count against quota twice, and would show as drift.
-	open, err := s.store.ListActive(ctx)
+	open, err := s.active(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, o := range open {
-		if o.RepairOf == "" && o.Spec.Type == spec.Type && o.Spec.Name == spec.Name {
+	for _, o := range open { // same tenant only: another tenant's request must stay invisible
+		if o.Tenant == spec.Tenant && o.RepairOf == "" && o.Spec.Type == spec.Type && o.Spec.Name == spec.Name {
 			if lerr := s.log(ctx, p.Subject, "submit", spec.Name, "deny", "", "duplicate of "+o.ID); lerr != nil {
 				return nil, lerr
 			}
@@ -469,7 +489,7 @@ func (s *Service) List(ctx context.Context, p rbac.Principal, limit int) ([]Requ
 // ActiveCounts counts a tenant's pending and approved requests without loading
 // its whole history. The caller must already have authorised reading the tenant.
 func (s *Service) ActiveCounts(ctx context.Context, tenant string) (pending, approved int, err error) {
-	all, err := s.store.ListActive(ctx)
+	all, err := s.active(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -499,8 +519,12 @@ func (s *Service) readable(ctx context.Context, p rbac.Principal, limit int) ([]
 		return nil, err
 	}
 	var out []Request
+	now := s.now()
 	for _, r := range all {
 		if rbac.Authorize(p, rbac.ReadResources, r.Tenant, "") == nil {
+			if r.Status == PendingApproval && !now.Before(r.Expires) {
+				r.Status = Expired // shown as it is; the stored status is updated when someone acts on it
+			}
 			out = append(out, r)
 		}
 	}
@@ -567,7 +591,7 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 		return nil, err
 	}
 	defer unlock()
-	all, err := s.store.ListActive(ctx)
+	all, err := s.active(ctx)
 	if err != nil {
 		return nil, err
 	}
