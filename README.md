@@ -228,7 +228,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 221 unit test results (including subtests) and 32 integration tests across
+Current counts: 226 unit test results (including subtests) and 33 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -268,6 +268,7 @@ cmd/
   infrapilot-mcp/          MCP server exposing agent tools for one identity
   infrapilot-reconciler/   leader-elected reconciler for Kafka, Elasticsearch, Redis
   infrapilot-token/        development-only token issuer
+  infrapilot-tenant/       creates a tenant (or changes its tier) in Postgres
 internal/
   rbac, auth, policy       identity, permissions, platform rules
   service, httpapi         workflow, audit chain, REST handlers

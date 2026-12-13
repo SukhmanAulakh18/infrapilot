@@ -55,6 +55,12 @@ A request failed `MaxAttempts` (5) times and was set aside; it will not retry un
    `ES_URL` unset dead-letters those requests).
 3. Fix the cause, then restart the reconciler to retry, or submit a corrected request.
 
+## unknown-tenant
+Every request for a tenant is refused as "unknown tenant" until the tenant exists in Postgres. Create it
+(or change its tier) with `DATABASE_URL=... infrapilot-tenant -id acme -tier B`. The ID is lowercase letters
+and digits only (no `-`, `.`, `:`), so no tenant's names can overlap another's. A tenant row created
+earlier with such a character is refused too: create a new ID and move its resources.
+
 ## drift
 The live resource differs from what was approved. It is **detected, not auto-repaired**. Someone or
 something changed it outside InfraPilot.
