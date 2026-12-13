@@ -511,3 +511,10 @@ func TestPGActiveAndPagedAuditReads(t *testing.T) {
 		t.Fatalf("stitched %d vs %d", len(stitched), len(all))
 	}
 }
+
+func TestUpsertTenantRefusesAnOverlappableID(t *testing.T) {
+	st := pg(t)
+	if err := st.UpsertTenant(context.Background(), "acme-eu", "B"); err == nil {
+		t.Fatal("acme-eu accepted")
+	}
+}

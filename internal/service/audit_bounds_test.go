@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,5 +77,16 @@ func TestListIsBoundedAndCountsComeFromActiveRequests(t *testing.T) {
 	pending, approved, err := s.ActiveCounts(bg, "acme")
 	if err != nil || pending != 5 || approved != 0 {
 		t.Fatalf("pending=%d approved=%d err=%v", pending, approved, err)
+	}
+}
+
+// A tenant row from before the ID rule must not keep working: "acme-eu" next to
+// "acme" is the overlap the rule exists to prevent.
+func TestTenantWithAnOverlappingIDIsRefused(t *testing.T) {
+	s := New(map[string]string{"acme-eu": "B"}, 3600e9)
+	spec := goodSpec(policy.Dev)
+	spec.Tenant, spec.Name = "acme-eu", "acme-eu-orders"
+	if _, err := s.Submit(bg, devOf("acme-eu"), spec); !errors.Is(err, ErrUnknownTen) {
+		t.Fatalf("want ErrUnknownTen, got %v", err)
 	}
 }

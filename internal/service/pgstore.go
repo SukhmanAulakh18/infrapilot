@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"time"
+
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -137,6 +139,9 @@ func (s *PGStore) Close() { s.pool.Close() }
 
 // UpsertTenant seeds or changes a tenant's tier (an operator action).
 func (s *PGStore) UpsertTenant(ctx context.Context, id, tier string) error {
+	if err := policy.ValidTenantID(id); err != nil {
+		return err
+	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO tenants(id,tier) VALUES($1,$2)
 		ON CONFLICT (id) DO UPDATE SET tier=EXCLUDED.tier`, id, tier)
 	return err

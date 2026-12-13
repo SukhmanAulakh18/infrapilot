@@ -185,6 +185,21 @@ func kafkaCleanup(r Request, _ Tier) []Violation {
 	return []Violation{{"kafka_cleanup", fmt.Sprintf("cleanup.policy %q is not allowed", r.CleanupPolicy), "use delete, compact or compact,delete"}}
 }
 
+// ---- Tenant IDs --------------------------------------------------------
+
+var tenantID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+
+// ValidTenantID reports whether id may be a tenant. Only lowercase letters and
+// digits are allowed, never "-", "." or ":". Those are the separators in Kafka,
+// Elasticsearch and Redis names, so no tenant's prefix can match another's:
+// with tenants "acme" and "acme-eu", "acme-*" would cover "acme-eu-orders".
+func ValidTenantID(id string) error {
+	if !tenantID.MatchString(id) {
+		return fmt.Errorf("tenant id %q must be 1-32 lowercase letters or digits", id)
+	}
+	return nil
+}
+
 // ---- Elasticsearch -----------------------------------------------------
 
 func esNaming(r Request, _ Tier) []Violation {

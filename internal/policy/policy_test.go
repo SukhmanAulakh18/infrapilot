@@ -1,6 +1,9 @@
 package policy
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func goodTopic() Request {
 	return Request{Type: Kafka, Tenant: "acme", Env: Prod, Tier: "B", Name: "acme.orders.events",
@@ -84,5 +87,19 @@ func TestMultipleViolations(t *testing.T) {
 	r.ReplicationFactor, r.MinISR, r.Partitions = 1, 1, 100
 	if n := len(Evaluate(r).Violations); n != 3 {
 		t.Fatalf("want 3 violations, got %d", n)
+	}
+}
+
+func TestTenantIDsCannotBePrefixesOfEachOther(t *testing.T) {
+	for _, ok := range []string{"acme", "globex", "a1", "team42"} {
+		if err := ValidTenantID(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	// Each of these would let one tenant's "<id>-*" cover another's names.
+	for _, bad := range []string{"", "acme-eu", "acme.eu", "acme:eu", "Acme", "acme eu", "acme*", strings.Repeat("a", 33)} {
+		if ValidTenantID(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

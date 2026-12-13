@@ -180,6 +180,11 @@ func (s *Service) check(ctx context.Context, p rbac.Principal, action string, sp
 	if err != nil {
 		return spec, err
 	}
+	// A tenant row from before the ID rule (say "acme-eu") is refused too: its
+	// names could overlap another tenant's.
+	if ok && policy.ValidTenantID(spec.Tenant) != nil {
+		ok = false
+	}
 	if !ok {
 		if lerr := s.log(ctx, p.Subject, action, spec.Name, "deny", "", "unknown tenant"); lerr != nil {
 			return spec, lerr
