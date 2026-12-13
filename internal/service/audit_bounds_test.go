@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 // A denial copies client text into an append-only log; it must stay small.
@@ -150,5 +151,44 @@ func TestDuplicateCheckNeverCrossesTenants(t *testing.T) {
 	_, err := s.Submit(bg, devOf("globex"), probe)
 	if err == nil || errors.Is(err, ErrConflict) || strings.Contains(err.Error(), "req-") {
 		t.Fatalf("globex learned about acme's request: %v", err)
+	}
+}
+
+// A negative size would subtract from the capacity and quota totals that every
+// later request is judged against.
+func TestNegativeFootprintCannotMakeRoomForOthers(t *testing.T) {
+	s := New(map[string]string{"acme": "A", "globex": "A"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+	if _, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", -5)); err == nil {
+		t.Fatal("negative throughput accepted")
+	}
+	// Without the fix that request would have reserved about -8,860 GB, and this one would fit.
+	big := kafkaSpec("globex", 2)
+	if _, err := s.Submit(bg, devOf("globex"), big); err == nil {
+		t.Fatal("a request far beyond the cluster was accepted")
+	}
+}
+
+func TestApprovalAfterTheWindowClosedIsRefusedEvenIfGetWasEarlier(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	clock, calls := t0, 0
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	s.now = func() time.Time {
+		if calls > 0 { // armed: the first look says "still open", every later one says "closed"
+			calls++
+			if calls > 2 {
+				return t0.Add(2 * time.Hour)
+			}
+			return t0.Add(30 * time.Minute)
+		}
+		return clock
+	}
+	r, err := s.Submit(bg, devOf("acme"), goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls = 1
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	if _, err := s.Approve(bg, approver, r.ID); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "window") {
+		t.Fatalf("approved after the window closed: %v", err)
 	}
 }

@@ -388,6 +388,9 @@ func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Re
 		if w.Status != PendingApproval {
 			return fmt.Errorf("%w: request is %s", ErrConflict, w.Status)
 		}
+		if !s.now().Before(w.Expires) { // the window may have closed since get
+			return fmt.Errorf("%w: the approval window has elapsed", ErrConflict)
+		}
 		for _, a := range w.Approvers {
 			if a == p.Subject {
 				return fmt.Errorf("%w: already approved by %s", ErrConflict, a)
