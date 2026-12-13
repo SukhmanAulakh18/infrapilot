@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
@@ -43,6 +44,7 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 	mux.HandleFunc("GET /v1/requests", a.authed(a.list))
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
+	mux.HandleFunc("GET /v1/requests/{id}/history", a.authed(a.history))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
 	mux.HandleFunc("POST /v1/tokens/revoke", a.authed(a.revoke))
@@ -225,6 +227,29 @@ func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusOK, viewOf(*req))
+}
+
+type historyView struct {
+	ID      int       `json:"id"`
+	TS      time.Time `json:"ts"`
+	Actor   string    `json:"actor"`
+	Action  string    `json:"action"`
+	Outcome string    `json:"outcome"`
+	Detail  string    `json:"detail,omitempty"`
+}
+
+// history is the story of one request: who did what to it, oldest first.
+func (a *API) history(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	es, err := a.svc.RequestHistory(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := make([]historyView, 0, len(es))
+	for _, e := range es {
+		out = append(out, historyView{e.ID, e.TS, e.Actor, e.Action, e.Outcome, e.Detail})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) {

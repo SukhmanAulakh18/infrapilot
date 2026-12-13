@@ -518,3 +518,24 @@ func TestUpsertTenantRefusesAnOverlappableID(t *testing.T) {
 		t.Fatal("acme-eu accepted")
 	}
 }
+
+func TestPGAuditForOneRequestIsNewestFirstLimitedAndOrdered(t *testing.T) {
+	st := pg(t)
+	s := NewWithStore(st, time.Hour)
+	ctx := context.Background()
+	r, err := s.Submit(ctx, dev, goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		_ = st.AppendAudit(ctx, AuditEntry{Actor: "system:x", Action: fmt.Sprintf("note%d", i), Target: "t", Outcome: "allow", RequestID: r.ID})
+	}
+	all, err := st.ListAuditForRequest(ctx, r.ID, 0)
+	if err != nil || len(all) != 4 || all[0].Action != "submit" {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+	last2, _ := st.ListAuditForRequest(ctx, r.ID, 2)
+	if len(last2) != 2 || last2[1].Action != "note2" || last2[0].ID >= last2[1].ID {
+		t.Fatalf("limit 2 must give the newest two, oldest first: %+v", last2)
+	}
+}

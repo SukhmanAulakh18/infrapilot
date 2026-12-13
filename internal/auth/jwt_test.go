@@ -174,3 +174,18 @@ func TestEveryIssuedTokenHasAUniqueIDAndTokensWithoutOneAreRejected(t *testing.T
 		t.Fatal("a token without a jti was accepted")
 	}
 }
+
+func TestVerifyMetaReportsWhenTheTokenExpires(t *testing.T) {
+	v, err := NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := v.Issue(Claims{Sub: "dana", Kind: rbac.KindHuman}, 90*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, m, err := v.VerifyMeta(tok)
+	if err != nil || m.Exp.Sub(m.Iat) != 90*time.Minute {
+		t.Fatalf("exp-iat = %v, err %v", m.Exp.Sub(m.Iat), err)
+	}
+}

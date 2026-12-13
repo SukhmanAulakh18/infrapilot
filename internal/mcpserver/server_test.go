@@ -62,7 +62,7 @@ func topic(rf int, name string) map[string]any {
 
 var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 
-// The tool surface is exactly the eight read/propose tools. No approve,
+// The tool surface is exactly these nine read/propose tools. No approve,
 // apply or delete, ever.
 func TestToolSurfaceIsPinned(t *testing.T) {
 	cs := connect(t, newSvc(), agent)
@@ -216,5 +216,55 @@ func TestSanitizeSeesThroughHidingTricks(t *testing.T) {
 	}
 	if Sanitize("acme.orders.events").Suspected {
 		t.Error("a normal name was flagged")
+	}
+}
+
+func TestGuardEndsEveryToolCallOnceTheTokenIsNoLongerGood(t *testing.T) {
+	ctx := context.Background()
+	revoked := false
+	guard := TokenGuard(time.Now().Add(time.Hour), func() bool { return revoked })
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := New(newSvc(), agent, WithGuard(guard)).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close(); ss.Close() })
+	if _, isErr := call(t, cs, "check_quota", map[string]any{}); isErr {
+		t.Fatal("a good token was refused")
+	}
+	revoked = true
+	for _, tool := range ToolNames {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{}})
+		if err == nil && !res.IsError {
+			t.Errorf("%s worked with a revoked token", tool)
+		}
+	}
+	if err := TokenGuard(time.Now().Add(-time.Second), nil)(ctx); err == nil {
+		t.Error("an expired token passed the guard")
+	}
+}
+
+func TestRequestHistoryToolReturnsTheStoryAsUntrustedText(t *testing.T) {
+	svc := newSvc()
+	cs := connect(t, svc, agent)
+	out, isErr := call(t, cs, "submit_request", topic(3, "acme.orders.events"))
+	if isErr {
+		t.Fatalf("submit: %v", out)
+	}
+	id := out["request"].(map[string]any)["id"].(string)
+	h, isErr := call(t, cs, "request_history", map[string]any{"id": id})
+	es, _ := h["entries"].([]any)
+	if isErr || len(es) != 1 || es[0].(map[string]any)["action"] != "submit" {
+		t.Fatalf("history: %v", h)
+	}
+	if _, ok := es[0].(map[string]any)["untrusted_detail"]; !ok {
+		t.Error("detail must be returned in an untrusted_ field")
+	}
+	if _, isErr := call(t, cs, "request_history", map[string]any{"id": "req-9999"}); !isErr {
+		t.Error("unknown id must be an error")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -366,6 +367,31 @@ func (s *Service) Status(ctx context.Context, p rbac.Principal, id string) (*Req
 		return nil, err
 	}
 	return r, nil
+}
+
+// historyLimit bounds what one request's history returns.
+const historyLimit = 200
+
+// RequestHistory is what happened to one request, oldest first. The caller needs
+// the same access as for Status. Only things that happened are shown, plus what
+// the platform itself recorded: refusals of other people probing the id are not
+// part of the request's story and must not reveal who they were.
+func (s *Service) RequestHistory(ctx context.Context, p rbac.Principal, id string) ([]AuditEntry, error) {
+	if _, err := s.Status(ctx, p, id); err != nil {
+		return nil, err
+	}
+	all, err := s.store.ListAuditForRequest(ctx, id, historyLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0:0]
+	for _, e := range all {
+		if e.Outcome == "allow" || strings.HasPrefix(e.Actor, "system:") {
+			e.PrevHash, e.Hash = "", "" // the chain is for auditors; this is a story for the requester
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Request, error) {

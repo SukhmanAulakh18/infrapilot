@@ -35,6 +35,8 @@ type Store interface {
 	// ListAuditAfter returns up to limit entries with id > afterID, oldest first
 	// (limit <= 0: no limit). Walking the chain in batches keeps memory flat.
 	ListAuditAfter(ctx context.Context, afterID, limit int) ([]AuditEntry, error)
+	// ListAuditForRequest returns the newest `limit` entries about one request, oldest first.
+	ListAuditForRequest(ctx context.Context, requestID string, limit int) ([]AuditEntry, error)
 	// ListAuditNewest returns the newest `limit` entries, oldest first.
 	ListAuditNewest(ctx context.Context, limit int) ([]AuditEntry, error)
 	TierOf(ctx context.Context, tenant string) (string, bool, error)
@@ -180,6 +182,21 @@ func (m *MemStore) ListAuditAfter(_ context.Context, afterID, limit int) ([]Audi
 				break
 			}
 		}
+	}
+	return out, nil
+}
+
+func (m *MemStore) ListAuditForRequest(_ context.Context, id string, limit int) ([]AuditEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AuditEntry
+	for _, e := range m.audit {
+		if e.RequestID == id {
+			out = append(out, e)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
 	}
 	return out, nil
 }

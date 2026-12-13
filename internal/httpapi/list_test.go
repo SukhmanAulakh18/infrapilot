@@ -1,9 +1,14 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
@@ -218,5 +223,55 @@ func TestAuditReadIsBoundedAndValidated(t *testing.T) {
 	}
 	if es[0]["id"].(float64) >= es[1]["id"].(float64) {
 		t.Fatal("entries must stay oldest first")
+	}
+}
+
+func TestHistoryEndpointAndRequestIDs(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	globex := e.token("dev-globex", rbac.KindHuman, "globex", rbac.TenantDeveloper)
+	code, body := e.do("POST", "/v1/requests", acme, topic(3))
+	if code != 201 {
+		t.Fatalf("submit: %d %v", code, body)
+	}
+	id := body["id"].(string)
+	c, b := e.raw("GET", "/v1/requests/"+id+"/history", acme)
+	var h []map[string]any
+	_ = json.Unmarshal(b, &h)
+	if c != 200 || len(h) != 1 || h[0]["action"] != "submit" || h[0]["actor"] != "dev-acme" {
+		t.Fatalf("history: %d %s", c, b)
+	}
+	if c, _ := e.raw("GET", "/v1/requests/"+id+"/history", globex); c != 404 {
+		t.Fatalf("another tenant: %d, want 404", c)
+	}
+	if c, _ := e.raw("GET", "/v1/requests/"+id+"/history", ""); c != 401 {
+		t.Fatalf("no token: %d", c)
+	}
+}
+
+func TestAccessLogKeepsGoodIDsReplacesBadOnesAndLogsNoSecrets(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	h := AccessLog(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	do := func(id string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/v1/me?token=sekrit", nil)
+		req.Header.Set("Authorization", "Bearer sekrit-token")
+		if id != "" {
+			req.Header.Set("X-Request-Id", id)
+		}
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+	if got := do("trace-123").Header().Get("X-Request-Id"); got != "trace-123" {
+		t.Errorf("good id replaced: %q", got)
+	}
+	for _, bad := range []string{"", "has space", "line\nbreak", strings.Repeat("a", 65)} {
+		if got := do(bad).Header().Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(got) {
+			t.Errorf("bad id %q gave %q", bad, got)
+		}
+	}
+	if out := buf.String(); strings.Contains(out, "sekrit") || !strings.Contains(out, `"status":204`) || !strings.Contains(out, `"id":"trace-123"`) {
+		t.Errorf("log line: %s", out)
 	}
 }

@@ -60,6 +60,7 @@ type Claims struct {
 type Meta struct {
 	Jti string
 	Iat time.Time
+	Exp time.Time
 }
 
 type Verifier struct {
@@ -286,5 +287,5 @@ func (v *Verifier) VerifyMeta(token string) (rbac.Principal, Meta, error) {
 	default:
 		return rbac.Principal{}, Meta{}, ErrInvalidToken
 	}
-	return rbac.Principal{Subject: c.Sub, Kind: c.Kind, Roles: c.Roles, TenantID: c.Tenant, Envs: c.Envs}, Meta{Jti: c.Jti, Iat: time.Unix(c.Iat, 0)}, nil
+	return rbac.Principal{Subject: c.Sub, Kind: c.Kind, Roles: c.Roles, TenantID: c.Tenant, Envs: c.Envs}, Meta{Jti: c.Jti, Iat: time.Unix(c.Iat, 0), Exp: time.Unix(c.Exp, 0)}, nil
 }

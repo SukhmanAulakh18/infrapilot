@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS audit (
   prev_hash  text NOT NULL DEFAULT '',
   hash       text NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS audit_request_idx ON audit(request_id, id) WHERE request_id <> '';
 CREATE TABLE IF NOT EXISTS revocations (
   id      bigserial PRIMARY KEY,
   kind    text NOT NULL CHECK (kind IN ('jti','subject')),
@@ -338,6 +339,14 @@ func collectAudit(rows pgx.Rows) ([]AuditEntry, error) {
 
 func (s *PGStore) ListAuditAfter(ctx context.Context, afterID, limit int) ([]AuditEntry, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM audit WHERE id > $1 ORDER BY id LIMIT CASE WHEN $2 > 0 THEN $2 END`, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collectAudit(rows)
+}
+
+func (s *PGStore) ListAuditForRequest(ctx context.Context, id string, limit int) ([]AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+auditCols+` FROM (SELECT `+auditCols+` FROM audit WHERE request_id=$1 ORDER BY id DESC LIMIT CASE WHEN $2 > 0 THEN $2 END) newest ORDER BY id`, id, limit)
 	if err != nil {
 		return nil, err
 	}

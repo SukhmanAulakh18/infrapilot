@@ -192,3 +192,28 @@ func TestApprovalAfterTheWindowClosedIsRefusedEvenIfGetWasEarlier(t *testing.T) 
 		t.Fatalf("approved after the window closed: %v", err)
 	}
 }
+
+func TestRequestHistoryTellsTheStoryWithoutLeakingProbes(t *testing.T) {
+	s := New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+	r, err := s.Submit(bg, devOf("acme"), goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	if _, err := s.Approve(bg, approver, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.Status(bg, devOf("globex"), r.ID) // another tenant probes the id: logged as a denial
+	hs, err := s.RequestHistory(bg, devOf("acme"), r.ID)
+	if err != nil || len(hs) != 2 || hs[0].Action != "submit" || hs[1].Action != "approve" {
+		t.Fatalf("history: %+v err %v", hs, err)
+	}
+	for _, h := range hs {
+		if h.Hash != "" || h.PrevHash != "" || strings.Contains(h.Actor, "globex") {
+			t.Fatalf("leaked: %+v", h)
+		}
+	}
+	if _, err := s.RequestHistory(bg, devOf("globex"), r.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another tenant must see not found: %v", err)
+	}
+}
