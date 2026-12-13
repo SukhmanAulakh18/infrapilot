@@ -275,3 +275,22 @@ func TestAccessLogKeepsGoodIDsReplacesBadOnesAndLogsNoSecrets(t *testing.T) {
 		t.Errorf("log line: %s", out)
 	}
 }
+
+func TestQuotaEndpointShowsTheTeamsOwnUsage(t *testing.T) {
+	e := newEnv(t, nil)
+	acme := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	spec := topic(3)
+	spec["expected_mbps"] = 0.5
+	if code, body := e.do("POST", "/v1/requests", acme, spec); code != 201 {
+		t.Fatalf("submit: %d %v", code, body)
+	}
+	c, b := e.raw("GET", "/v1/quota", acme)
+	var q []map[string]any
+	_ = json.Unmarshal(b, &q)
+	if c != 200 || len(q) != 3 || q[0]["resource"] != "kafka_gb" || q[0]["used_gb"].(float64) <= 0 {
+		t.Fatalf("quota: %d %s", c, b)
+	}
+	if c, _ := e.raw("GET", "/v1/quota", ""); c != 401 {
+		t.Fatalf("no token: %d", c)
+	}
+}

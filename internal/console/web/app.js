@@ -103,6 +103,7 @@
 
   function signOut(note) {
     token = null; me = null; clearInterval(timer);
+    document.body.classList.remove('shell');
     $('nav').hidden = true; $('who').hidden = true;
     renderSignIn(note);
   }
@@ -140,7 +141,11 @@
 
   function start() {
     const nav = clear($('nav')); nav.hidden = false;
-    for (const [id, text] of [['requests', 'Requests'], ['new', 'New request']].concat(me.can_read_audit ? [['audit', 'Audit']] : [], [['help', 'How it works']])) nav.append(h('button', { 'data-v': id, text, onclick: () => go(id) }));
+    document.body.classList.add('shell');
+    const item = (id, text) => h('button', { 'data-v': id, text, onclick: () => go(id) });
+    nav.append(h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'));
+    if (me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }), item('audit', 'Audit'));
+    nav.append(h('span', { class: 'group', text: 'Learn' }), item('help', 'How it works'));
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
       h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
@@ -212,7 +217,20 @@
     const legend = h('ul', { class: 'legend' }, parts.map(([l, n], i) => h('li', {}, h('span', { class: 'dot s' + (i + 1), 'aria-hidden': 'true' }), l, h('b', { text: String(n) }))));
     return [bar, legend];
   }
-  function overviewCards(rows) {
+  const poolName = { kafka_gb: 'Kafka storage', es_gb: 'Elasticsearch', redis_gb: 'Redis memory' };
+  function quotaCard(lines) {
+    const pct = (l) => (l.quota_gb > 0 ? Math.round(100 * l.used_gb / l.quota_gb) : 0);
+    const fullest = Math.max(0, ...lines.map(pct));
+    return h('section', { class: 'card', 'aria-label': 'Your team’s room' },
+      h('h2', { text: 'Your team’s room' }), h('p', { class: 'sub', text: 'How much of your quota is reserved?' }),
+      h('div', { class: 'big' }, h('strong', { text: fullest + '%' }), h('span', { text: 'of the fullest quota' })),
+      h('ul', { class: 'quotas' }, lines.map((l) => {
+        const m = h('div', { class: 'meter' + (pct(l) > 100 ? ' over' : ''), role: 'img', 'aria-label': pct(l) + ' percent used' }, h('i'));
+        m.firstChild.style.width = Math.min(pct(l), 100) + '%';
+        return h('li', {}, h('div', { class: 'qrow' }, h('span', { text: poolName[l.resource] || l.resource }), h('span', { class: 'num', text: l.quota_gb > 0 ? l.used_gb + ' of ' + l.quota_gb + ' GB' : 'no quota set' })), l.quota_gb > 0 ? m : null);
+      })));
+  }
+  function overviewCards(rows, quota) {
     const count = (f) => rows.filter(f).length;
     const waiting = count((r) => r.status === 'pending_approval');
     const types = ['kafka_topic', 'es_index', 'redis_namespace'];
@@ -229,7 +247,7 @@
         h('div', { class: 'big' }, h('strong', { text: String(waiting) }), h('span', { text: 'waiting for approval' })),
         stackBar(types.map((t) => [label(t), count((r) => r.spec.type === t)])),
         rows.length ? h('ul', { class: 'recent' }, rows.slice(0, 4).map((r) => h('li', {}, h('div', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + ', ' + r.spec.env })), chip(r.status)))) : null),
-    ];
+    ].concat(quota && quota.length ? [quotaCard(quota)] : []);
   }
 
   // ---------- requests ----------
@@ -272,9 +290,9 @@
     };
     const load = async (quiet) => {
       if (!quiet) { rows = null; draw(); }
-      const r = await api('/v1/requests');
+      const [r, qr] = await Promise.all([api('/v1/requests'), api('/v1/quota')]);
       if (!r.ok) { clear(list).append(errorState(r, () => load())); return; }
-      rows = r.body; clear(overview).append(...overviewCards(rows)); note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
+      rows = r.body; clear(overview).append(...overviewCards(rows, qr.ok ? qr.body : [])); note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
     };
     status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
     clear($('main')).append(

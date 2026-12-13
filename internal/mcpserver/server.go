@@ -157,11 +157,12 @@ func (s *srv) list(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.Ca
 // ---- check_quota ---------------------------------------------------------
 
 type quotaOut struct {
-	Tenant   string      `json:"tenant"`
-	Tier     policy.Tier `json:"tier_limits"`
-	Pending  int         `json:"pending_requests"`
-	Approved int         `json:"approved_requests"`
-	Note     string      `json:"note"`
+	Tenant   string              `json:"tenant"`
+	Tier     policy.Tier         `json:"tier_limits"`
+	Pending  int                 `json:"pending_requests"`
+	Approved int                 `json:"approved_requests"`
+	Usage    []service.QuotaLine `json:"usage_gb"`
+	Note     string              `json:"note"`
 }
 
 func (s *srv) quota(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, quotaOut, error) {
@@ -178,6 +179,9 @@ func (s *srv) quota(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.C
 	out := quotaOut{Tenant: s.p.TenantID, Tier: s.svc.Limits().PolicyTiers()[tier],
 		Note: "counts are your tenant's open requests; use plan_request to see capacity, quota and fair share for a specific spec"}
 	if out.Pending, out.Approved, err = s.svc.ActiveCounts(ctx, s.p.TenantID); err != nil {
+		return nil, quotaOut{}, userErr(err)
+	}
+	if out.Usage, err = s.svc.QuotaUsage(ctx, s.p); err != nil {
 		return nil, quotaOut{}, userErr(err)
 	}
 	return nil, out, nil

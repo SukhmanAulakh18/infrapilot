@@ -41,6 +41,7 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
 	mux.HandleFunc("GET /v1/me", a.authed(a.me))
+	mux.HandleFunc("GET /v1/quota", a.authed(a.quota))
 	mux.HandleFunc("GET /v1/requests", a.authed(a.list))
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
@@ -227,6 +228,16 @@ func (a *API) status(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusOK, viewOf(*req))
+}
+
+// quota is how much of its tier's quota the caller's team has reserved.
+func (a *API) quota(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	q, err := a.svc.QuotaUsage(r.Context(), p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, q)
 }
 
 type historyView struct {

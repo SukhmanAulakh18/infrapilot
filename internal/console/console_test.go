@@ -202,7 +202,7 @@ func TestSignedOutPageExplainsTheProduct(t *testing.T) {
 // bar widths set through the CSSOM (the policy blocks style attributes).
 func TestOverviewCardsUseTheLoadedListAndNoInlineStyle(t *testing.T) {
 	js := get(t, "/console/app.js").Body.String()
-	for _, want := range []string{"overviewCards(rows)", "Where requests stand", "Needs a person", "seg.style.flexGrow"} {
+	for _, want := range []string{"overviewCards(rows, qr.ok", "Where requests stand", "Needs a person", "seg.style.flexGrow"} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %q", want)
 		}

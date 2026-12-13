@@ -217,3 +217,25 @@ func TestRequestHistoryTellsTheStoryWithoutLeakingProbes(t *testing.T) {
 		t.Fatalf("another tenant must see not found: %v", err)
 	}
 }
+
+func TestQuotaUsageCountsOnlyTheCallersOpenRequests(t *testing.T) {
+	s := New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+	mine, theirs := kafkaSpec("acme", 0.5), kafkaSpec("globex", 0.5)
+	for _, sp := range []policy.Request{mine, theirs} {
+		if _, err := s.Submit(bg, devOf(sp.Tenant), sp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, want, _ := footprint(mine)
+	lines, err := s.QuotaUsage(bg, devOf("acme"))
+	if err != nil || len(lines) != 3 || lines[0].Resource != "kafka_gb" {
+		t.Fatalf("lines %+v err %v", lines, err)
+	}
+	if lines[0].UsedGB != round1(want) || lines[0].QuotaGB <= 0 || lines[1].UsedGB != 0 {
+		t.Fatalf("kafka used %v quota %v, want used %v (globex's request must not count)", lines[0].UsedGB, lines[0].QuotaGB, round1(want))
+	}
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	if l, err := s.QuotaUsage(bg, approver); err != nil || len(l) != 0 {
+		t.Fatalf("a caller without a team gets an empty list: %v %v", l, err)
+	}
+}

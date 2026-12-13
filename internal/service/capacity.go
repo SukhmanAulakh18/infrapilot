@@ -9,6 +9,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/cost"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
 // ClusterState is what the platform currently has and uses, in GB. A zero
@@ -187,3 +188,48 @@ func costFor(sp policy.Request, kind resKind, gb float64, p cost.Prices) cost.Li
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+// QuotaLine is how much of one pool a team holds against its tier's quota.
+type QuotaLine struct {
+	Resource string  `json:"resource"`
+	QuotaGB  float64 `json:"quota_gb"`
+	UsedGB   float64 `json:"used_gb"`
+}
+
+// QuotaUsage is the caller's team's reserved storage in each pool (pending and
+// approved requests count, as in plan and submit) next to its tier's quota. A
+// caller without a team, such as an approver, gets an empty list.
+func (s *Service) QuotaUsage(ctx context.Context, p rbac.Principal) ([]QuotaLine, error) {
+	if p.TenantID == "" {
+		return []QuotaLine{}, nil
+	}
+	if err := rbac.Authorize(p, rbac.ReadResources, p.TenantID, ""); err != nil {
+		return nil, err
+	}
+	tier, ok, err := s.store.TierOf(ctx, p.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrNotFound
+	}
+	all, err := s.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used := map[resKind]float64{}
+	for _, r := range all {
+		if r.Tenant != p.TenantID || r.RepairOf != "" || (r.Status != PendingApproval && r.Status != Approved) {
+			continue
+		}
+		if k, g, _ := footprint(r.Spec); k != "" {
+			used[k] += g
+		}
+	}
+	q := s.lim.Tiers[tier].Quota
+	out := []QuotaLine{}
+	for _, k := range []resKind{kafkaRes, esRes, redisRes} {
+		out = append(out, QuotaLine{Resource: string(k), QuotaGB: quotaOf(q, k), UsedGB: round1(used[k])})
+	}
+	return out, nil
+}
