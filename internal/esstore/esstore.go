@@ -147,7 +147,8 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	var doc struct {
 		Templates []struct {
 			T struct {
-				Patterns []string `json:"index_patterns"`
+				Patterns []string       `json:"index_patterns"`
+				Meta     map[string]any `json:"_meta"`
 				Template struct {
 					Settings map[string]any `json:"settings"`
 				} `json:"template"`
@@ -161,6 +162,11 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	var out []string
 	if got := strings.Join(doc.Templates[0].T.Patterns, ","); got != d.Spec.Name {
 		out = append(out, fmt.Sprintf("index_patterns: approved %q, live %q", d.Spec.Name, got))
+	}
+	for k, w := range map[string]string{"request_id": d.ID, "tenant": d.Spec.Tenant} {
+		if got, _ := doc.Templates[0].T.Meta[k].(string); got != w {
+			out = append(out, fmt.Sprintf("_meta.%s: approved %q, live %q", k, w, got))
+		}
 	}
 	want := map[string]string{
 		"index.number_of_shards":   fmt.Sprint(shards(d.Spec)),

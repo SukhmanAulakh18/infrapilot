@@ -191,6 +191,22 @@ func TestFlattenHandlesNestedStringSettingsFromARealCluster(t *testing.T) {
 	}
 }
 
+func TestDriftReportsATemplateHandedToAnotherRequestOrTenant(t *testing.T) {
+	b, f, _ := setup(t)
+	d := reconciler.Desired{ID: "req-9", Spec: esSpec("acme-logs-*")}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	f.templates["ip-acme-logs"]["_meta"] = map[string]any{"managed_by": "infrapilot", "request_id": "req-1", "tenant": "globex"}
+	diffs, err := b.Drift(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := strings.Join(diffs, "|"); !strings.Contains(j, "_meta.request_id") || !strings.Contains(j, "_meta.tenant") || len(diffs) != 2 {
+		t.Fatalf("want request_id and tenant drift, got %v", diffs)
+	}
+}
+
 func TestDriftOnMissingTemplateIsAnErrorNotACleanBill(t *testing.T) {
 	b, _, _ := setup(t)
 	if diffs, err := b.Drift(ctx, reconciler.Desired{ID: "x", Spec: esSpec("nope-*")}); err == nil {
