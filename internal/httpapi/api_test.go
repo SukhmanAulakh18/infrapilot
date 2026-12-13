@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,8 +69,11 @@ func (e *env) do(method, path, tok string, body any) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
+// topicSeq gives each test request its own resource name (one open request per resource).
+var topicSeq atomic.Int64
+
 func topic(rf int) map[string]any {
-	return map[string]any{"type": "kafka_topic", "tenant": "acme", "env": "prod", "name": "acme.orders.events",
+	return map[string]any{"type": "kafka_topic", "tenant": "acme", "env": "prod", "name": fmt.Sprintf("acme.orders.events%d", topicSeq.Add(1)),
 		"partitions": 12, "replication_factor": rf, "min_isr": 2, "retention_days": 7, "cleanup_policy": "delete"}
 }
 

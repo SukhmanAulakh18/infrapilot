@@ -56,7 +56,7 @@ func TestPGWorkflowEndToEnd(t *testing.T) {
 	// survives a "restart": a brand-new service over the same database
 	s2 := NewWithStore(st, time.Hour)
 	again, err := s2.Status(ctx, dev, r.ID)
-	if err != nil || again.Status != Approved || again.Spec.Name != "acme.orders.events" {
+	if err != nil || again.Status != Approved || again.Spec.Name != r.Spec.Name {
 		t.Fatalf("after restart: %+v %v", again, err)
 	}
 }

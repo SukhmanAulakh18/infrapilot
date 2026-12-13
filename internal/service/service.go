@@ -262,6 +262,20 @@ func (s *Service) Submit(ctx context.Context, p rbac.Principal, spec policy.Requ
 		return nil, err
 	}
 	defer unlock()
+	// One open request per resource: a second would never be applied (the
+	// resource exists), would count against quota twice, and would show as drift.
+	open, err := s.store.ListActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range open {
+		if o.RepairOf == "" && o.Spec.Type == spec.Type && o.Spec.Name == spec.Name {
+			if lerr := s.log(ctx, p.Subject, "submit", spec.Name, "deny", "", "duplicate of "+o.ID); lerr != nil {
+				return nil, lerr
+			}
+			return nil, fmt.Errorf("%w: request %s already covers %s %q", ErrConflict, o.ID, spec.Type, spec.Name)
+		}
+	}
 	pl, err := s.evaluate(ctx, spec)
 	if err != nil {
 		return nil, err

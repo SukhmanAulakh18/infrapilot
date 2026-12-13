@@ -12,7 +12,7 @@ import (
 )
 
 func goodSpec(env policy.Env) policy.Request {
-	return policy.Request{Type: policy.Kafka, Tenant: "acme", Env: env, Name: "acme.orders.events",
+	return policy.Request{Type: policy.Kafka, Tenant: "acme", Env: env, Name: fmt.Sprintf("acme.orders.events%d", specSeq.Add(1)),
 		Partitions: 6, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete"}
 }
 

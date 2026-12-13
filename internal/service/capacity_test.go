@@ -1,6 +1,8 @@
 package service
 
 import (
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,8 +13,12 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
+// specSeq gives every test request its own resource name: one open request per
+// resource is the rule, and most tests need many requests, not the rule.
+var specSeq atomic.Int64
+
 func kafkaSpec(tenant string, mbps float64) policy.Request {
-	return policy.Request{Type: policy.Kafka, Tenant: tenant, Env: policy.Prod, Name: tenant + ".orders.events",
+	return policy.Request{Type: policy.Kafka, Tenant: tenant, Env: policy.Prod, Name: fmt.Sprintf("%s.orders.events%d", tenant, specSeq.Add(1)),
 		Partitions: 6, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete", ExpectedMBps: mbps}
 }
 

@@ -90,3 +90,23 @@ func TestTenantWithAnOverlappingIDIsRefused(t *testing.T) {
 		t.Fatalf("want ErrUnknownTen, got %v", err)
 	}
 }
+
+// A second open request for the same resource would never be applied and would
+// count against the quota twice.
+func TestSecondOpenRequestForTheSameResourceIsRefused(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, 3600e9)
+	sp := goodSpec(policy.Dev)
+	first, err := s.Submit(bg, devOf("acme"), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.Partitions += 2
+	if _, err := s.Submit(bg, devOf("acme"), sp); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), first.ID) {
+		t.Fatalf("want conflict naming %s, got %v", first.ID, err)
+	}
+	other := goodSpec(policy.Dev)
+	other.Name = "acme.orders.other"
+	if _, err := s.Submit(bg, devOf("acme"), other); err != nil {
+		t.Fatalf("a different resource must still be accepted: %v", err)
+	}
+}
