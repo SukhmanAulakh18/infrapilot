@@ -63,7 +63,8 @@ earlier with such a character is refused too: create a new ID and move its resou
 
 ## drift
 The live resource differs from what was approved. It is **detected, not auto-repaired**. Someone or
-something changed it outside InfraPilot.
+something changed it outside InfraPilot. It is noticed on the next full sweep (every `FULL_SWEEP_EVERY`
+passes, about 5 minutes by default); the drift gauge keeps its value between sweeps.
 1. `kubectl logs -l app=infrapilot-reconciler | grep DRIFT` lists the request and each difference.
 2. If the live value is the intended one, submit a new request that says so. If the approved value
    is right, `POST /v1/requests/{id}/repair`; it needs the same approvals as the original (two humans for prod).

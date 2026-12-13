@@ -107,6 +107,7 @@ type Result struct {
 	Failed   []string
 	Dead     []Dead
 	Fenced   bool // this instance was superseded and stopped
+	Full     bool // every resource was checked this pass, so Drifted is the complete list
 }
 
 type Reconciler struct {
@@ -118,14 +119,22 @@ type Reconciler struct {
 	// Tiers is the tier table the policy re-check uses. It must be the one the API
 	// approved requests under; nil means the built-in tiers.
 	Tiers map[string]policy.Tier
+	// FullEvery is how often a pass looks at every resource: whether it still
+	// exists and whether it drifted. Passes in between only handle resources not
+	// yet confirmed to exist, so steady-state load on the platform is one full
+	// sweep per FullEvery passes, not per pass. 0 or 1 means every pass is full.
+	// The first pass of a new leader is always full.
+	FullEvery int
 
 	attempts map[string]int
 	dead     map[string]bool
+	known    map[string]bool // confirmed to exist since the last full pass
+	passes   int
 }
 
 func New(src Source, be Backend, token uint64, maxAttempts int) *Reconciler {
 	return &Reconciler{Src: src, Be: be, Token: token, MaxAttempts: maxAttempts,
-		attempts: map[string]int{}, dead: map[string]bool{}}
+		attempts: map[string]int{}, dead: map[string]bool{}, known: map[string]bool{}}
 }
 
 // Pass runs one reconciliation. Failures of individual requests do not stop
@@ -137,11 +146,20 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		return res, fmt.Errorf("list approved: %w", err)
 	}
 	sort.Slice(want, func(i, j int) bool { return want[i].ID < want[j].ID })
+	full := r.FullEvery <= 1 || r.passes%r.FullEvery == 0
+	r.passes++
+	if full {
+		clear(r.known)
+	}
+	res.Full = full
 	for _, d := range want {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
 		if r.dead[d.ID] {
+			continue
+		}
+		if r.known[d.ID] {
 			continue
 		}
 		has, err := r.Be.Has(ctx, d)
@@ -150,6 +168,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			continue
 		}
 		if has {
+			r.known[d.ID] = true
 			res.Existing++
 			if dd, ok := r.Be.(DriftDetector); ok {
 				if diffs, err := dd.Drift(ctx, d); err == nil && len(diffs) > 0 {
@@ -165,6 +184,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		switch err := r.Be.Apply(ctx, r.Token, d); {
 		case err == nil:
 			res.Applied = append(res.Applied, d.ID)
+			r.known[d.ID] = true
 			delete(r.attempts, d.ID)
 		case errors.Is(err, ErrStaleToken):
 			res.Fenced = true

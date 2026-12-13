@@ -215,3 +215,45 @@ func TestPolicyRecheckUsesTheOperatorsTiers(t *testing.T) {
 		t.Fatalf("built-in tiers not used by default: %+v", res)
 	}
 }
+
+type countingBackend struct {
+	*fake
+	has int
+}
+
+func (c *countingBackend) Has(ctx context.Context, d Desired) (bool, error) {
+	c.has++
+	return c.fake.Has(ctx, d)
+}
+
+// Between full sweeps a confirmed resource costs the platform nothing; a new
+// one is still created at once; a resource deleted by hand comes back at the
+// next full sweep.
+func TestOnlyEveryNthPassChecksResourcesAlreadyConfirmed(t *testing.T) {
+	be := &countingBackend{fake: newFake()}
+	s := &src{ds: []Desired{{ID: "a", Spec: good("acme.orders.a")}, {ID: "b", Spec: good("acme.orders.b")}}}
+	r := New(s, be, 1, 3)
+	r.FullEvery = 3
+	pass := func() Result {
+		t.Helper()
+		res, err := r.Pass(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := pass(); !res.Full || len(res.Applied) != 2 || be.has != 2 {
+		t.Fatalf("pass 1: full=%v applied=%v has=%d", res.Full, res.Applied, be.has)
+	}
+	if res := pass(); res.Full || be.has != 2 {
+		t.Fatalf("pass 2 must not ask the platform about confirmed resources: full=%v has=%d", res.Full, be.has)
+	}
+	s.ds = append(s.ds, Desired{ID: "c", Spec: good("acme.orders.c")})
+	if res := pass(); res.Full || len(res.Applied) != 1 || be.has != 3 {
+		t.Fatalf("pass 3: a new resource is created at once: full=%v applied=%v has=%d", res.Full, res.Applied, be.has)
+	}
+	delete(be.fake.res, "a") // deleted by hand
+	if res := pass(); !res.Full || len(res.Applied) != 1 || res.Applied[0] != "a" {
+		t.Fatalf("pass 4 (full) must notice and recreate a: %+v", res)
+	}
+}

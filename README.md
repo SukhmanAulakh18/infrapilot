@@ -178,6 +178,7 @@ Configuration is environment only. Secrets are never flags.
 | `KAFKA_BROKERS` | reconciler | Comma-separated brokers. Kafka requests dead-letter if unset. |
 | `ES_URL`, `ES_API_KEY` | reconciler | Elasticsearch endpoint and optional API key. |
 | `RECONCILE_INTERVAL`, `INSTANCE_ID` | reconciler | Default `15s` and `hostname-pid`. |
+| `FULL_SWEEP_EVERY` | reconciler | Default `20`. Every Nth pass checks that each approved resource still exists and has not drifted; the passes in between only create new ones. So a deleted or drifted resource is noticed within `20 × 15s`, about 5 minutes. |
 
 ## Architecture
 

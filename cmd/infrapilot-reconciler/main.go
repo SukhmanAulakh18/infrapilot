@@ -9,6 +9,7 @@
 //	ES_URL, ES_API_KEY   Elasticsearch base URL / API key; ES requests dead-letter if unset
 //	LIMITS_FILE          JSON of tier caps, quotas, capacity, prices (same file as the API)
 //	RECONCILE_INTERVAL   default 15s
+//	FULL_SWEEP_EVERY     default 20: every Nth pass checks that each resource still exists and has not drifted (the other passes only create new ones)
 //	INSTANCE_ID          default hostname-pid
 //	HEALTH_ADDR          default 0.0.0.0:8081; GET /healthz is 200 while the loop makes progress
 package main
@@ -21,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -95,6 +97,13 @@ func run(log *slog.Logger) error {
 		log.Info("backend enabled", "type", "elasticsearch")
 	}
 
+	fullEvery := 20 // 5 minutes at the default interval
+	if v := os.Getenv("FULL_SWEEP_EVERY"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
+			fullEvery = n
+		}
+	}
+
 	id := os.Getenv("INSTANCE_ID")
 	if id == "" {
 		h, _ := os.Hostname()
@@ -137,7 +146,10 @@ func run(log *slog.Logger) error {
 				reg.Add("infrapilot_reconciler_fenced_total", 1)
 			}
 			// State, not events: how many approved resources differ from their approval right now.
-			reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
+			// Only a full pass sees every resource; the gauge keeps its value between them.
+			if r.Full {
+				reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
+			}
 			reg.SetGauge("infrapilot_reconciler_last_pass_timestamp_seconds", float64(time.Now().Unix()))
 		},
 	}
@@ -157,6 +169,7 @@ func run(log *slog.Logger) error {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
 		r.Tiers = svc.Limits().PolicyTiers()
+		r.FullEvery = fullEvery
 		return r
 	}, interval, log, hb, obs)
 	return nil
