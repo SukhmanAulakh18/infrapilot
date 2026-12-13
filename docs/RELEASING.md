@@ -44,11 +44,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:143eca0da780b3bc4117cd4aa9239d51c10b7034298bba090fe853daef681e45   # API, v0.3.9
-# reconciler v0.3.9: ...@sha256:015f4a73fbfb19345c2e4ba3dce9be898093422d4904efcf1038d43fc1198303
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:a01139a7ef21be1fdc77968455299f82dd00ea589b08d3aa716715ff5f7767e7   # API, v0.3.10
+# reconciler v0.3.10: ...@sha256:ce567e0f232d66bf022f9b1f1d043314a0baa001a9c8b8a820fb4892097bcaa6
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.9 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.10 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions. `v0.3.6` fixes the reconciler's policy re-check (it now uses the limits file's tiers), clips client text in audit entries, bounds the agent list and quota reads, and makes repair requests atomic. `v0.3.7` limits tenant IDs to lowercase letters and digits so tenants cannot overlap in Elasticsearch names, and reports Elasticsearch template ownership drift. `v0.3.8` refuses a second open request for the same resource, checks every approved resource only on every 20th reconciler pass (`FULL_SWEEP_EVERY`), and makes the audit self-check incremental. `v0.3.9` stops expired requests counting against quota and capacity, keeps the duplicate check inside the tenant, and records dead-lettered requests in the audit log.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions. `v0.3.6` fixes the reconciler's policy re-check (it now uses the limits file's tiers), clips client text in audit entries, bounds the agent list and quota reads, and makes repair requests atomic. `v0.3.7` limits tenant IDs to lowercase letters and digits so tenants cannot overlap in Elasticsearch names, and reports Elasticsearch template ownership drift. `v0.3.8` refuses a second open request for the same resource, checks every approved resource only on every 20th reconciler pass (`FULL_SWEEP_EVERY`), and makes the audit self-check incremental. `v0.3.9` stops expired requests counting against quota and capacity, keeps the duplicate check inside the tenant, and records dead-lettered requests in the audit log. `v0.3.10` refuses negative sizes (which could free up capacity for other requests) and impossible Kafka replication settings in every environment, cleans agent-facing text before looking for injection phrases, and re-checks the approval window inside the approval lock.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
