@@ -58,7 +58,7 @@ func (m *Memory) Allow(_ context.Context, key string, cost int) (bool, error) {
 
 // Script is the atomic token bucket. KEYS[1]=bucket key.
 // ARGV: rate (tokens/s), burst, now (ms), cost. Returns 1 if allowed, else 0.
-// NOT yet exercised against a real Redis; Phase 3 integration tests must.
+// Exercised against a real Redis by internal/redisstore/redis_integration_test.go.
 const Script = `
 local rate  = tonumber(ARGV[1])
 local burst = tonumber(ARGV[2])
