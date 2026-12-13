@@ -6,6 +6,7 @@ package policy
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -98,11 +99,11 @@ func EvaluateWith(r Request, tiers map[string]Tier) Decision {
 	var rules []Rule
 	switch r.Type {
 	case Kafka:
-		rules = []Rule{forbiddenOps, kafkaNaming, kafkaDurability, kafkaLimits, kafkaCleanup}
+		rules = []Rule{forbiddenOps, nonNegative, kafkaNaming, kafkaShape, kafkaDurability, kafkaLimits, kafkaCleanup}
 	case ES:
-		rules = []Rule{forbiddenOps, esNaming, esSizing, esAccess}
+		rules = []Rule{forbiddenOps, nonNegative, esNaming, esSizing, esAccess}
 	case Redis:
-		rules = []Rule{forbiddenOps, redisNaming, redisMemory, redisCommands}
+		rules = []Rule{forbiddenOps, nonNegative, redisNaming, redisMemory, redisCommands}
 	default:
 		return deny(Violation{"unknown_type", fmt.Sprintf("resource type %q is not supported", r.Type), "use kafka_topic, es_index or redis_namespace"})
 	}
@@ -136,6 +137,22 @@ func forbiddenOps(r Request, _ Tier) []Violation {
 	return nil
 }
 
+// nonNegative refuses sizes below zero. Capacity, quota and cost add every open
+// request's footprint, so one request with a negative size would subtract from
+// the totals and let others over-subscribe the cluster.
+func nonNegative(r Request, _ Tier) []Violation {
+	var vs []Violation
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{{"expected_mbps", r.ExpectedMBps}, {"expected_storage_gb", r.ExpectedStorageGB}, {"replicas", float64(r.Replicas)}, {"max_memory_gb", r.MaxMemoryGB}} {
+		if f.v < 0 || math.IsNaN(f.v) || math.IsInf(f.v, 0) {
+			vs = append(vs, Violation{"invalid_number", fmt.Sprintf("%s must be zero or more, got %v", f.name, f.v), "use a non-negative number"})
+		}
+	}
+	return vs
+}
+
 // ---- Kafka -------------------------------------------------------------
 
 // <tenant>.<domain>.<name>, lowercase, digits, dash.
@@ -147,6 +164,19 @@ func kafkaNaming(r Request, _ Tier) []Violation {
 		return []Violation{{"kafka_naming", fmt.Sprintf("topic %q must match <tenant>.<domain>.<name>", r.Name), fmt.Sprintf("rename to %s.<domain>.<name>", r.Tenant)}}
 	}
 	return nil
+}
+
+// kafkaShape: the broker rejects a replication factor below 1 and a min.insync.replicas
+// outside 1..replication factor, in every environment, so the request would only
+// fail later in the reconciler.
+func kafkaShape(r Request, _ Tier) []Violation {
+	var vs []Violation
+	if r.ReplicationFactor < 1 {
+		vs = append(vs, Violation{"kafka_replication", fmt.Sprintf("replication factor %d is below 1", r.ReplicationFactor), "set replication factor to at least 1"})
+	} else if r.MinISR < 1 || r.MinISR > r.ReplicationFactor {
+		vs = append(vs, Violation{"kafka_min_isr", fmt.Sprintf("min.insync.replicas %d must be between 1 and the replication factor (%d)", r.MinISR, r.ReplicationFactor), "set min.insync.replicas between 1 and the replication factor"})
+	}
+	return vs
 }
 
 func kafkaDurability(r Request, _ Tier) []Violation {

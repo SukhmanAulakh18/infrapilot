@@ -103,3 +103,38 @@ func TestTenantIDsCannotBePrefixesOfEachOther(t *testing.T) {
 		}
 	}
 }
+
+func TestNegativeSizesAreRefused(t *testing.T) {
+	topic := goodTopic()
+	topic.ExpectedMBps = -5
+	idx := goodIndex()
+	idx.ExpectedStorageGB = -100
+	idx2 := goodIndex()
+	idx2.Replicas = -1
+	idx2.Env = Dev
+	for name, r := range map[string]Request{"kafka throughput": topic, "es storage": idx, "es replicas": idx2} {
+		d := Evaluate(r)
+		found := false
+		for _, v := range d.Violations {
+			found = found || v.Code == "invalid_number"
+		}
+		if d.Allowed || !found {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
+func TestKafkaShapeIsCheckedInEveryEnvironment(t *testing.T) {
+	for name, tc := range map[string][2]int{"rf zero": {0, 1}, "isr above rf": {2, 3}, "isr zero": {3, 0}} {
+		r := goodTopic()
+		r.Env, r.ReplicationFactor, r.MinISR = Dev, tc[0], tc[1]
+		if d := Evaluate(r); d.Allowed {
+			t.Errorf("%s allowed", name)
+		}
+	}
+	ok := goodTopic()
+	ok.Env, ok.ReplicationFactor, ok.MinISR = Dev, 2, 2
+	if d := Evaluate(ok); !d.Allowed {
+		t.Errorf("rf 2 isr 2 in dev refused: %+v", d)
+	}
+}
