@@ -44,11 +44,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:f3397d18d0ade35cb3f975df491f6cfef1ec9667033b88876ece54f74d9afe0b   # API, v0.3.5
-# reconciler v0.3.5: ...@sha256:a01b3664d835306a97c35ec44983801521d8eaef01a04e495de7f3dd2972534e
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:ad51931d45d30627b24c0d80630c67683faa3e73c688b88b4b439973a81d1187   # API, v0.3.6
+# reconciler v0.3.6: ...@sha256:dba01fdcb08316f480a12c1e1be1d1900407bba71c802a2edb1dca8a707fa9cd
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.5 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.6 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions. `v0.3.6` fixes the reconciler's policy re-check (it now uses the limits file's tiers), clips client text in audit entries, bounds the agent list and quota reads, and makes repair requests atomic.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
