@@ -44,11 +44,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:a01139a7ef21be1fdc77968455299f82dd00ea589b08d3aa716715ff5f7767e7   # API, v0.3.10
-# reconciler v0.3.10: ...@sha256:ce567e0f232d66bf022f9b1f1d043314a0baa001a9c8b8a820fb4892097bcaa6
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:2bd8f505e94e32a529470ff355bf3f92d0027ebb6c7a29696e5284c1d4045229   # API, v0.3.11
+# reconciler v0.3.11: ...@sha256:486e1efe5a0fe1533c8e015ad923c826c25cc6db20439f3e451b8f033abfdab7
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.10 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.11 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions. `v0.3.6` fixes the reconciler's policy re-check (it now uses the limits file's tiers), clips client text in audit entries, bounds the agent list and quota reads, and makes repair requests atomic. `v0.3.7` limits tenant IDs to lowercase letters and digits so tenants cannot overlap in Elasticsearch names, and reports Elasticsearch template ownership drift. `v0.3.8` refuses a second open request for the same resource, checks every approved resource only on every 20th reconciler pass (`FULL_SWEEP_EVERY`), and makes the audit self-check incremental. `v0.3.9` stops expired requests counting against quota and capacity, keeps the duplicate check inside the tenant, and records dead-lettered requests in the audit log. `v0.3.10` refuses negative sizes (which could free up capacity for other requests) and impossible Kafka replication settings in every environment, cleans agent-facing text before looking for injection phrases, and re-checks the approval window inside the approval lock.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions. `v0.3.6` fixes the reconciler's policy re-check (it now uses the limits file's tiers), clips client text in audit entries, bounds the agent list and quota reads, and makes repair requests atomic. `v0.3.7` limits tenant IDs to lowercase letters and digits so tenants cannot overlap in Elasticsearch names, and reports Elasticsearch template ownership drift. `v0.3.8` refuses a second open request for the same resource, checks every approved resource only on every 20th reconciler pass (`FULL_SWEEP_EVERY`), and makes the audit self-check incremental. `v0.3.9` stops expired requests counting against quota and capacity, keeps the duplicate check inside the tenant, and records dead-lettered requests in the audit log. `v0.3.10` refuses negative sizes (which could free up capacity for other requests) and impossible Kafka replication settings in every environment, cleans agent-facing text before looking for injection phrases, and re-checks the approval window inside the approval lock. `v0.3.11` runs the MCP server on the real database with its token re-checked before every call, adds request history (REST, MCP tool and console panel), and logs every API request with an `X-Request-Id`.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
