@@ -44,11 +44,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:aeb52c84270221dfaa12a42e024c46f5e474a63f3fceb3f42e12477eb216e764   # API, v0.3.4
-# reconciler v0.3.4: ...@sha256:ff84331a574d88447b585f19158fa93f808d7c7019f363b16328de197640cb07
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:f3397d18d0ade35cb3f975df491f6cfef1ec9667033b88876ece54f74d9afe0b   # API, v0.3.5
+# reconciler v0.3.5: ...@sha256:a01b3664d835306a97c35ec44983801521d8eaef01a04e495de7f3dd2972534e
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.4 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.5 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
@@ -71,7 +71,7 @@ Releases before v0.3.1 have no SBOM.
 
 - The MCP server has no image (it is run per agent session, not deployed).
 - `v0.1.0` and `v0.2.0` carry only the API image; `v0.2.1` has both but its reconciler has no health
-  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log.
+  endpoint. Use `v0.2.2` or later; `v0.3.0` adds `LIMITS_FILE`; `v0.3.1` adds the SBOM, pinned bases and reconciler metrics; `v0.3.2` adds the web console and request journeys; `v0.3.3` stops the console's polling from writing audit entries; `v0.3.4` bounds the reads of requests and the audit log; `v0.3.5` is the same code built with updated actions.
 - The base images (`golang:1.27-alpine`, `distroless/static`) are referenced by tag, not digest, so
   two builds of the same commit can differ when a base image is updated.
 - No SBOM is attached.
