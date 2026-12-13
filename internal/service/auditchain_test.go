@@ -159,3 +159,43 @@ func TestApprovedSourceOnlyReturnsApprovedAndReattachesTier(t *testing.T) {
 		t.Errorf("tier not re-attached: %q", got[0].Spec.Tier)
 	}
 }
+
+func TestAuditWatcherIsQuietAndIncremental(t *testing.T) {
+	m := NewMemStore(map[string]string{"acme": "B"})
+	s := NewWithStore(m, time.Hour)
+	add := func() {
+		t.Helper()
+		if err := m.AppendAudit(bg, AuditEntry{Actor: "a", Action: "x", Target: "t", Outcome: "allow"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		add()
+	}
+	w := s.NewAuditWatcher()
+	res, err := w.Check(bg, nil, true)
+	if err != nil || !res.OK || res.Count != 4 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if res, _ = w.Check(bg, nil, false); !res.OK || res.Count != 4 || auditLen(t, s) != 4 {
+		t.Fatalf("a good check must not write to the log: %+v, %d entries", res, auditLen(t, s))
+	}
+	add()
+	if res, _ = w.Check(bg, nil, false); !res.OK || res.Count != 5 {
+		t.Fatalf("incremental check missed the new entry: %+v", res)
+	}
+	// An edit to an old entry is found by the next full check, not the incremental one.
+	m.mu.Lock()
+	m.audit[1].Actor = "mallory"
+	m.mu.Unlock()
+	if res, _ = w.Check(bg, nil, false); !res.OK {
+		t.Fatalf("incremental check should not re-read old entries: %+v", res)
+	}
+	res, _ = w.Check(bg, nil, true)
+	if res.OK || res.FirstBad != 1 {
+		t.Fatalf("full check missed the edit: %+v", res)
+	}
+	if last := m.audit[len(m.audit)-1]; last.Action != "audit.verify" || last.Outcome != "deny" {
+		t.Errorf("broken chain not recorded: %+v", last)
+	}
+}

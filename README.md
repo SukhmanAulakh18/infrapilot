@@ -77,7 +77,7 @@ carries a concrete, actionable fix.
 | **Decisions are deterministic** | Policy, capacity, fair share and incident triage are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
 | **Level-triggered reconciliation** | The reconciler compares desired and actual state on every pass and holds no memory it depends on, so crashes and restarts converge. |
 | **Fenced writes** | Leadership is a Redis lock that issues monotonically increasing fencing tokens; backends reject writes from stale leaders. |
-| **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server re-verifies the chain every five minutes and alerts if it breaks. |
+| **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server checks new entries every five minutes and re-reads the whole chain every hour, and alerts if it breaks. |
 
 ## Quick start
 
@@ -229,7 +229,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 226 unit test results (including subtests) and 33 integration tests across
+Current counts: 229 unit test results (including subtests) and 33 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

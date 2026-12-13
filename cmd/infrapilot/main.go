@@ -31,7 +31,6 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
-	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 	"github.com/SukhmanAulakh18/infrapilot/internal/redisstore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
@@ -48,12 +47,14 @@ func env(k, def string) string {
 // result, so a tampered history raises an alert instead of waiting for a human
 // to ask. The verifier is an internal read-only auditor identity.
 func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger, anchorPath string) {
-	p := rbac.Principal{Subject: "system:audit-verifier", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.Auditor}, Envs: rbac.AllEnvs}
 	af := service.AnchorFile{Path: anchorPath}
+	w := svc.NewAuditWatcher()
 	tick := time.NewTicker(5 * time.Minute)
 	defer tick.Stop()
-	for {
-		verifyOnce(ctx, svc, p, af, anchorPath != "", reg, log)
+	// Every check reads the entries added since the last; every 12th (hourly)
+	// re-reads the whole log, which is what finds an edit to an old entry.
+	for n := 0; ; n++ {
+		verifyOnce(ctx, w, af, anchorPath != "", n%12 == 0, reg, log)
 		select {
 		case <-ctx.Done():
 			return
@@ -64,7 +65,7 @@ func verifyLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry
 
 // verifyOnce walks the chain, checks it against previously recorded anchors
 // (when configured) and records a new anchor if the chain grew.
-func verifyOnce(ctx context.Context, svc *service.Service, p rbac.Principal, af service.AnchorFile, anchored bool, reg *metrics.Registry, log *slog.Logger) {
+func verifyOnce(ctx context.Context, w *service.AuditWatcher, af service.AnchorFile, anchored, full bool, reg *metrics.Registry, log *slog.Logger) {
 	var anchors []service.Anchor
 	var err error
 	if anchored {
@@ -73,7 +74,7 @@ func verifyOnce(ctx context.Context, svc *service.Service, p rbac.Principal, af 
 			return
 		}
 	}
-	res, err := svc.VerifyAuditAnchored(ctx, p, anchors)
+	res, err := w.Check(ctx, anchors, full)
 	if err != nil {
 		log.Error("audit verify failed to run", "err", err)
 		return

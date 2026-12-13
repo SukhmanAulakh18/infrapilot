@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -108,3 +109,44 @@ func (w *chainWalker) result() VerifyResult {
 
 // VerifyChain walks entries (oldest first) and recomputes every hash.
 func VerifyChain(entries []AuditEntry) VerifyResult { return CheckAnchors(entries, nil) }
+
+// AuditWatcher verifies the audit chain for the background self-check. A full
+// check reads the whole log; the ones in between read only entries added since
+// the last call and link them to the last verified hash, so the cost follows
+// the growth of the log, not its size. A change to an old entry is therefore
+// found at the next full check. Unlike VerifyAudit it writes nothing when the
+// chain is fine, so checking does not grow the log it checks.
+type AuditWatcher struct {
+	s     *Service
+	w     *chainWalker
+	after int
+}
+
+func (s *Service) NewAuditWatcher() *AuditWatcher { return &AuditWatcher{s: s} }
+
+// Check reports the chain's state. With full, or on the first call, it starts
+// over from the first entry and also checks the anchors. A broken chain is
+// recorded in the audit log as a security event.
+func (a *AuditWatcher) Check(ctx context.Context, anchors []Anchor, full bool) (VerifyResult, error) {
+	if full || a.w == nil {
+		a.w, a.after = newChainWalker(anchors), 0
+	}
+	for {
+		es, err := a.s.store.ListAuditAfter(ctx, a.after, auditBatch)
+		if err != nil {
+			return VerifyResult{}, err
+		}
+		if len(es) == 0 {
+			break
+		}
+		a.w.feed(es)
+		a.after = es[len(es)-1].ID
+	}
+	res := a.w.result()
+	if !res.OK {
+		if err := a.s.log(ctx, "system:audit-verifier", "audit.verify", "audit", "deny", "", res.Reason); err != nil {
+			return VerifyResult{}, err
+		}
+	}
+	return res, nil
+}
