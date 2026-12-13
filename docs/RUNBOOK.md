@@ -4,6 +4,13 @@ One section per alert in [deploy/prometheus/alerts.yml](../deploy/prometheus/ale
 if an alert links to a section that does not exist. Thresholds are starting points, not tuned against
 production traffic. Commands assume `kubectl -n infrapilot`.
 
+## finding-one-request
+Every API response carries `X-Request-Id` (the caller's own if it is short and plain). The API writes one
+JSON log line per request with that id, the route pattern, the status and the time taken, and never headers,
+query strings or bodies. Ask the caller for the id from the response, then
+`kubectl logs -l app=infrapilot | grep <id>`. For what happened to a request itself, use
+`GET /v1/requests/{id}/history`.
+
 ## error-budget
 Fast burn pages; slow burn tickets. 5xx ratio is high.
 1. `kubectl logs deploy/infrapilot --since=15m | grep '"level":"ERROR"'`; the JSON log names the route.

@@ -85,6 +85,21 @@ equalizes absolute grants, not ratios. The property that does hold is that the w
 is never worse off than under FCFS, and that is what the test now asserts. The Jain index is
 reported as a metric, not a guarantee.
 
+14. **The console stays plain HTML, CSS and JavaScript, with no build step.** A framework (React,
+    Svelte, Next.js) would bring a Node toolchain and hundreds of npm packages into a project
+    whose release is one static Go binary, and the console's strict policy (no inline script, no
+    third-party origin, one same-origin script) is easy to keep only because there is nothing to
+    bundle. The console is a small operator tool of three views, not a product surface. Quality
+    comes from tests instead: the contrast test, the "no innerHTML" test, and a syntax check of the
+    script. Revisit if the console grows past what one script file can hold, or needs a
+    component library for a second audience.
+15. **The AI sits at the edge and never decides.** Agents get typed tools (`mcpserver`) that can
+    read, plan and propose. Approval, policy, quota, capacity and apply stay deterministic code
+    and humans, so a hijacked or mistaken agent can do no more than its role allows and can never
+    finish a change alone. Every agent-facing string that came from a user is returned in an
+    `untrusted_` field. The MCP server checks its token again before every call. A language-model
+    assistant inside the console is planned only as suggest-only (see `ROADMAP.md`).
+
 **Kafka idempotence.** The unit tests used a fake admin that treated "topic already exists" as
 success. The real client returns that condition as the error value rather than inside the
 response, so a second apply failed against a real broker. Only the CI integration job could

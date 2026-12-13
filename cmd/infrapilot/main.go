@@ -177,7 +177,7 @@ func run(log *slog.Logger) error {
 		root.Handle("/console/", console.Handler())
 		log.Info("web console enabled", "path", "/console/")
 	}
-	api := reg.Middleware(root)
+	api := httpapi.AccessLog(log, reg.Middleware(root))
 
 	apiSrv := &http.Server{Addr: env("LISTEN_ADDR", "127.0.0.1:8080"), Handler: api,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

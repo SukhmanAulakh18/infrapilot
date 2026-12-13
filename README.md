@@ -136,6 +136,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/requests` | The newest requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. Not audited, because the console polls it. |
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
+| `GET /v1/requests/{id}/history` | What happened to the request, oldest first: submitted, approved, repaired, expired. Same access as the status. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
@@ -154,10 +155,12 @@ code builds the page with `textContent` only. The look uses IBM's open-source Ca
 request live in the URL, so a link opens the same view. Approve and repair are two-step buttons; the server
 enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
-The MCP server (`cmd/infrapilot-mcp`) exposes eight tools to an agent acting for one identity:
+The MCP server (`cmd/infrapilot-mcp`) exposes nine tools to an agent acting for one identity:
 `list_my_resources`, `check_quota`, `plan_request`, `explain_denial`, `forecast_capacity`,
-`submit_request`, `request_repair`, `request_status`. There is no approve, apply or delete tool, and a test pins
-the tool list.
+`submit_request`, `request_repair`, `request_status`, `request_history`. There is no approve, apply or delete tool, and a test pins
+the tool list. Set `DATABASE_URL` (and `LIMITS_FILE`) to the same values as the API and the agent sees the real platform; without
+`DATABASE_URL` it runs on an empty in-memory demo and says so on standard error. The agent's token is checked again before every call, so it
+stops working when it expires or is revoked.
 
 ## Configuration
 
@@ -229,7 +232,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, bin packing, sizing, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 238 unit test results (including subtests) and 33 integration tests across
+Current counts: 245 unit test results (including subtests) and 34 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -300,6 +303,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is done, what comes next, and what is deliberately not planned.
 - [docs/STATUS.md](docs/STATUS.md): progress, review findings and what remains.
 - [SECURITY.md](SECURITY.md): threat model and known limits.
 

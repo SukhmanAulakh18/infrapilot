@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -171,4 +172,17 @@ func topLevel(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// A syntax error in the script would blank the whole console, and nothing else
+// here parses it. Runs when Node is installed (CI's runners have it); a plain
+// Go setup skips it.
+func TestScriptParses(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "--check", "web/app.js").CombinedOutput(); err != nil {
+		t.Fatalf("web/app.js does not parse:\n%s", out)
+	}
 }

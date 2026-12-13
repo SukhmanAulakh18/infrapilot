@@ -207,6 +207,7 @@
 
   function renderDetail(r, into, reload, keep) {
     const prior = keep ? into.querySelector('[data-msg]') : null;
+    const histWasOpen = keep && !!into.querySelector('[data-hist][open]'); // polling redraws this panel; keep History open
     clear(into);
     if (!r) { into.append(h('div', { class: 'panel' }, emptyState('Select a request', 'Its approval trail and actions show here.'))); return; }
     const msg = prior || h('div', { 'data-msg': '' });
@@ -226,10 +227,28 @@
       (r.approvers || []).map((a) => h('li', { class: 'person' }, h('span', { class: 'who-line' }, h('span', { class: 'person-name', text: a }), ' approved'))),
       r.status === 'pending_approval' ? Array.from({ length: Math.max(r.approvals_needed - have, 0) }, () => h('li', { class: 'open' }, h('span', { class: 'sub', text: 'Waiting for a human approver' }))) : null,
       r.status === 'pending_approval' ? h('li', {}, h('span', { class: 'who-line', text: 'Approval window closes' }), h('span', { class: 'when' }, when(r.expires))) : null);
+    const histBody = h('div', { 'aria-live': 'polite' });
+    const hist = h('details', { 'data-hist': '' }, h('summary', { text: 'History' }), histBody);
+    let histLoaded = false;
+    const loadHistory = async () => {
+      if (!hist.open || histLoaded) return;
+      histLoaded = true; clear(histBody).append(skeleton(3));
+      let res;
+      try { res = await api('/v1/requests/' + encodeURIComponent(r.id) + '/history'); } catch (_) { return; }
+      clear(histBody);
+      if (!res.ok) { histLoaded = false; histBody.append(errorState(res, loadHistory)); return; }
+      if (!res.body.length) { histBody.append(h('p', { class: 'help', text: 'Nothing recorded yet.' })); return; }
+      histBody.append(h('ol', { class: 'trail' }, res.body.map((e) => h('li', { class: 'person' },
+        h('span', { class: 'who-line' }, h('span', { class: 'person-name', text: e.actor }), ' ' + e.action.replace(/[._]/g, ' ') + (e.outcome === 'deny' ? ' (refused)' : '') + (e.detail ? ': ' + e.detail : '')),
+        h('span', { class: 'when' }, when(e.ts))))));
+    };
+    hist.addEventListener('toggle', loadHistory);
+    if (histWasOpen) hist.open = true;
     into.append(h('section', { class: 'panel detail' }, h('div', { class: 'pad' },
       h('div', { class: 'page-head' }, h('div', {}, h('h2', { text: r.spec.name }), h('div', { class: 'id mono', text: r.id })), chip(r.status)),
       h('div', {}, quorum(r, true), h('span', { class: 'quorum-label', text: have + ' of ' + r.approvals_needed + ' human approvals' })),
       trail,
+      hist,
       h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
       r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
       h('div', { class: 'actions' },
