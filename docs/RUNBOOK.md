@@ -49,7 +49,9 @@ Redis for failovers; restart the reconciler Deployment to force a clean election
 
 ## dead-letter
 A request failed `MaxAttempts` (5) times and was set aside; it will not retry until the leader restarts.
-1. `kubectl logs -l app=infrapilot-reconciler | grep "DEAD LETTER"` gives the request id and reason.
+1. `GET /v1/audit` shows a `dead_letter` entry (actor `system:reconciler`) with the request id and reason; the
+   logs have it too: `kubectl logs -l app=infrapilot-reconciler | grep "DEAD LETTER"`. A new leader forgets and
+   retries, so a request can get one entry per leader change.
 2. Typical reasons: the backend rejected the spec (a policy that tightened since approval, a Kafka
    replication factor the cluster cannot hold), or the backend is not configured (`KAFKA_BROKERS` or
    `ES_URL` unset dead-letters those requests).

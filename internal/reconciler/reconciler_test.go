@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -255,5 +256,28 @@ func TestOnlyEveryNthPassChecksResourcesAlreadyConfirmed(t *testing.T) {
 	delete(be.fake.res, "a") // deleted by hand
 	if res := pass(); !res.Full || len(res.Applied) != 1 || res.Applied[0] != "a" {
 		t.Fatalf("pass 4 (full) must notice and recreate a: %+v", res)
+	}
+}
+
+type recordingSrc struct {
+	*src
+	dead []string
+}
+
+func (r *recordingSrc) DeadLetter(_ context.Context, id, reason string) error {
+	r.dead = append(r.dead, id+": "+reason)
+	return nil
+}
+
+func TestDeadLetterIsRecordedOnceThroughTheSource(t *testing.T) {
+	s := &recordingSrc{src: &src{ds: []Desired{{"r1", good("acme.a.events")}}}}
+	be := newFake()
+	be.failing = func(string) error { return errors.New("broker unreachable") }
+	r := New(s, be, 1, 3)
+	for i := 0; i < 6; i++ {
+		_, _ = r.Pass(ctx)
+	}
+	if len(s.dead) != 1 || !strings.HasPrefix(s.dead[0], "r1: gave up after 3 attempts") {
+		t.Fatalf("recorded: %v", s.dead)
 	}
 }

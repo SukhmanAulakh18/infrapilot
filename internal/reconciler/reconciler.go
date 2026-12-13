@@ -55,6 +55,12 @@ type RepairSource interface {
 	Complete(ctx context.Context, id string, ok bool, detail string) error
 }
 
+// DeadLetterRecorder is an optional capability of a Source: durably record that
+// a request was given up on (policy re-check failed, or retries ran out).
+type DeadLetterRecorder interface {
+	DeadLetter(ctx context.Context, id, reason string) error
+}
+
 // SourceFunc adapts a function to Source.
 type SourceFunc func(context.Context) ([]Desired, error)
 
@@ -178,7 +184,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			continue
 		}
 		if dec := r.evaluate(d.Spec); !dec.Allowed {
-			r.kill(&res, d.ID, "policy re-check failed: "+dec.Violations[0].Code)
+			r.kill(ctx, &res, d.ID, "policy re-check failed: "+dec.Violations[0].Code)
 			continue
 		}
 		switch err := r.Be.Apply(ctx, r.Token, d); {
@@ -192,7 +198,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		default:
 			res.Failed = append(res.Failed, d.ID)
 			if r.attempts[d.ID]++; r.attempts[d.ID] >= r.MaxAttempts {
-				r.kill(&res, d.ID, fmt.Sprintf("gave up after %d attempts: %v", r.MaxAttempts, err))
+				r.kill(ctx, &res, d.ID, fmt.Sprintf("gave up after %d attempts: %v", r.MaxAttempts, err))
 			}
 		}
 	}
@@ -269,7 +275,14 @@ func (r *Reconciler) evaluate(sp policy.Request) policy.Decision {
 	return policy.EvaluateWith(sp, r.Tiers)
 }
 
-func (r *Reconciler) kill(res *Result, id, reason string) {
+func (r *Reconciler) kill(ctx context.Context, res *Result, id, reason string) {
 	r.dead[id] = true
 	res.Dead = append(res.Dead, Dead{ID: id, Reason: reason})
+	// A log line and a metric are all a restart would leave of this. When the
+	// source can, also put it where the requester and an auditor can see it.
+	if rec, ok := r.Src.(DeadLetterRecorder); ok {
+		if err := rec.DeadLetter(ctx, id, reason); err != nil {
+			res.Failed = append(res.Failed, "dead-letter record for "+id+": "+err.Error())
+		}
+	}
 }

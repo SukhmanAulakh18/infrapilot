@@ -36,6 +36,11 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 	return out, nil
 }
 
+// DeadLetter records in the audit log that the reconciler gave up on a request.
+func (a ApprovedSource) DeadLetter(ctx context.Context, id, reason string) error {
+	return a.s.log(ctx, "system:reconciler", "dead_letter", id, "deny", id, reason)
+}
+
 // RepairSource adapts approved repair requests to reconciler.RepairSource.
 type RepairSource struct{ s *Service }
 

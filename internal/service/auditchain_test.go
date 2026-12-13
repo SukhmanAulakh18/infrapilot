@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -197,5 +198,22 @@ func TestAuditWatcherIsQuietAndIncremental(t *testing.T) {
 	}
 	if last := m.audit[len(m.audit)-1]; last.Action != "audit.verify" || last.Outcome != "deny" {
 		t.Errorf("broken chain not recorded: %+v", last)
+	}
+}
+
+func TestApprovedSourceRecordsADeadLetterInTheAudit(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	rec, ok := s.ApprovedSource().(interface {
+		DeadLetter(context.Context, string, string) error
+	})
+	if !ok {
+		t.Fatal("ApprovedSource must record dead letters")
+	}
+	if err := rec.DeadLetter(bg, "req-0007", "gave up after 5 attempts: broker unreachable"); err != nil {
+		t.Fatal(err)
+	}
+	es, _ := s.store.ListAuditAfter(bg, 0, 0)
+	if len(es) != 1 || es[0].Action != "dead_letter" || es[0].RequestID != "req-0007" || es[0].Outcome != "deny" {
+		t.Fatalf("%+v", es)
 	}
 }
