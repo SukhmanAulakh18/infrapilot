@@ -1,0 +1,78 @@
+# InfraPilot on one machine: API, reconciler, Postgres and Redis.
+#   deploy/compose/init.sh     first run: makes secrets, starts everything, prints tokens
+#   docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env up -d   later runs
+# Images are the signed releases, pinned by digest (a test keeps them equal to the Kubernetes manifests).
+# The API is published on ${BIND} only; the default is this machine. Put HTTPS in front before exposing it.
+name: infrapilot
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:15-alpine@sha256:2e7b888f221193cddee9ce554d3311dc8be197a5d0c904fe30f5f568e0f99851
+    environment:
+      POSTGRES_USER: infrapilot
+      POSTGRES_DB: infrapilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/compose/init.sh first}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    tmpfs: [/run/postgresql, /tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infrapilot -d infrapilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run deploy/compose/init.sh first}", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+
+  api:
+    <<: *hardened
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:cb509fd55b53c6a2a9788737191845db90978eeca121361c0429591bc7422804
+    platform: linux/amd64   # releases are amd64 only for now; Docker Desktop on Apple Silicon emulates it
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgres://infrapilot:${POSTGRES_PASSWORD}@postgres:5432/infrapilot?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      INFRAPILOT_PUBLIC_KEY: ${INFRAPILOT_PUBLIC_KEY:?run deploy/compose/init.sh first}
+      LIMITS_FILE: /etc/infrapilot/limits.json
+      LISTEN_ADDR: 0.0.0.0:8080
+      METRICS_ADDR: 0.0.0.0:9090
+    volumes: ["./limits.json:/etc/infrapilot/limits.json:ro"]
+    ports: ["${BIND:-127.0.0.1}:${PORT:-8080}:8080"]
+
+  reconciler:
+    <<: *hardened
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:d3ea13885a160a5e9f545a3274b6e7245b3c7040c666b97fa522a34264815dae
+    platform: linux/amd64   # releases are amd64 only for now; Docker Desktop on Apple Silicon emulates it
+    depends_on:
+      api: {condition: service_started}
+    environment:
+      DATABASE_URL: postgres://infrapilot:${POSTGRES_PASSWORD}@postgres:5432/infrapilot?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      LIMITS_FILE: /etc/infrapilot/limits.json
+      # No KAFKA_BROKERS or ES_URL here, so Kafka and Elasticsearch requests are
+      # dead-lettered (and audited). Redis namespaces are applied to the Redis above.
+    volumes: ["./limits.json:/etc/infrapilot/limits.json:ro"]
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# First run on a machine: makes secrets and signing keys, starts InfraPilot with
+# Docker Compose, creates the demo teams, and prints a sign-in token per person.
+# Safe to run again: it keeps the existing secrets and just prints fresh tokens.
+# Needs Docker with Compose, and Go (only to sign tokens).
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+BIND="${BIND:-127.0.0.1}"; PORT="${PORT:-8080}"
+if [ ! -f .env ]; then
+  go run ../../cmd/infrapilot-token -keygen > .keys.env 2>/dev/null   # private key stays here, never in the containers
+  {
+    echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+    echo "REDIS_PASSWORD=$(openssl rand -hex 24)"
+    grep '^INFRAPILOT_PUBLIC_KEY=' .keys.env
+    echo "BIND=$BIND"; echo "PORT=$PORT"
+  } > .env
+fi
+DC=(docker compose -f compose.yaml --env-file .env)
+"${DC[@]}" up -d --wait postgres redis
+"${DC[@]}" up -d api reconciler
+for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" && break; sleep 1; done
+curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" || { "${DC[@]}" logs --tail 30 api; exit 1; }
+for t in acme globex; do
+  "${DC[@]}" exec -T postgres psql -q -U infrapilot -d infrapilot -c "INSERT INTO tenants(id, tier) VALUES ('$t', 'B') ON CONFLICT (id) DO NOTHING"
+done
+set -a; . ./.keys.env; set +a
+tok() { go run ../../cmd/infrapilot-token -sub "$1" -roles "$2" ${3:+-tenant "$3"} -ttl 24h 2>/dev/null; }
+cat <<MSG
+
+InfraPilot is running:  http://127.0.0.1:$PORT/console/
+Teams created: acme, globex. Tokens last 24 hours; run this script again for new ones.
+
+dana  (developer, team acme)
+$(tok dana tenant-developer acme)
+
+pat   (approver)
+$(tok pat platform-approver)
+
+paul  (second approver, needed for production)
+$(tok paul platform-approver)
+
+ada   (auditor)
+$(tok ada auditor)
+
+Stop:   docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env down
+Reset:  the same with -v, which also deletes the database.
+MSG

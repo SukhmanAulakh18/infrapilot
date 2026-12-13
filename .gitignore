@@ -7,3 +7,7 @@ graphify-out/
 **/testdata/rapid/
 .dev-keys.env
 .hallmark/
+
+# local Docker Compose secrets
+deploy/compose/.env
+deploy/compose/.keys.env

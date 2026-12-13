@@ -1,0 +1,85 @@
+# Packaging and hosting
+
+InfraPilot ships as two signed container images (the API and the reconciler) and runs on a laptop,
+a single server or a Kubernetes cluster. The same images and the same settings are used in all three.
+
+| Where | Use it for | How |
+|---|---|---|
+| Docker Compose | Trying it, a demo, one small server | [below](#docker-compose) |
+| Kubernetes | A team or company, several replicas | [below](#kubernetes) |
+| A cloud | The same Kubernetes files on a managed cluster | [below](#a-cloud-later) |
+
+## The package
+
+Every release publishes two images to GitHub's container registry, signed and attested (see
+[RELEASING.md](RELEASING.md)). Run them by digest, not by tag, so you know which build you have.
+
+| Image | What it is |
+|---|---|
+| `ghcr.io/sukhmanaulakh18/infrapilot` | The API, the console and the audit checker |
+| `ghcr.io/sukhmanaulakh18/infrapilot` with tag prefix `reconciler-` | The applier that makes approved changes |
+
+Both are small distroless images that run as a non-root user with a read-only filesystem.
+
+**Architecture:** the published images are `linux/amd64` only. On an Apple Silicon Mac, Docker Desktop runs them
+through emulation (the Compose file sets `platform: linux/amd64` for this). ARM servers (for example AWS Graviton)
+need a multi-architecture release, which is on the [roadmap](ROADMAP.md).
+
+## Docker Compose
+
+Needs Docker with Compose, and Go (only to sign sign-in tokens). Tested on an Apple Silicon Mac: the
+applied Redis namespace appeared in the Redis container.
+
+Port 8080 busy? `PORT=8085 deploy/compose/init.sh`.
+
+```bash
+deploy/compose/init.sh
+```
+
+It generates random database and Redis passwords and a signing key pair, starts Postgres, Redis, the
+API and the reconciler, creates two demo teams and prints a token for each of four people. Then open
+http://127.0.0.1:8080/console/ and paste a token.
+
+- **Secrets:** they live in `deploy/compose/.env` and `.keys.env`, both git-ignored and readable only by you.
+  The private signing key is never given to a container; the API holds only the public half.
+- **Data:** Postgres and Redis use Docker volumes, so a restart keeps your requests. Stop with
+  `docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env down`; add `-v` to wipe everything.
+- **Who can reach it:** the API is bound to `127.0.0.1` only. To let other machines on your network in, run
+  `BIND=0.0.0.0 deploy/compose/init.sh` on a fresh setup, or edit `BIND` in `.env`. Tokens and the console
+  travel in clear text over plain HTTP, so put HTTPS in front first (a reverse proxy such as Caddy or nginx).
+- **What the reconciler can apply:** Redis namespaces, to the Redis in this Compose file. Kafka and
+  Elasticsearch need `KAFKA_BROKERS` and `ES_URL` on the reconciler; without them those requests are
+  dead-lettered and the audit log says so.
+- **Limits:** `deploy/compose/limits.json` holds illustrative numbers. Replace them with measurements of your
+  own clusters ([LIMITS.md](LIMITS.md)).
+
+## Kubernetes
+
+The manifests in `deploy/k8s` are the production shape: restricted Pod Security, read-only filesystem,
+network policies, a disruption budget, probes and digest-pinned images. Tests enforce all of that.
+
+Try them on your own computer with kind:
+
+```bash
+kind create cluster --name infrapilot
+kubectl apply -f deploy/k8s/namespace.yaml
+# Create the secrets the Deployments expect (database URL, Redis password, public key), then:
+kubectl apply -f deploy/k8s/
+kubectl -n infrapilot port-forward svc/infrapilot 8080:8080
+```
+
+Read the comments at the top of each manifest for the secret names and keys. You supply Postgres and
+Redis (a managed service, or an operator such as CloudNativePG). Nothing here has been run in a real
+cluster yet; treat the first deploy as a test.
+
+## A cloud, later
+
+The Kubernetes files work on any managed cluster (GKE, EKS, AKS). What changes in the cloud:
+
+1. **Managed Postgres and Redis** instead of containers. Point `DATABASE_URL` and `REDIS_ADDR` at them.
+2. **HTTPS and a name:** an Ingress or gateway with a certificate (for example cert-manager).
+3. **Real identity:** tokens from your company's login system, published as a key set the API reads
+   (`INFRAPILOT_JWKS`), instead of the development token tool. See the configuration table in the README.
+4. **Backups** of Postgres: the audit log lives there.
+5. **Readiness checks:** the API's readiness probe currently cannot fail when the database is down (an open
+   audit finding); fix that before relying on rolling deploys.
