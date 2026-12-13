@@ -21,15 +21,28 @@ type Untrusted struct {
 	Suspected bool   `json:"injection_suspected,omitempty"`
 }
 
+// Sanitize cleans first and looks second: format characters (zero-width, bidi
+// overrides) are dropped and every kind of space or control character becomes one
+// plain space, so none of them can split a phrase and hide it from the tripwire.
 func Sanitize(s string) Untrusted {
-	flagged := tripwire.MatchString(s)
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == ' ' || r == ' ' {
-			return ' '
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Cf, r):
+			continue
+		case unicode.IsControl(r) || unicode.IsSpace(r):
+			if !space {
+				b.WriteByte(' ')
+			}
+			space = true
+		default:
+			b.WriteRune(r)
+			space = false
 		}
-		return r
-	}, s)
-	u := Untrusted{Suspected: flagged}
+	}
+	s = strings.TrimSpace(b.String())
+	u := Untrusted{Suspected: tripwire.MatchString(s)}
 	if r := []rune(s); len(r) > maxUntrusted {
 		s, u.Truncated = string(r[:maxUntrusted]), true
 	}
