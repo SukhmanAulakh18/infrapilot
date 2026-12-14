@@ -1,0 +1,18 @@
+# Prometheus Operator: scrape the API (port "metrics") and the reconciler (port "health",
+# which also serves /metrics). Pods are scraped directly, so metrics are never behind
+# the API's Service. The label release: prometheus matches the default kube-prometheus-stack
+# selector; change it if your Prometheus selects monitors differently.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: infrapilot
+  namespace: infrapilot
+  labels: {release: prometheus}
+spec:
+  namespaceSelector: {matchNames: [infrapilot]}
+  selector:
+    matchExpressions:
+      - {key: app, operator: In, values: [infrapilot, infrapilot-reconciler]}
+  podMetricsEndpoints:
+    - {port: metrics, path: /metrics, interval: 15s}
+    - {port: health, path: /metrics, interval: 15s}

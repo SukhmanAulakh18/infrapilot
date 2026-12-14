@@ -16,9 +16,12 @@ if [ ! -f .env ]; then
     echo "BIND=$BIND"; echo "PORT=$PORT"
   } > .env
 fi
+grep -q '^GRAFANA_PASSWORD=' .env || echo "GRAFANA_PASSWORD=$(openssl rand -hex 12)" >> .env
 DC=(docker compose -f compose.yaml --env-file .env)
 "${DC[@]}" up -d --wait postgres redis
 "${DC[@]}" up -d api reconciler
+# MONITORING=1 also starts Prometheus, Alertmanager and Grafana (needs their images).
+[ "${MONITORING:-}" = 1 ] && "${DC[@]}" --profile observability up -d prometheus alertmanager grafana
 for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" && break; sleep 1; done
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" || { "${DC[@]}" logs --tail 30 api; exit 1; }
 for t in acme globex; do
@@ -42,6 +45,10 @@ $(tok paul platform-approver)
 
 ada   (auditor)
 $(tok ada auditor)
+
+olga  (platform operator: the Operations page)
+$(tok olga platform-operator)
+$([ "${MONITORING:-}" = 1 ] && printf 'Monitoring: Grafana http://127.0.0.1:3030 (admin / %s), Prometheus :9095, Alertmanager :9096\n' "$(sed -n 's/^GRAFANA_PASSWORD=//p' .env)")
 
 Stop:   docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env down
 Reset:  the same with -v, which also deletes the database.

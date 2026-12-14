@@ -95,3 +95,35 @@ func TestAlertAndDashboardMetricsExist(t *testing.T) {
 		}
 	}
 }
+
+// The Kubernetes copies of the alerts and the dashboard must equal the sources
+// the Compose profile reads, or the two deployments would alert differently.
+func TestKubernetesObservabilityCopiesMatchTheSources(t *testing.T) {
+	alerts, _ := os.ReadFile("../../deploy/prometheus/alerts.yml")
+	rule, err := os.ReadFile("../../deploy/k8s/observability/prometheusrule.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var indented strings.Builder
+	started := false
+	for _, l := range strings.SplitAfter(string(alerts), "\n") {
+		if strings.HasPrefix(l, "groups:") {
+			started = true
+		}
+		if !started {
+			continue
+		}
+		if strings.TrimSpace(l) != "" {
+			indented.WriteString("  ")
+		}
+		indented.WriteString(l)
+	}
+	if !strings.Contains(string(rule), indented.String()) {
+		t.Error("prometheusrule.yaml differs from alerts.yml: run python3 scripts/gen-prometheusrule.py")
+	}
+	a, _ := os.ReadFile("../../deploy/prometheus/grafana-dashboard.json")
+	b, err := os.ReadFile("../../deploy/k8s/observability/grafana-dashboard.json")
+	if err != nil || string(a) != string(b) {
+		t.Error("deploy/k8s/observability/grafana-dashboard.json differs from deploy/prometheus/grafana-dashboard.json: copy it over")
+	}
+}

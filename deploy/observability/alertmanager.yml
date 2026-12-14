@@ -1,0 +1,11 @@
+# A starting point: every alert goes to one receiver that only logs it. Replace
+# the receiver with Slack, PagerDuty or email (see the Alertmanager docs) and
+# route severity "page" differently from "ticket".
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  - name: default

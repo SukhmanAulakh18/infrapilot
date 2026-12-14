@@ -73,6 +73,45 @@ services:
       # dead-lettered (and audited). Redis namespaces are applied to the Redis above.
     volumes: ["./limits.json:/etc/infrapilot/limits.json:ro"]
 
+  # Monitoring: docker compose --profile observability up -d. Prometheus on :9095,
+  # Alertmanager on :9096, Grafana on :3030 (ports: PROMETHEUS_PORT, ALERTMANAGER_PORT, GRAFANA_PORT) (user admin, password GRAFANA_PASSWORD
+  # from .env). All bound to ${BIND} like the API. Images are pinned by digest.
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports: ["${BIND:-127.0.0.1}:${PROMETHEUS_PORT:-9095}:9090"]
+    restart: unless-stopped
+
+  alertmanager:
+    profiles: [observability]
+    image: prom/alertmanager:v0.33.1@sha256:9e082985f56f4c8c9f724e18f2288c6708f472e56a5286b8863d080434ea065d
+    volumes: ["../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["${BIND:-127.0.0.1}:${ALERTMANAGER_PORT:-9096}:9093"]
+    restart: unless-stopped
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:12.1.0@sha256:6ac590e7cabc2fbe8d7b8fc1ce9c9f0582177b334e0df9c927ebd9670469440f
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../prometheus/grafana-dashboard.json:/var/lib/grafana/dashboards/infrapilot.json:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["${BIND:-127.0.0.1}:${GRAFANA_PORT:-3030}:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
+  promdata:
+  grafanadata:

@@ -50,6 +50,13 @@ http://127.0.0.1:8080/console/ and paste a token.
 - **What the reconciler can apply:** Redis namespaces, to the Redis in this Compose file. Kafka and
   Elasticsearch need `KAFKA_BROKERS` and `ES_URL` on the reconciler; without them those requests are
   dead-lettered and the audit log says so.
+- **Monitoring:** `MONITORING=1 deploy/compose/init.sh` also starts Prometheus, Alertmanager and Grafana
+  (images pinned by digest, bound like the API). Grafana is at http://127.0.0.1:3030 (user `admin`, the password
+  is `GRAFANA_PASSWORD` in `.env`) with the InfraPilot dashboard already loaded; Prometheus is on 9095 and
+  Alertmanager on 9096 (`PROMETHEUS_PORT`, `ALERTMANAGER_PORT`, `GRAFANA_PORT` change them). Prometheus scrapes the
+  API and the reconciler and loads all 16 rules from `deploy/prometheus/alerts.yml`. Alertmanager only logs by
+  default: put Slack, PagerDuty or email in `deploy/observability/alertmanager.yml`. Checked here: both targets up,
+  the rules healthy, the dashboard and data source provisioned.
 - **Limits:** `deploy/compose/limits.json` holds illustrative numbers. Replace them with measurements of your
   own clusters ([LIMITS.md](LIMITS.md)).
 
@@ -64,12 +71,24 @@ Try them on your own computer with kind:
 kind create cluster --name infrapilot
 kubectl apply -f deploy/k8s/namespace.yaml
 # Create the secrets the Deployments expect (database URL, Redis password, public key), then:
-kubectl apply -f deploy/k8s/
-kubectl -n infrapilot port-forward svc/infrapilot 8080:8080
+kubectl apply -k deploy/k8s
+kubectl -n infrapilot port-forward svc/infrapilot 8080:80
 ```
 
+**Monitoring in Kubernetes.** With the Prometheus Operator installed (for example kube-prometheus-stack in a
+`monitoring` namespace, which the network policies already allow):
+
+```bash
+kubectl apply -k deploy/k8s/observability
+```
+
+This adds a PodMonitor for the API and the reconciler, a PrometheusRule with the same 16 rules the Compose profile
+uses, and a ConfigMap labelled `grafana_dashboard=1` that Grafana's dashboard sidecar picks up. Tests keep these
+copies identical to `deploy/prometheus/alerts.yml` and `grafana-dashboard.json`. If your Prometheus selects monitors
+by a label other than `release: prometheus`, change it in the two files. See [OPERATIONS.md](OPERATIONS.md) for what each alert means.
+
 Read the comments at the top of each manifest for the secret names and keys. You supply Postgres and
-Redis (a managed service, or an operator such as CloudNativePG). Nothing here has been run in a real
+Redis (a managed service, or an operator such as CloudNativePG). The manifests render with `kubectl kustomize`, but nothing here has been run in a real
 cluster yet; treat the first deploy as a test.
 
 ## A cloud, later

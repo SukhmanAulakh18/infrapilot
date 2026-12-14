@@ -1,0 +1,15 @@
+# kubectl apply -k deploy/k8s/observability
+# Needs the Prometheus Operator CRDs (kube-prometheus-stack installs them) and, for the dashboard,
+# Grafana's dashboard sidecar watching ConfigMaps labelled grafana_dashboard=1.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: infrapilot
+resources:
+  - podmonitor.yaml
+  - prometheusrule.yaml
+configMapGenerator:
+  - name: infrapilot-dashboard
+    files: [infrapilot.json=grafana-dashboard.json]
+    options:
+      disableNameSuffixHash: true
+      labels: {grafana_dashboard: "1"}

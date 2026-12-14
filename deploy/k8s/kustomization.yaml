@@ -1,0 +1,17 @@
+# kubectl apply -k deploy/k8s
+# Create the secrets and the limits ConfigMap first (see docs/DEPLOY.md). Monitoring is separate:
+# kubectl apply -k deploy/k8s/observability (needs the Prometheus Operator CRDs).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - reconciler-serviceaccount.yaml
+  - limits-configmap.yaml
+  - deployment.yaml
+  - reconciler-deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - reconciler-pdb.yaml
+  - networkpolicy.yaml
+  - reconciler-networkpolicy.yaml

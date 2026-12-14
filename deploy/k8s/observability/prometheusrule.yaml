@@ -1,0 +1,131 @@
+# SLO alerts for InfraPilot. SLOs: 99.5% of API requests succeed (non-5xx),
+# 95% of requests complete in under 250ms, over 30 days. Burn-rate alerts page
+# on fast burn (budget gone in ~2 days) and ticket on slow burn (~10 days).
+# These thresholds are starting points, not tuned against production traffic.
+# GENERATED from deploy/prometheus/alerts.yml (a test keeps them identical): edit that file and
+# re-run: python3 scripts/gen-prometheusrule.py
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: infrapilot
+  namespace: infrapilot
+  labels: {release: prometheus}
+spec:
+  groups:
+    - name: infrapilot-slo
+      rules:
+        - record: infrapilot:error_ratio:rate5m
+          expr: |
+            sum(rate(infrapilot_http_requests_total{class="5xx"}[5m]))
+            / clamp_min(sum(rate(infrapilot_http_requests_total[5m])), 1e-9)
+        - record: infrapilot:error_ratio:rate1h
+          expr: |
+            sum(rate(infrapilot_http_requests_total{class="5xx"}[1h]))
+            / clamp_min(sum(rate(infrapilot_http_requests_total[1h])), 1e-9)
+        - record: infrapilot:error_ratio:rate6h
+          expr: |
+            sum(rate(infrapilot_http_requests_total{class="5xx"}[6h]))
+            / clamp_min(sum(rate(infrapilot_http_requests_total[6h])), 1e-9)
+        - alert: InfraPilotErrorBudgetFastBurn
+          # 14.4x burn of a 0.5% budget, confirmed on a short and a long window.
+          expr: infrapilot:error_ratio:rate5m > (14.4 * 0.005) and infrapilot:error_ratio:rate1h > (14.4 * 0.005)
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "InfraPilot burning its error budget ~14x too fast"
+            runbook: "docs/RUNBOOK.md#error-budget"
+        - alert: InfraPilotErrorBudgetSlowBurn
+          expr: infrapilot:error_ratio:rate1h > (3 * 0.005) and infrapilot:error_ratio:rate6h > (3 * 0.005)
+          for: 15m
+          labels: {severity: ticket}
+          annotations:
+            summary: "InfraPilot burning its error budget ~3x too fast"
+            runbook: "docs/RUNBOOK.md#error-budget"
+        - alert: InfraPilotSlowRequests
+          expr: |
+            1 - (sum(rate(infrapilot_http_request_duration_seconds_bucket{le="0.25"}[10m]))
+                 / sum(rate(infrapilot_http_request_duration_seconds_count[10m]))) > 0.05
+          for: 10m
+          labels: {severity: ticket}
+          annotations:
+            summary: "More than 5% of requests slower than 250ms"
+            runbook: "docs/RUNBOOK.md#slow-requests"
+        - alert: InfraPilotDown
+          expr: absent(infrapilot_uptime_seconds)
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "InfraPilot is down: no metrics scraped for 2 minutes"
+            runbook: "docs/RUNBOOK.md#down"
+        - alert: InfraPilotAuditChainBroken
+          # Gauge set by the server's own periodic chain verification.
+          expr: infrapilot_audit_chain_ok == 0
+          for: 0m
+          labels: {severity: page}
+          annotations:
+            summary: "Audit hash chain failed verification: treat as a security incident"
+            runbook: "docs/RUNBOOK.md#audit-chain"
+        - alert: InfraPilotRevocationListStale
+          # A replica that cannot refresh keeps enforcing its last list, so a token
+          # revoked on another replica is not yet blocked here.
+          expr: infrapilot_revocation_refresh_ok == 0
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "Token revocation list is not refreshing; recent revocations may not be enforced on this replica"
+            runbook: "docs/RUNBOOK.md#revocation-stale"
+    - name: infrapilot-reconciler
+      rules:
+        - alert: InfraPilotReconcilerNoLeader
+          # Exactly one replica should hold the lock. Zero means approved requests
+          # are not being applied; the lock is a Redis lease, so a Redis outage lands here.
+          expr: absent(infrapilot_reconciler_leader == 1)
+          for: 3m
+          labels: {severity: page}
+          annotations:
+            summary: "No reconciler holds the leader lock: approved changes are not being applied"
+            runbook: "docs/RUNBOOK.md#reconciler-no-leader"
+        - alert: InfraPilotReconcilerSplitLeaders
+          # Fencing tokens keep this safe, but two leaders means the lock is
+          # misbehaving and writes are being rejected as stale.
+          expr: sum(infrapilot_reconciler_leader) > 1
+          for: 2m
+          labels: {severity: ticket}
+          annotations:
+            summary: "More than one reconciler believes it is leader"
+            runbook: "docs/RUNBOOK.md#reconciler-split-leaders"
+        - alert: InfraPilotReconcilerDeadLetter
+          expr: increase(infrapilot_reconciler_dead_letters_total[30m]) > 0
+          labels: {severity: ticket}
+          annotations:
+            summary: "A request exhausted its retries and needs a human"
+            runbook: "docs/RUNBOOK.md#dead-letter"
+        - alert: InfraPilotReconcilerDrift
+          expr: max(infrapilot_reconciler_drifted_requests) > 0
+          for: 30m
+          labels: {severity: ticket}
+          annotations:
+            summary: "Live resources differ from what was approved"
+            runbook: "docs/RUNBOOK.md#drift"
+        - alert: InfraPilotReconcilerPassErrors
+          expr: increase(infrapilot_reconciler_pass_errors_total[15m]) > 3
+          labels: {severity: ticket}
+          annotations:
+            summary: "Reconcile passes keep failing (backend or database unreachable?)"
+            runbook: "docs/RUNBOOK.md#pass-errors"
+        - alert: InfraPilotApprovalsStuck
+          # Requests wait for a person. Past 4 hours someone is probably not looking.
+          expr: infrapilot_oldest_pending_seconds > 4 * 3600
+          for: 10m
+          labels: {severity: ticket}
+          annotations:
+            summary: "A request has waited more than 4 hours for approval"
+            runbook: "docs/RUNBOOK.md#approvals-stuck"
+        - alert: InfraPilotPoolNearlyFull
+          # Utilization counts what is used plus what pending requests reserve.
+          expr: max({__name__=~"infrapilot_pool_.*_utilization_ratio"}) > 0.8
+          for: 15m
+          labels: {severity: ticket}
+          annotations:
+            summary: "A shared pool is above 80% once pending requests are counted"
+            runbook: "docs/RUNBOOK.md#pool-nearly-full"
