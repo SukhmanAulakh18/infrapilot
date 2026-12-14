@@ -4,6 +4,8 @@
 # in-memory server), this talks to the Compose stack from deploy/compose/init.sh.
 #   scripts/walkthrough.sh                       # against http://127.0.0.1:8085
 #   BASE=http://host:port scripts/walkthrough.sh
+# Approved requests are never released (there is no retire step yet), so each run keeps a little
+# of the demo team's quota for ever: it asks for 0.05 GB of Redis each time to make that last.
 # It creates real requests (a Redis namespace record, and with BACKENDS=1 a Kafka topic
 # and an Elasticsearch index template) on that stack. The exit code
 # is non-zero when a step does not behave the way the design says it must.
@@ -34,7 +36,7 @@ try: d=json.load(sys.stdin)
 except Exception: d={}
 for k in sys.argv[1].split('.'): d=d.get(k) if isinstance(d,dict) else None
 print('' if d is None else d)" "$1"; }
-ns() { echo "{\"type\":\"redis_namespace\",\"tenant\":\"$1\",\"env\":\"$2\",\"name\":\"$1:$3\",\"max_memory_gb\":2,\"eviction_policy\":\"allkeys-lru\"}"; }
+ns() { echo "{\"type\":\"redis_namespace\",\"tenant\":\"$1\",\"env\":\"$2\",\"name\":\"$1:$3\",\"max_memory_gb\":0.05,\"eviction_policy\":\"allkeys-lru\"}"; }
 
 step "0. Is it up?"
 r=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/readyz"); [ "$r" = 200 ] && ok "/readyz 200: the API can reach its database" || bad "/readyz $r"
