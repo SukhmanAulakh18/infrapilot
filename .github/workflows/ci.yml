@@ -99,6 +99,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build --build-arg CMD=${{ matrix.cmd }} -t ${{ matrix.tag }} .
+      - name: The arm64 image also builds (cross-compiled, not run)
+        run: docker buildx build --platform linux/arm64 --build-arg CMD=${{ matrix.cmd }} --output type=cacheonly .
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ matrix.tag }}

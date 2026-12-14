@@ -42,16 +42,27 @@ jobs:
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"   # GHCR names are lowercase
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           echo "TAG=${{ matrix.tagprefix }}${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      - name: Build
+      - name: Builder for several architectures
+        run: docker buildx create --name multi --driver docker-container --use
+      - name: Build both architectures (cross-compiled; one tarball each for scanning)
         run: |
-          docker build \
-            --build-arg CMD="${{ matrix.cmd }}" \
-            --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
-            -t "$IMAGE:$TAG" .
-      - name: Vulnerability gate (same rule as CI)
+          for arch in amd64 arm64; do
+            docker buildx build --platform "linux/$arch" \
+              --build-arg CMD="${{ matrix.cmd }}" \
+              --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+              --output "type=docker,dest=image-$arch.tar" .
+          done
+      - name: Vulnerability gate, amd64 (same rule as CI)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
+          input: image-amd64.tar
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Vulnerability gate, arm64 (same rule as CI)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: image-arm64.tar
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
@@ -60,12 +71,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push and resolve the digest
+      - name: Push the multi-architecture image and resolve the digest
         id: push
         run: |
-          docker push "$IMAGE:$TAG"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | cut -d@ -f2)
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --build-arg CMD="${{ matrix.cmd }}" \
+            --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+            --provenance=false --sbom=false \
+            --metadata-file meta.json --push -t "$IMAGE:$TAG" .
+          digest=$(python3 -c "import json;print(json.load(open('meta.json'))['containerimage.digest'])")
           test -n "$digest"
+          platforms=$(docker buildx imagetools inspect "$IMAGE@$digest" | grep -c "Platform:  *linux/")
+          test "$platforms" -eq 2 || { echo "::error::expected 2 platforms, got $platforms"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign (keyless)
