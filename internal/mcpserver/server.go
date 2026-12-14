@@ -128,6 +128,14 @@ func view(r service.Request) reqView {
 		next = "waiting for the reconciler to apply"
 	case service.Expired:
 		next = "expired; resubmit"
+	case service.Declined:
+		next = "closed (withdrawn or declined); submit a new request if it is still needed"
+	case service.ApplyFailed:
+		next = "approved but the platform could not create it; nothing was created. Read request_history for the reason, then submit a corrected request"
+	case service.Repaired:
+		next = "the resource was restored to its approved settings"
+	case service.RepairFailed:
+		next = "the repair could not be applied; read request_history, then request a new repair"
 	}
 	return reqView{r.ID, r.Tenant, string(r.Spec.Type), string(r.Spec.Env), string(r.Status),
 		Sanitize(r.Spec.Name), len(r.Approvers), r.Needed, next}

@@ -657,3 +657,85 @@ func TestPGMigrationRecordsItselfAndGivesUpInsteadOfBlocking(t *testing.T) {
 		t.Fatalf("recorded %q err %v", got, err)
 	}
 }
+
+// Decline and the reconciler giving up each change a request and write an audit entry
+// in one transaction. The unit tests prove the rules on the in-memory store; this proves
+// the real database takes them (row lock, audit trigger, the "active requests" index).
+func TestPGDeclineAndApplyFailedFreeTheRequestAndAreAuditedOnce(t *testing.T) {
+	st := pg(t)
+	s := NewWithStore(st, time.Hour)
+	ctx := context.Background()
+	stamp := fmt.Sprintf("%d", time.Now().UnixNano())
+	redis := func(n string) policy.Request {
+		return policy.Request{Type: policy.Redis, Tenant: "acme", Env: policy.Dev, Name: "acme:pg" + n + stamp, MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"}
+	}
+	auditCount := func(id, action string) int {
+		n := 0
+		es, err := st.ListAuditAfter(ctx, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			if e.RequestID == id && e.Action == action {
+				n++
+			}
+		}
+		return n
+	}
+
+	// withdraw by the requester
+	w, err := s.Submit(ctx, dev, redis("w"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Decline(ctx, dev, w.ID, "changed my mind"); err != nil || got.Status != Declined {
+		t.Fatalf("withdraw: %+v %v", got, err)
+	}
+	if got, _ := s.Status(ctx, dev, w.ID); got.Status != Declined {
+		t.Fatalf("not stored as declined: %s", got.Status)
+	}
+	if auditCount(w.ID, "withdraw") != 1 {
+		t.Fatalf("want exactly one withdraw entry, got %d", auditCount(w.ID, "withdraw"))
+	}
+	if _, err := s.Submit(ctx, dev, redis("w")); err != nil {
+		t.Fatalf("a declined request must free its name: %v", err)
+	}
+
+	// the reconciler gives up on an approved request, reported three times (new leaders)
+	a, err := s.Submit(ctx, dev, redis("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, pa1, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec := s.ApprovedSource().(interface {
+		DeadLetter(context.Context, string, string) error
+	})
+	for i := 0; i < 3; i++ {
+		if err := rec.DeadLetter(ctx, a.ID, "gave up after 5 attempts"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.Status(ctx, dev, a.ID); got.Status != ApplyFailed {
+		t.Fatalf("status %s, want apply_failed", got.Status)
+	}
+	if n := auditCount(a.ID, "dead_letter"); n != 1 {
+		t.Fatalf("%d dead_letter entries, want 1", n)
+	}
+	ds, err := s.ApprovedSource().Approved(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range ds {
+		if d.ID == a.ID {
+			t.Fatal("an apply_failed request was handed to the reconciler again")
+		}
+	}
+	if _, err := s.Submit(ctx, dev, redis("a")); err != nil {
+		t.Fatalf("a failed request must free its name: %v", err)
+	}
+	if err := rec.DeadLetter(ctx, "req-does-not-exist", "x"); err != nil {
+		t.Fatalf("an unknown id must not be an error: %v", err)
+	}
+}
