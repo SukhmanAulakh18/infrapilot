@@ -116,6 +116,12 @@ func (a *API) authed(h handler) http.HandlerFunc {
 	}
 }
 
+// canAssist: the assistant drafts requests for the caller's own team, so the caller needs one
+// and the right to request. Platform-wide roles have no team and use the New request page.
+func canAssist(p rbac.Principal) bool {
+	return p.TenantID != "" && rbac.Authorize(p, rbac.CreateRequest, p.TenantID, "") == nil
+}
+
 // assist answers one turn of a conversation. The model is called by the server with the
 // operator's key; the browser never sees it. Nothing here creates a request: the reply may
 // carry proposals, and the person submits one through the normal, audited path.
@@ -124,8 +130,8 @@ func (a *API) assist(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		writeErr(w, http.StatusServiceUnavailable, "assistant_disabled", "the assistant is not set up on this server")
 		return
 	}
-	if err := rbac.Authorize(p, rbac.CreateRequest, p.TenantID, ""); err != nil {
-		writeErr(w, http.StatusForbidden, "forbidden", "your roles cannot request resources, so the assistant has nothing to do for you")
+	if !canAssist(p) {
+		writeErr(w, http.StatusForbidden, "forbidden", "the assistant drafts requests for a team and needs you to belong to one; use the New request page")
 		return
 	}
 	if ok, err := a.asstRL.Allow(r.Context(), "assistant:"+p.Subject, 1); err != nil || !ok {
@@ -140,7 +146,7 @@ func (a *API) assist(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	if err := assistant.Validate(in.Messages); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
+		writeErr(w, http.StatusBadRequest, "bad_request", assistant.Reason(err))
 		return
 	}
 	// A turn can take several model calls: lift the server's write deadline for this reply only.
@@ -149,8 +155,11 @@ func (a *API) assist(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	defer cancel()
 	reply, err := a.asst.Chat(ctx, p, in.Messages)
 	switch {
+	case errors.Is(err, assistant.ErrBudget):
+		w.Header().Set("Retry-After", "3600")
+		writeErr(w, http.StatusTooManyRequests, "assistant_budget", "the assistant has reached its daily limit; use the New request page, or ask the platform team to raise it")
 	case errors.Is(err, assistant.ErrBadInput):
-		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
+		writeErr(w, http.StatusBadRequest, "bad_request", assistant.Reason(err))
 	case err != nil:
 		writeErr(w, http.StatusBadGateway, "assistant_unavailable", "the assistant could not reach its model service; use the New request page meanwhile")
 	default:
@@ -237,7 +246,7 @@ func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
 		CanReadAudit: rbac.Authorize(p, rbac.ReadAudit, "", "") == nil,
 		CanViewOps:   rbac.Authorize(p, rbac.ViewCapacity, "", "") == nil,
 		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil,
-		Assistant:    a.asst != nil && rbac.Authorize(p, rbac.CreateRequest, p.TenantID, "") == nil}
+		Assistant:    a.asst != nil && canAssist(p)}
 	for _, r := range p.Roles {
 		o.Roles = append(o.Roles, string(r))
 	}

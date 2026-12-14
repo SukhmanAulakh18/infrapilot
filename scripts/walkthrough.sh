@@ -36,6 +36,8 @@ try: d=json.load(sys.stdin)
 except Exception: d={}
 for k in sys.argv[1].split('.'): d=d.get(k) if isinstance(d,dict) else None
 print('' if d is None else d)" "$1"; }
+# cid SERVICE prints the container id of a Compose service of this project (empty if none runs here).
+cid() { docker ps -q --filter "label=com.docker.compose.project=infrapilot" --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -1; }
 ns() { echo "{\"type\":\"redis_namespace\",\"tenant\":\"$1\",\"env\":\"$2\",\"name\":\"$1:$3\",\"max_memory_gb\":0.05,\"eviction_policy\":\"allkeys-lru\"}"; }
 
 step "0. Is it up?"
@@ -67,11 +69,16 @@ r=$(call "$AGENT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 403 ] && 
 step "6. A human approves; the leader-elected reconciler applies it"
 r=$(call "$PAT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 200 ] && ok "pat approved: $(body "$r" | jget status)" || bad "approve $r"
 say "waiting for the reconciler (every 15s)..."
-applied=""
-for _ in $(seq 1 10); do
-  n=$(docker exec -e K="ph:ns:acme:acme:demo$STAMP" infrapilot-redis-1 sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning exists "$K"' 2>/dev/null)
-  [ "$n" = 1 ] && { applied=1; break; }; sleep 5; done
-[ -n "$applied" ] && ok "the namespace record now exists in Redis" || say "could not confirm in Redis from here (see the history below)"
+RC=$(cid redis)
+if [ -z "$RC" ]; then
+  say "SKIPPED: no local Redis container to look in, so the apply is not confirmed (the request history below shows what the API knows)"
+else
+  applied=""
+  for _ in $(seq 1 12); do
+    n=$(docker exec -e K="ph:ns:acme:acme:demo$STAMP" "$RC" sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning exists "$K"' 2>/dev/null)
+    [ "$n" = 1 ] && { applied=1; break; }; sleep 5; done
+  [ -n "$applied" ] && ok "the namespace record now exists in Redis" || bad "the approved namespace never appeared in Redis: the reconciler did not apply it"
+fi
 
 step "7. History, and the tamper-evident audit chain"
 r=$(call "$DANA" GET "/v1/requests/$ID/history"); body "$r" | python3 -c "
@@ -98,7 +105,8 @@ r=$(call "$OLGA" GET /v1/ops); [ "$(code "$r")" = 200 ] && ok "operations: $(bod
 r=$(call "$DANA" GET /v1/quota); [ "$(code "$r")" = 200 ] && ok "quota: $(body "$r" | head -c 150)" || bad "quota $r"
 
 step "11. Kafka and Elasticsearch: approved requests become real infrastructure"
-if docker ps --format '{{.Names}}' | grep -q '^infrapilot-kafka-1$' && docker ps --format '{{.Names}}' | grep -q '^infrapilot-elasticsearch-1$'; then
+KC=$(cid kafka); EC=$(cid elasticsearch)
+if [ -n "$KC" ] && [ -n "$EC" ]; then
   TOPIC="acme.walk$STAMP.events"; INDEX="acme-walk$STAMP"
   KSPEC="{\"type\":\"kafka_topic\",\"tenant\":\"acme\",\"env\":\"dev\",\"name\":\"$TOPIC\",\"partitions\":3,\"replication_factor\":1,\"min_isr\":1,\"retention_days\":3,\"cleanup_policy\":\"delete\"}"
   ESPEC="{\"type\":\"es_index\",\"tenant\":\"acme\",\"env\":\"dev\",\"name\":\"$INDEX\",\"shard_size_gb\":20,\"replicas\":0,\"ilm_policy\":\"demo\",\"expected_storage_gb\":100}"
@@ -109,9 +117,9 @@ if docker ps --format '{{.Names}}' | grep -q '^infrapilot-kafka-1$' && docker ps
   say "waiting for the reconciler..."
   kok=""; eok=""
   for _ in $(seq 1 12); do
-    d=$(docker exec infrapilot-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic "$TOPIC" 2>/dev/null)
+    d=$(docker exec "$KC" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic "$TOPIC" 2>/dev/null)
     echo "$d" | grep -q "PartitionCount: 3" && kok="$d"
-    docker exec infrapilot-elasticsearch-1 curl -sf "localhost:9200/_index_template/ip-$INDEX" 2>/dev/null | grep -q "$INDEX" && eok=1
+    docker exec "$EC" curl -sf "localhost:9200/_index_template/ip-$INDEX" 2>/dev/null | grep -q "$INDEX" && eok=1
     [ -n "$kok" ] && [ -n "$eok" ] && break; sleep 5; done
   [ -n "$kok" ] && ok "Kafka really has the topic: $(echo "$kok" | head -1 | cut -c1-150)" || bad "topic $TOPIC not found on the broker"
   [ -n "$eok" ] && ok "Elasticsearch really has the index template ip-$INDEX" || bad "template for $INDEX not found in Elasticsearch"

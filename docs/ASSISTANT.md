@@ -22,8 +22,14 @@ This is built into the code, not promised in a prompt:
 - **Request names reach the model as data**, in an `untrusted_name` field, cleaned and flagged for injection phrases, and the
   system prompt tells the model never to follow instructions inside tool results. Names are also now restricted to a safe
   character set before they can be saved.
-- **Bounded:** at most 20 messages, 4,000 bytes each, 12,000 in all, 6 model calls per turn, 3 proposals returned, and a
-  limit of about 12 questions a minute per person (in each API process) on top of the general rate limit.
+- **Bounded:** at most 20 messages, 4,000 bytes each, 12,000 in all, 6 model calls per turn, 3 proposals returned, a limit of
+  about 12 questions a minute per person, and a **daily cap of 500 model calls** (both counted in each API process, so with two
+  replicas the totals double). The cap is what bounds the bill if a token leaks: when it is used up the endpoint answers 429
+  `assistant_budget` until the next UTC day. `ASSISTANT_DAILY_LIMIT` changes it.
+- **For people with a team.** The assistant drafts for the caller's own team, so platform-wide roles (operator, approver,
+  auditor, admin), which have no team, are not offered it and get 403; they use the New request page.
+- **Private to the tab.** The conversation lives in page memory only. It survives moving between pages, and signing out (or a
+  token expiring) wipes it, so the next person on the same browser tab sees nothing of it.
 
 ## Turn it on
 
@@ -42,7 +48,11 @@ so this is a rule you add knowingly.
 |---|---|
 | `ANTHROPIC_API_KEY` | The key. Unset or blank turns the assistant off (`POST /v1/assistant` answers 503 and `GET /v1/me` says `"assistant": false`). Read by the API only; never sent to a browser, never logged, never in the prompt. |
 | `ASSISTANT_MODEL` | The model name. Default `claude-sonnet-5-5`. |
+| `ASSISTANT_DAILY_LIMIT` | Model calls allowed per UTC day in each API process. Default 500. |
 | `ANTHROPIC_BASE_URL` | Point at a gateway or a test double instead of `https://api.anthropic.com`. |
+
+Metrics (on the API's metrics port): `infrapilot_assistant_model_calls_total` and `infrapilot_assistant_refused_total` (calls the
+daily cap turned away). Both start at 0, so a graph or an alert on them works before the first use.
 
 ## What leaves your network
 
@@ -54,7 +64,7 @@ convenience; the New request page and the REST and MCP interfaces work the same 
 
 `POST /v1/assistant` with `{"messages": [{"role": "user", "content": "..."}]}` (the whole conversation so far, ending with a
 user message). It answers `{"text": "...", "proposals": [{"spec": {...}, "plan": {...}}]}`. It answers 503 when off, 403 for a
-role that cannot request resources, 429 when over its limit, 400 for a bad conversation, 502 when the model service cannot be
+caller with no team or no right to request, 429 when over its per-person or daily limit, 400 for a bad conversation, 502 when the model service cannot be
 reached. Calls are not written to the audit log (they change nothing); the request log has the route and the person.
 
 ## What is tested, and what is not

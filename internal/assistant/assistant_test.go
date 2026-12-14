@@ -222,3 +222,55 @@ func TestTheFeatureIsOffWithoutAKey(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func TestTheDailyLimitStopsModelCallsAndResetsTomorrow(t *testing.T) {
+	f := &fakeClaude{script: []string{say("a"), say("b"), say("c"), say("d")}}
+	a := newAssistant(t, f)
+	a.DailyLimit = 2
+	day := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	a.Now = func() time.Time { return day }
+	calls, refused := 0, 0
+	a.OnCall, a.OnRefused = func() { calls++ }, func() { refused++ }
+	ask := func() error {
+		_, err := a.Chat(context.Background(), dana, []Message{{Role: "user", Content: "hi"}})
+		return err
+	}
+	if ask() != nil || ask() != nil {
+		t.Fatal("the first two calls fit in the limit")
+	}
+	if err := ask(); !errors.Is(err, ErrBudget) {
+		t.Fatalf("the third call must hit the limit: %v", err)
+	}
+	if len(f.calls) != 2 || calls != 2 || refused != 1 {
+		t.Fatalf("the model saw %d calls, counted %d, refused %d: a refused call must not reach the model", len(f.calls), calls, refused)
+	}
+	day = day.Add(24 * time.Hour)
+	if err := ask(); err != nil {
+		t.Fatalf("a new UTC day starts a new allowance: %v", err)
+	}
+}
+
+func TestADailyLimitFromTheEnvironmentAndTheDefault(t *testing.T) {
+	get := func(v string) func(string) string {
+		return func(k string) string {
+			return map[string]string{"ANTHROPIC_API_KEY": "k", "ASSISTANT_DAILY_LIMIT": v}[k]
+		}
+	}
+	if a := FromEnv(nil, get("40")); a.DailyLimit != 40 {
+		t.Fatalf("%d", a.DailyLimit)
+	}
+	for _, bad := range []string{"", "0", "-5", "lots"} {
+		if a := FromEnv(nil, get(bad)); a.DailyLimit != 0 { // 0 means the default
+			t.Errorf("%q: %d", bad, a.DailyLimit)
+		}
+	}
+	a := &Assistant{}
+	for i := 0; i < DefaultDailyLimit; i++ {
+		if !a.spend() {
+			t.Fatalf("call %d should fit the default limit", i+1)
+		}
+	}
+	if a.spend() {
+		t.Fatal("the default limit is a real limit")
+	}
+}

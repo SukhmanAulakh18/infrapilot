@@ -220,6 +220,9 @@ func run(log *slog.Logger) error {
 	root := http.NewServeMux()
 	asst := assistant.FromEnv(svc, os.Getenv)
 	if asst != nil {
+		reg.Seed("infrapilot_assistant_model_calls_total", "infrapilot_assistant_refused_total") // visible at 0 before the first use
+		asst.OnCall = func() { reg.Add("infrapilot_assistant_model_calls_total", 1) }
+		asst.OnRefused = func() { reg.Add("infrapilot_assistant_refused_total", 1) }
 		log.Info("assistant enabled", "model", asst.UsedModel(), "note", "questions and request text go to the Anthropic API")
 	}
 	root.Handle("/", httpapi.NewFull(svc, v, rl, revs, asst))

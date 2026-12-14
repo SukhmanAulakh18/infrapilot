@@ -116,4 +116,45 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 			t.Errorf("ops page lacks %q:\n%s", want, text)
 		}
 	}
+
+	// The assistant keeps its conversation in page memory. It must survive leaving the tab,
+	// and it must be gone when someone else signs in on the same tab.
+	asst := map[string]json.RawMessage{}
+	for k, v := range danaFix {
+		asst[k] = v
+	}
+	var me map[string]any
+	_ = json.Unmarshal(danaFix["/v1/me"], &me)
+	me["assistant"] = true
+	asst["/v1/me"], _ = json.Marshal(me)
+	asst["/v1/assistant"] = json.RawMessage(`{"text":"Here is a draft for you.","proposals":[{"spec":{"type":"redis_namespace","tenant":"acme","env":"dev","name":"acme:cache"},"plan":{"decision":{"allowed":true},"required_approvals":1}}]}`)
+	f := filepath.Join(t.TempDir(), "fix.json")
+	b, _ := json.Marshal(asst)
+	if err := os.WriteFile(f, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, "testdata/render.js", f, "assistant-signout").CombinedOutput()
+	if err != nil {
+		t.Fatalf("assistant scenario: %v\n%s", err, out)
+	}
+	var sc struct{ Text, Mid, Back, Nav string }
+	if err := json.Unmarshal(out, &sc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"SECRET-QUESTION-FROM-DANA", "Here is a draft for you.", "Passes policy. 1 human approval(s) needed."} {
+		if !strings.Contains(sc.Mid, want) {
+			t.Errorf("right after asking, the page lacks %q:\n%s", want, sc.Mid)
+		}
+		if !strings.Contains(sc.Back, want) {
+			t.Errorf("after leaving the tab and coming back, the page lost %q:\n%s", want, sc.Back)
+		}
+	}
+	for _, leaked := range []string{"SECRET-QUESTION-FROM-DANA", "Here is a draft for you.", "Passes policy"} {
+		if strings.Contains(sc.Text, leaked) {
+			t.Errorf("the next person to sign in sees the previous conversation (%q):\n%s", leaked, sc.Text)
+		}
+	}
+	if !strings.Contains(sc.Text, "What do you need?") {
+		t.Errorf("the assistant page did not render after signing in again:\n%s", sc.Text)
+	}
 }

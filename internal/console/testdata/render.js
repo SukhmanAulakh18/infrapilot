@@ -62,7 +62,26 @@ const settle = () => new Promise((r) => setImmediate(r));
   input.value = 'test-token';
   for (const f of btn.listeners.click || []) await f();
   await settle();
-  if (page !== 'requests') { hash = '#/' + page; hashListeners.forEach((f) => f()); }
-  for (let i = 0; i < 5; i++) await settle();
+  const settleMore = async () => { for (let i = 0; i < 5; i++) await settle(); };
+  const goto = async (h) => { hash = '#/' + h; hashListeners.forEach((f) => f()); await settleMore(); };
+  const click = async (root, label) => { const b = find(root, (n) => n.tag === 'button' && n.textContent === label); if (!b) throw new Error('no button ' + label); for (const f of b.listeners.click || []) await f(); await settleMore(); };
+  if (page === 'assistant-signout') {
+    // one person asks something, leaves the tab and returns, then signs out; the next person must see nothing of it
+    await goto('assistant');
+    find(main, (n) => n.tag === 'textarea').value = 'SECRET-QUESTION-FROM-DANA';
+    await click(main, 'Ask');
+    const mid = main.textContent;
+    await goto('requests'); await goto('assistant');
+    const back = main.textContent;
+    await click(doc.getElementById('who'), 'Sign out');
+    const input2 = find(main, (n) => n.tag === 'input');
+    input2.value = 'test-token-2';
+    await click(main, 'Sign in');
+    await goto('assistant');
+    console.log(JSON.stringify({ text: main.textContent, mid, back, nav: doc.getElementById('nav').textContent, calls }));
+    return;
+  }
+  if (page !== 'requests') await goto(page);
+  await settleMore();
   console.log(JSON.stringify({ text: main.textContent, nav: doc.getElementById('nav').textContent, calls }));
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

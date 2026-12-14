@@ -109,3 +109,43 @@ func TestTheAssistantHasItsOwnTighterLimit(t *testing.T) {
 		t.Fatalf("me: %d", code)
 	}
 }
+
+// Platform-wide roles have no team, so there is nothing for the assistant to draft for.
+func TestThePlatformOperatorIsNotOfferedTheAssistant(t *testing.T) {
+	e, calls := withAssistant(t, answer)
+	olga := e.token("olga", rbac.KindHuman, "", rbac.PlatformOperator)
+	if _, me := e.do("GET", "/v1/me", olga, nil); me["assistant"] != false {
+		t.Fatalf("an operator has no team: %v", me)
+	}
+	msg := map[string]any{"messages": []map[string]string{{"role": "user", "content": "hi"}}}
+	if code, _ := e.do("POST", "/v1/assistant", olga, msg); code != 403 {
+		t.Fatalf("an operator got %d", code)
+	}
+	if *calls != 0 {
+		t.Fatal("a refused caller must cost nothing")
+	}
+}
+
+func TestTheDailyLimitAnswers429AndABadConversationReadsPlainly(t *testing.T) {
+	calls := 0
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; _, _ = w.Write([]byte(answer)) }))
+	defer model.Close()
+	v, _ := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
+	svc := service.New(map[string]string{"acme": "B"}, time.Hour)
+	srv := httptest.NewServer(NewFull(svc, v, ratelimit.NewMemory(1000, 1000), nil, &assistant.Assistant{Svc: svc, Key: "k", BaseURL: model.URL, DailyLimit: 1}))
+	defer srv.Close()
+	e := &env{t, srv, v}
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	msg := map[string]any{"messages": []map[string]string{{"role": "user", "content": "hi"}}}
+	if code, _ := e.do("POST", "/v1/assistant", dana, msg); code != 200 {
+		t.Fatalf("first: %d", code)
+	}
+	code, body := e.do("POST", "/v1/assistant", dana, msg)
+	if code != 429 || body["error"] != "assistant_budget" || calls != 1 {
+		t.Fatalf("second: %d %v (model calls %d)", code, body, calls)
+	}
+	_, body = e.do("POST", "/v1/assistant", dana, map[string]any{"messages": []any{}})
+	if m, _ := body["message"].(string); strings.Contains(m, "assistant: bad input") || m == "" {
+		t.Fatalf("the message should read plainly: %q", m)
+	}
+}

@@ -10,6 +10,7 @@
   let timer = null;
   let prefill = null; // a spec the assistant proposed, waiting to be reviewed on the New request page (memory only)
   let chat = []; // the assistant conversation (memory only, gone on reload)
+  let proposals = []; // the proposals in the assistant's latest reply
 
   // ---------- tiny DOM helper ----------
   function h(tag, props, ...kids) {
@@ -119,6 +120,7 @@
 
   function signOut(note) {
     token = null; me = null; clearInterval(timer);
+    chat = []; proposals = []; prefill = null; // the next person on this tab must not see this person's conversation
     document.body.classList.remove('shell');
     $('nav').hidden = true; $('who').hidden = true;
     renderSignIn(note);
@@ -410,11 +412,11 @@
     const box = h('textarea', { id: 'a-in', class: 'ask', rows: '3', maxlength: '4000', placeholder: 'For example: a Kafka topic for order events, about 2 MB a second, kept a week.' });
     const send = h('button', { class: 'primary', text: 'Ask' });
     const status = h('p', { class: 'help', 'aria-live': 'polite' });
-    const again = h('button', { text: 'Start over', hidden: true, onclick: () => { chat = []; viewAssistant(); } });
-    const draw = (proposals) => {
+    const again = h('button', { text: 'Start over', hidden: true, onclick: () => { chat = []; proposals = []; viewAssistant(); } });
+    const draw = () => {
       clear(thread); again.hidden = chat.length === 0;
       for (const m of chat) thread.append(h('div', { class: 'turn ' + m.role }, h('b', { text: m.role === 'user' ? 'You' : 'Assistant' }), h('p', { text: m.content })));
-      for (const pr of proposals || []) {
+      for (const pr of proposals) {
         const d = pr.plan.decision;
         const spec = JSON.stringify(pr.spec, null, 2);
         thread.append(h('section', { class: 'panel proposal', 'aria-label': 'Proposed request' }, h('div', { class: 'pad stack' },
@@ -427,11 +429,11 @@
     };
     const ask = async () => {
       const text = box.value.trim(); if (!text) return;
-      chat.push({ role: 'user', content: text }); box.value = ''; draw(); send.disabled = true; status.textContent = 'Thinking…';
+      chat.push({ role: 'user', content: text }); proposals = []; box.value = ''; draw(); send.disabled = true; status.textContent = 'Thinking…';
       let r;
       try { r = await api('/v1/assistant', { method: 'POST', body: JSON.stringify({ messages: chat }) }); } finally { send.disabled = false; }
-      if (!r.ok) { chat.pop(); status.textContent = ''; draw(); thread.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); box.value = text; return; }
-      chat.push({ role: 'assistant', content: r.body.text }); status.textContent = ''; draw(r.body.proposals); say('Assistant replied');
+      if (!r.ok) { chat.pop(); status.textContent = ''; draw(); thread.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) + (r.status === 400 ? ' Use Start over to begin a new conversation.' : '') })); box.value = text; return; }
+      chat.push({ role: 'assistant', content: r.body.text }); proposals = r.body.proposals || []; status.textContent = ''; draw(); say('Assistant replied');
     };
     send.addEventListener('click', ask);
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); } });

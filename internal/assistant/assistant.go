@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/mcpserver"
@@ -45,6 +47,11 @@ const (
 
 // ErrBadInput is returned for a conversation that is too long, empty or malformed.
 var ErrBadInput = errors.New("assistant: bad input")
+
+// Reason is the part of a bad-input error a person should read, without the package prefix.
+func Reason(err error) string {
+	return strings.TrimPrefix(err.Error(), ErrBadInput.Error()+": ")
+}
 
 // ErrUpstream is returned when the model API could not be used (network, key, quota).
 var ErrUpstream = errors.New("assistant: the model service is unavailable")
@@ -71,6 +78,51 @@ type Assistant struct {
 	Model   string
 	BaseURL string
 	HTTP    *http.Client
+
+	// DailyLimit caps model calls per UTC day in this process (0 means DefaultDailyLimit).
+	// Every call costs money on the operator's key, and the per-person rate limit alone lets a
+	// leaked token run all day. OnCall and OnRefused, when set, are told about each call made
+	// and each one the cap refused, so they can be graphed.
+	DailyLimit int
+	OnCall     func()
+	OnRefused  func()
+	Now        func() time.Time // tests only
+
+	mu    sync.Mutex
+	day   string
+	spent int
+}
+
+// DefaultDailyLimit is about 500 model calls a day: a handful of conversations per person for a
+// team, and a few dollars at most. Raise it with ASSISTANT_DAILY_LIMIT.
+const DefaultDailyLimit = 500
+
+// ErrBudget is returned when today's model-call cap is used up.
+var ErrBudget = errors.New("assistant: the daily limit has been reached")
+
+func (a *Assistant) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+// spend takes one model call from today's allowance.
+func (a *Assistant) spend() bool {
+	limit := a.DailyLimit
+	if limit <= 0 {
+		limit = DefaultDailyLimit
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if day := a.now().UTC().Format("2006-01-02"); day != a.day {
+		a.day, a.spent = day, 0
+	}
+	if a.spent >= limit {
+		return false
+	}
+	a.spent++
+	return true
 }
 
 // FromEnv returns nil when ANTHROPIC_API_KEY is not set: the feature is then off.
@@ -80,6 +132,9 @@ func FromEnv(svc *service.Service, getenv func(string) string) *Assistant {
 		return nil
 	}
 	a := &Assistant{Svc: svc, Key: key, Model: getenv("ASSISTANT_MODEL"), BaseURL: getenv("ANTHROPIC_BASE_URL")}
+	if n, err := strconv.Atoi(strings.TrimSpace(getenv("ASSISTANT_DAILY_LIMIT"))); err == nil && n > 0 {
+		a.DailyLimit = n
+	}
 	return a
 }
 
@@ -212,6 +267,15 @@ type apiResponse struct {
 }
 
 func (a *Assistant) call(ctx context.Context, sys string, msgs []apiMessage) (apiResponse, error) {
+	if !a.spend() {
+		if a.OnRefused != nil {
+			a.OnRefused()
+		}
+		return apiResponse{}, ErrBudget
+	}
+	if a.OnCall != nil {
+		a.OnCall()
+	}
 	body, err := json.Marshal(map[string]any{"model": a.UsedModel(), "max_tokens": 1024, "system": sys, "tools": tools, "messages": msgs})
 	if err != nil {
 		return apiResponse{}, err
