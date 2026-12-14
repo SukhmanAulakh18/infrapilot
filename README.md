@@ -132,7 +132,7 @@ machine. Tokens live at most 24 hours (`auth.MaxTTL`).
 
 ## API
 
-All endpoints except `/healthz` require `Authorization: Bearer <token>`. Request bodies are
+All endpoints except `/healthz` and `/readyz` require `Authorization: Bearer <token>`. Request bodies are
 strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fails closed.
 
 | Method and path | Purpose |
@@ -149,7 +149,10 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
 | `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
+| `GET /v1/quota` | The caller's team: reserved storage in each pool against its tier's quota, with a level (ok, warning over 80%, critical over 90%, over). Empty for a caller without a team. |
+| `GET /v1/ops` | Operations summary (platform operator role, and agents, which may view capacity): queue, oldest pending request, pool use, and whether the limits are only illustrative. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /healthz` | Liveness. |
+| `GET /readyz` | Readiness, no token needed: 200 when the database answers, 503 when it does not (the answer is reused for one second). |
 
 ### Web console
 

@@ -52,8 +52,10 @@ func TestSubmitApproveThenLeaderReconcilesIntoRedis(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Only this request, so other tests' approved requests in the same database do not matter.
+	src := only{svc.ApprovedSource(), map[string]bool{r.ID: true}}
 	// Not approved yet: a reconciler must create nothing.
-	res, _ := reconciler.New(svc.ApprovedSource(), backends.Router{Redis: redisstore.New(rc)}, 1, 3).Pass(ctx)
+	res, _ := reconciler.New(src, backends.Router{Redis: redisstore.New(rc)}, 1, 3).Pass(ctx)
 	if len(res.Applied) != 0 {
 		t.Fatalf("applied an unapproved request: %+v", res)
 	}
@@ -69,7 +71,7 @@ func TestSubmitApproveThenLeaderReconcilesIntoRedis(t *testing.T) {
 		go func() {
 			defer close(done)
 			runner.Run(cctx, l, func(tok uint64) *reconciler.Reconciler {
-				return reconciler.New(svc.ApprovedSource(), backends.Router{Redis: redisstore.New(rc)}, tok, 3)
+				return reconciler.New(src, backends.Router{Redis: redisstore.New(rc)}, tok, 3)
 			}, 50*time.Millisecond, quiet)
 		}()
 		return func() { cancel(); <-done }
