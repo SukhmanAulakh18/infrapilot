@@ -26,6 +26,9 @@ team prefix (and one trailing `*`), and Kafka and Elasticsearch names follow str
 cannot be a sentence such as "ignore previous instructions". The flag above is the second line of defence,
 for text that is free-form by nature, such as a decline reason.
 
+For people rather than agents, the console has an opt-in [assistant](ASSISTANT.md) that uses the same agent-only
+rules: it can draft and check, and a person submits.
+
 ## Connect an agent
 
 Build the server and give it a token for the agent's identity. The token is checked again before

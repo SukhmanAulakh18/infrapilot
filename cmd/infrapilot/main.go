@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/SukhmanAulakh18/infrapilot/internal/assistant"
 	"github.com/redis/go-redis/v9"
 	"log/slog"
 	"net/http"
@@ -217,7 +218,11 @@ func run(log *slog.Logger) error {
 		}
 	})
 	root := http.NewServeMux()
-	root.Handle("/", httpapi.NewWithRevocations(svc, v, rl, revs))
+	asst := assistant.FromEnv(svc, os.Getenv)
+	if asst != nil {
+		log.Info("assistant enabled", "model", asst.UsedModel(), "note", "questions and request text go to the Anthropic API")
+	}
+	root.Handle("/", httpapi.NewFull(svc, v, rl, revs, asst))
 	if os.Getenv("CONSOLE") != "off" {
 		root.Handle("/console/", console.Handler())
 		log.Info("web console enabled", "path", "/console/")

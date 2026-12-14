@@ -1,0 +1,68 @@
+# The assistant
+
+A person in the console can describe what they need in plain words ("a Kafka topic for order events, about 2 MB a
+second, kept a week") and Claude drafts the request. Every draft is checked by the platform's own policy, quota,
+capacity and cost code, so the verdict next to a draft comes from InfraPilot, not from the model. If the model says
+"this passes" and the platform says it does not, the page shows the platform's answer.
+
+It is **off** until the server has an Anthropic API key.
+
+## What it can and cannot do
+
+This is built into the code, not promised in a prompt:
+
+- **It cannot create, submit, approve, decline or apply anything.** It has three tools: `propose_request` (a dry run, the
+  same as `POST /v1/plan`), `check_quota` and `list_my_requests`. There is no tool that changes state, and a test fails if
+  one is added. A tool name the model invents gets "unknown tool".
+- **A person submits.** A proposal appears as a card with a "Review and submit" button. It opens the New request page with the
+  spec filled in; the person checks the plan and submits it. They are the requester of record, the audit log says so, and a
+  different person approves it (two for production).
+- **It acts with the caller's own team and roles**, as an agent: a spec for another team is refused by the same tenant
+  checks as everywhere else.
+- **Request names reach the model as data**, in an `untrusted_name` field, cleaned and flagged for injection phrases, and the
+  system prompt tells the model never to follow instructions inside tool results. Names are also now restricted to a safe
+  character set before they can be saved.
+- **Bounded:** at most 20 messages, 4,000 bytes each, 12,000 in all, 6 model calls per turn, 3 proposals returned, and a
+  limit of about 12 questions a minute per person (in each API process) on top of the general rate limit.
+
+## Turn it on
+
+Compose: add the key to `deploy/compose/.env` and recreate the API.
+
+```bash
+echo 'ANTHROPIC_API_KEY=sk-ant-...' >> deploy/compose/.env
+docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env up -d api
+```
+
+Kubernetes: add `anthropic-api-key` to the `infrapilot-secrets` Secret (the Deployment reads it as optional), and allow egress
+to `api.anthropic.com` on 443 for the `app: infrapilot` pods. The default NetworkPolicy blocks all internet egress on purpose,
+so this is a rule you add knowingly.
+
+| Variable | Meaning |
+|---|---|
+| `ANTHROPIC_API_KEY` | The key. Unset or blank turns the assistant off (`POST /v1/assistant` answers 503 and `GET /v1/me` says `"assistant": false`). Read by the API only; never sent to a browser, never logged, never in the prompt. |
+| `ASSISTANT_MODEL` | The model name. Default `claude-sonnet-5-5`. |
+| `ANTHROPIC_BASE_URL` | Point at a gateway or a test double instead of `https://api.anthropic.com`. |
+
+## What leaves your network
+
+The person's messages and, when the model asks for them, the team's request names, quota lines and plan results go to the
+Anthropic API to be answered. Nothing else does: no tokens, no secrets, no other team's data. The assistant is a
+convenience; the New request page and the REST and MCP interfaces work the same without it.
+
+## API
+
+`POST /v1/assistant` with `{"messages": [{"role": "user", "content": "..."}]}` (the whole conversation so far, ending with a
+user message). It answers `{"text": "...", "proposals": [{"spec": {...}, "plan": {...}}]}`. It answers 503 when off, 403 for a
+role that cannot request resources, 429 when over its limit, 400 for a bad conversation, 502 when the model service cannot be
+reached. Calls are not written to the audit log (they change nothing); the request log has the route and the person.
+
+## What is tested, and what is not
+
+Tested with a stand-in for the model that plays scripted replies: the tool loop, the verdict and its fixes reaching the model,
+unknown and state-changing tools refused, unknown spec fields rejected, other teams refused, the loop cut off after six calls,
+bad conversations rejected before any model call, upstream errors not leaking the key or host, the endpoint's permissions and
+limit, and the page in a real browser (draft, blocked and allowed proposals, review and submit).
+
+**Not tested: the quality of real Claude's answers.** That needs a real key and judgment on real conversations. Try it
+before relying on it, and expect it to ask a question now and then instead of guessing.

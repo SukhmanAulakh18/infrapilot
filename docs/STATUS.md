@@ -27,6 +27,7 @@ containers in CI, but not yet against production-like clusters.
 | Metrics and alerts | `metrics`, `deploy/prometheus` | Done | Separate metrics port; SLO burn-rate and audit-chain alerts |
 | Leader election and fencing | `lock`, `redisstore` | Done | Real Redis: exclusivity, token rises on handover, owner-only release, 40-way contention |
 | Reconciler | `reconciler`, `runner`, `backends`, `cmd/infrapilot-reconciler` | Done | Property test converges under failures, crashes and stale instances; policy re-checked before apply; dead-letter after repeated failure; drift detection; approved repairs run once, fenced |
+| Console assistant | `assistant`, `POST /v1/assistant`, console Assistant tab | Done, opt-in | Plain words to a policy-checked draft via Claude; read-only and dry-run tools only, a person submits; tested with a stand-in model and in a real browser. Not tested: real Claude's answer quality ([ASSISTANT.md](ASSISTANT.md)) |
 | Redis backend | `redisstore` | Registry only | Real Redis locally and in CI; atomic fencing script. Records the approved namespace; creates no ACL user, password or limit (docs/APPLIED.md) |
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; a new index named `<name>-<suffix>` inherits the approved settings |
@@ -36,7 +37,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 280 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 292 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |

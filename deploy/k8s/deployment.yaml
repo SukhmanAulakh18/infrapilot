@@ -54,6 +54,10 @@ spec:
               valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: jwt-public-key}}
             - name: DATABASE_URL
               valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: database-url}}
+            # Optional: turns the console assistant on (docs/ASSISTANT.md). It also needs an egress
+            # rule to api.anthropic.com:443, which the default NetworkPolicy does not allow.
+            - name: ANTHROPIC_API_KEY
+              valueFrom: {secretKeyRef: {name: infrapilot-secrets, key: anthropic-api-key, optional: true}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

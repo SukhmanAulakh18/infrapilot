@@ -151,6 +151,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
 | `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
+| `POST /v1/assistant` | The console assistant (off unless the server has `ANTHROPIC_API_KEY`): plain words in, a policy-checked draft out. It cannot submit or approve. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
 | `GET /v1/quota` | The caller's team: reserved storage in each pool against its tier's quota, with a level (ok, warning over 80%, critical over 90%, over). Empty for a caller without a team. |
 | `GET /v1/ops` | Operations summary (platform operator role, and agents, which may view capacity): queue, oldest pending request, pool use, and whether the limits are only illustrative. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /healthz` | Liveness. |
@@ -191,10 +192,11 @@ Configuration is environment only. Secrets are never flags.
 | `DATABASE_URL` | API, reconciler | Postgres DSN. API falls back to an in-memory store if unset (dev only). |
 | `REDIS_ADDR`, `REDIS_PASSWORD` | API, reconciler | Shared rate limiter, leader lock, fencing and Redis namespaces. |
 | `LISTEN_ADDR`, `METRICS_ADDR` | API | Defaults `127.0.0.1:8080` and `127.0.0.1:9090`. |
-| `KAFKA_BROKERS` | reconciler | Comma-separated brokers. Kafka requests dead-letter if unset. |
+| `KAFKA_BROKERS` | reconciler | Comma-separated brokers. Kafka requests are marked `apply_failed` if unset. |
 | `ES_URL`, `ES_API_KEY` | reconciler | Elasticsearch endpoint and optional API key. |
 | `RECONCILE_INTERVAL`, `INSTANCE_ID` | reconciler | Default `15s` and `hostname-pid`. |
 | `INFRAPILOT_APPROVAL_WINDOW` | API, MCP server | How long a request may wait for its approvals, as a Go duration (`24h`). Default `1h`, allowed 5 minutes to 7 days. Set the same value on both. |
+| `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL`, `ANTHROPIC_BASE_URL` | API | Turn on the console assistant and choose its model (default `claude-sonnet-5-5`). Unset: off. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
 | `FULL_SWEEP_EVERY` | reconciler | Default `20`. Every Nth pass checks that each approved resource still exists and has not drifted; the passes in between only create new ones. So a deleted or drifted resource is noticed within `20 × 15s`, about 5 minutes. |
 
 ## Architecture
@@ -245,7 +247,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 280 unit test results (including subtests) and 36 integration tests across
+Current counts: 292 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

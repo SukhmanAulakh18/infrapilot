@@ -8,6 +8,8 @@
   let token = null; // memory only: reload signs you out
   let me = null;
   let timer = null;
+  let prefill = null; // a spec the assistant proposed, waiting to be reviewed on the New request page (memory only)
+  let chat = []; // the assistant conversation (memory only, gone on reload)
 
   // ---------- tiny DOM helper ----------
   function h(tag, props, ...kids) {
@@ -157,7 +159,7 @@
     const nav = clear($('nav')); nav.hidden = false;
     document.body.classList.add('shell');
     const item = (id, text) => h('button', { 'data-v': id, text, onclick: () => go(id) });
-    nav.append(h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'));
+    put(nav, h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'), me.assistant ? item('assistant', 'Assistant') : null);
     if (me.can_view_ops || me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }));
     if (me.can_view_ops) nav.append(item('ops', 'Operations'));
     if (me.can_read_audit) nav.append(item('audit', 'Audit'));
@@ -177,12 +179,13 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'ops', 'audit', 'help'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'assistant', 'ops', 'audit', 'help'].includes(path) ? path : 'requests';
+    if (v === 'assistant' && !me.assistant) return go('requests');
     if (v === 'audit' && !me.can_read_audit) return go('requests');
     if (v === 'ops' && !me.can_view_ops) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', ops: 'Operations', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, ops: viewOps, audit: viewAudit, help: viewHelp })[v]();
+    document.title = { requests: 'Requests', new: 'New request', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, assistant: viewAssistant, ops: viewOps, audit: viewAudit, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -401,6 +404,45 @@
     return b;
   }
 
+  // ---------- assistant: Claude turns plain words into a proposal; a person reviews and submits ----------
+  function viewAssistant() {
+    const thread = h('div', { class: 'thread', 'aria-live': 'polite', 'aria-label': 'Conversation' });
+    const box = h('textarea', { id: 'a-in', class: 'ask', rows: '3', maxlength: '4000', placeholder: 'For example: a Kafka topic for order events, about 2 MB a second, kept a week.' });
+    const send = h('button', { class: 'primary', text: 'Ask' });
+    const status = h('p', { class: 'help', 'aria-live': 'polite' });
+    const again = h('button', { text: 'Start over', hidden: true, onclick: () => { chat = []; viewAssistant(); } });
+    const draw = (proposals) => {
+      clear(thread); again.hidden = chat.length === 0;
+      for (const m of chat) thread.append(h('div', { class: 'turn ' + m.role }, h('b', { text: m.role === 'user' ? 'You' : 'Assistant' }), h('p', { text: m.content })));
+      for (const pr of proposals || []) {
+        const d = pr.plan.decision;
+        const spec = JSON.stringify(pr.spec, null, 2);
+        thread.append(h('section', { class: 'panel proposal', 'aria-label': 'Proposed request' }, h('div', { class: 'pad stack' },
+          h('div', { class: 'msg ' + (d.allowed ? 'ok' : 'bad'), role: 'status', text: d.allowed ? 'Passes policy. ' + pr.plan.required_approvals + ' human approval(s) needed.' : 'Blocked by policy.' }),
+          ...(d.violations || []).map((v) => h('div', { class: 'viol' }, h('b', { text: v.code }), h('div', { text: v.message }), h('div', { class: 'fix', text: 'Fix: ' + v.fix }))),
+          h('pre', { class: 'spec', text: spec }),
+          pr.plan.monthly_cost_showback ? h('p', { class: 'help', text: 'Monthly showback, not billing: $' + pr.plan.monthly_cost_showback.Total.toFixed(2) }) : null,
+          h('div', { class: 'actions' }, h('button', { class: 'primary', text: 'Review and submit', disabled: !d.allowed, onclick: () => { prefill = { text: spec, type: pr.spec.type }; go('new'); } })))));
+      }
+    };
+    const ask = async () => {
+      const text = box.value.trim(); if (!text) return;
+      chat.push({ role: 'user', content: text }); box.value = ''; draw(); send.disabled = true; status.textContent = 'Thinking…';
+      let r;
+      try { r = await api('/v1/assistant', { method: 'POST', body: JSON.stringify({ messages: chat }) }); } finally { send.disabled = false; }
+      if (!r.ok) { chat.pop(); status.textContent = ''; draw(); thread.append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); box.value = text; return; }
+      chat.push({ role: 'assistant', content: r.body.text }); status.textContent = ''; draw(r.body.proposals); say('Assistant replied');
+    };
+    send.addEventListener('click', ask);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); } });
+    clear($('main')).append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Assistant' }), h('p', { class: 'sub', text: 'Describe what you need. Claude drafts a request and checks it against the real policy, quota and capacity. It cannot submit or approve anything: you review the draft, submit it, and people approve it.' }))),
+      h('section', { class: 'panel' }, h('div', { class: 'pad stack' }, thread, h('div', {}, h('label', { for: 'a-in', text: 'What do you need?' }), box, h('p', { class: 'help', text: 'Your questions and your team’s request names are sent to Anthropic’s API to answer. Ctrl or Cmd + Enter sends.' })),
+        h('div', { class: 'actions' }, send, again), status)));
+    draw();
+    box.focus();
+  }
+
   // ---------- new request ----------
   const templates = {
     kafka_topic: { type: 'kafka_topic', env: 'dev', name: '{t}.orders.events', partitions: 6, replication_factor: 3, min_isr: 2, retention_days: 7, cleanup_policy: 'delete', expected_mbps: 0.5 },
@@ -419,6 +461,7 @@
       const tenant = me.tenant || 'tenant';
       const t = JSON.parse(JSON.stringify(templates[type.value]).replaceAll('{t}', tenant));
       area.value = JSON.stringify({ type: t.type, tenant, ...t }, null, 2);
+      if (prefill) { area.value = prefill.text; type.value = prefill.type; prefill = null; }
       planned = null; submit.disabled = true; clear(out); idle();
     };
     const parse = () => { try { return JSON.parse(area.value); } catch (e) { clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: 'That is not valid JSON: ' + e.message })); return null; } };

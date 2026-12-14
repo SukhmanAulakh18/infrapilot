@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/SukhmanAulakh18/infrapilot/internal/assistant"
 	"io"
 	"net/http"
 	"sort"
@@ -29,6 +30,10 @@ type API struct {
 	ver *auth.Verifier
 	rl  ratelimit.Limiter
 	rev *revoke.Cache // nil: no revocation list (tests, single-user dev)
+	// asst is nil when ANTHROPIC_API_KEY is not set: the assistant is then off. Each call
+	// costs money, so it has its own, tighter limit per person on top of the general one.
+	asst   *assistant.Assistant
+	asstRL ratelimit.Limiter
 }
 
 func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Handler {
@@ -37,7 +42,12 @@ func New(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter) http.Hand
 
 // NewWithRevocations is New plus a revocation list checked on every request.
 func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *revoke.Cache) http.Handler {
-	a := &API{svc: svc, ver: v, rl: rl, rev: rev}
+	return NewFull(svc, v, rl, rev, nil)
+}
+
+// NewFull is NewWithRevocations plus the optional assistant (nil leaves it off).
+func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *revoke.Cache, asst *assistant.Assistant) http.Handler {
+	a := &API{svc: svc, ver: v, rl: rl, rev: rev, asst: asst, asstRL: ratelimit.NewMemory(0.2, 5)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +59,7 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.HandleFunc("POST /v1/assistant", a.authed(a.assist))
 	mux.HandleFunc("GET /v1/ops", a.authed(a.ops))
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
 	mux.HandleFunc("GET /v1/me", a.authed(a.me))
@@ -102,6 +113,48 @@ func (a *API) authed(h handler) http.HandlerFunc {
 			return
 		}
 		h(w, r, p)
+	}
+}
+
+// assist answers one turn of a conversation. The model is called by the server with the
+// operator's key; the browser never sees it. Nothing here creates a request: the reply may
+// carry proposals, and the person submits one through the normal, audited path.
+func (a *API) assist(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	if a.asst == nil {
+		writeErr(w, http.StatusServiceUnavailable, "assistant_disabled", "the assistant is not set up on this server")
+		return
+	}
+	if err := rbac.Authorize(p, rbac.CreateRequest, p.TenantID, ""); err != nil {
+		writeErr(w, http.StatusForbidden, "forbidden", "your roles cannot request resources, so the assistant has nothing to do for you")
+		return
+	}
+	if ok, err := a.asstRL.Allow(r.Context(), "assistant:"+p.Subject, 1); err != nil || !ok {
+		w.Header().Set("Retry-After", "5")
+		writeErr(w, http.StatusTooManyRequests, "rate_limited", "the assistant is limited to a few questions per minute; try again shortly")
+		return
+	}
+	var in struct {
+		Messages []assistant.Message `json:"messages"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := assistant.Validate(in.Messages); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	// A turn can take several model calls: lift the server's write deadline for this reply only.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(95 * time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	reply, err := a.asst.Chat(ctx, p, in.Messages)
+	switch {
+	case errors.Is(err, assistant.ErrBadInput):
+		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, "assistant_unavailable", "the assistant could not reach its model service; use the New request page meanwhile")
+	default:
+		writeJSON(w, http.StatusOK, reply)
 	}
 }
 
@@ -174,6 +227,7 @@ type meOut struct {
 	CanReadAudit bool     `json:"can_read_audit"`
 	CanViewOps   bool     `json:"can_view_ops"`
 	CanRevoke    bool     `json:"can_revoke_tokens"`
+	Assistant    bool     `json:"assistant"` // the assistant is configured and this person may request resources
 }
 
 // me describes the caller. The capability flags only hint at what a UI should
@@ -182,7 +236,8 @@ func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
 	o := meOut{Subject: p.Subject, Kind: string(p.Kind), Tenant: p.TenantID,
 		CanReadAudit: rbac.Authorize(p, rbac.ReadAudit, "", "") == nil,
 		CanViewOps:   rbac.Authorize(p, rbac.ViewCapacity, "", "") == nil,
-		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil}
+		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil,
+		Assistant:    a.asst != nil && rbac.Authorize(p, rbac.CreateRequest, p.TenantID, "") == nil}
 	for _, r := range p.Roles {
 		o.Roles = append(o.Roles, string(r))
 	}
