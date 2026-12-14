@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var fromLine = regexp.MustCompile(`(?mi)^FROM\s+(\S+)`)
+var fromLine = regexp.MustCompile(`(?mi)^FROM\s+(?:--\S+\s+)*(\S+)`)
 var digestRef = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
 // unpinnedBases returns every FROM image that is not referenced by digest.
@@ -37,6 +37,9 @@ func TestDockerfileBasesArePinnedByDigest(t *testing.T) {
 func TestUnpinnedBaseIsDetected(t *testing.T) {
 	if len(unpinnedBases("FROM golang:1.27-alpine AS b\nFROM gcr.io/distroless/static-debian12:nonroot\n")) != 2 {
 		t.Fatal("tag-only bases must be reported")
+	}
+	if got := unpinnedBases("FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS b\n"); len(got) != 1 || got[0] != "golang:1.27-alpine" {
+		t.Fatalf("a --platform flag must not hide an unpinned base: %v", got)
 	}
 	if len(unpinnedBases("FROM x@sha256:"+strings.Repeat("a", 64)+" AS b")) != 0 {
 		t.Fatal("a digest-pinned base must pass")
