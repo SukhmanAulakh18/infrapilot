@@ -138,3 +138,40 @@ func TestKafkaShapeIsCheckedInEveryEnvironment(t *testing.T) {
 		t.Errorf("rf 2 isr 2 in dev refused: %+v", d)
 	}
 }
+
+func TestNamesLongerThanTheSystemAllowsAreRefusedUpFront(t *testing.T) {
+	long := strings.Repeat("a", 300)
+	cases := map[string]Request{
+		"kafka_name_length": {Type: Kafka, Tenant: "acme", Env: Dev, Tier: "B", Name: "acme." + long + ".x", Partitions: 3, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete"},
+		"es_name_length":    {Type: ES, Tenant: "acme", Env: Dev, Tier: "B", Name: "acme-" + long, ShardSizeGB: 20, ILMPolicy: "p"},
+		"redis_name_length": {Type: Redis, Tenant: "acme", Env: Dev, Tier: "B", Name: "acme:" + long, MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"},
+	}
+	for code, r := range cases {
+		d := Evaluate(r)
+		found := false
+		for _, v := range d.Violations {
+			found = found || v.Code == code
+		}
+		if d.Allowed || !found {
+			t.Errorf("%s: want a %s violation, got %+v", code, code, d)
+		}
+	}
+	ok := goodTopic()
+	ok.Name = "acme.orders." + strings.Repeat("b", 249-len("acme.orders."))
+	if !Evaluate(ok).Allowed {
+		t.Errorf("a 249-character topic should be allowed")
+	}
+}
+
+func TestAbsurdlyLargeNumbersAreRefused(t *testing.T) {
+	r := goodTopic()
+	r.ExpectedMBps = 1e308
+	d := Evaluate(r)
+	if d.Allowed {
+		t.Fatal("1e308 MB/s must be refused")
+	}
+	r.ExpectedMBps = MaxQuantity
+	if !Evaluate(r).Allowed {
+		t.Fatal("the limit itself is allowed")
+	}
+}

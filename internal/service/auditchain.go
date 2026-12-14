@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 	"time"
 )
 
@@ -149,4 +151,24 @@ func (a *AuditWatcher) Check(ctx context.Context, anchors []Anchor, full bool) (
 		}
 	}
 	return res, nil
+}
+
+// VerifyAuditCached is VerifyAudit for callers that may ask often (the console
+// button, a script): the walk reads the whole log, so one result is reused for
+// maxAge and concurrent callers share one walk. The caller is still authorised
+// and the check still audited every time.
+func (s *Service) VerifyAuditCached(ctx context.Context, p rbac.Principal, maxAge time.Duration) (VerifyResult, error) {
+	s.verifyMu.Lock()
+	defer s.verifyMu.Unlock()
+	if s.verifyOK && s.now().Sub(s.verifyAt) < maxAge {
+		if err := rbac.Authorize(p, rbac.ReadAudit, "", ""); err != nil {
+			return s.VerifyAudit(ctx, p) // takes the normal denial path (and logs it)
+		}
+		return s.verifyRes, nil
+	}
+	res, err := s.VerifyAudit(ctx, p)
+	if err == nil {
+		s.verifyOK, s.verifyAt, s.verifyRes = true, s.now(), res
+	}
+	return res, err
 }

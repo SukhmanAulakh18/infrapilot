@@ -357,7 +357,7 @@ func (a *API) audit(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 }
 
 func (a *API) auditVerify(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
-	res, err := a.svc.VerifyAudit(r.Context(), p)
+	res, err := a.svc.VerifyAuditCached(r.Context(), p, 30*time.Second)
 	if err != nil {
 		fail(w, err)
 		return
@@ -386,6 +386,13 @@ func writeErr(w http.ResponseWriter, code int, kind, msg string) {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	// Encode first: once the status line is sent a failure can no longer be reported.
+	b, err := json.Marshal(v)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"internal","message":"the reply could not be encoded"}` + "\n"))
+		return
+	}
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(append(b, '\n'))
 }

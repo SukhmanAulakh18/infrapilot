@@ -137,6 +137,23 @@ func forbiddenOps(r Request, _ Tier) []Violation {
 	return nil
 }
 
+// MaxQuantity is the largest size, rate or replica count a request may state. It
+// keeps cost and capacity sums finite (and so encodable) whatever is submitted.
+const MaxQuantity = 1_000_000
+
+// Longest names the systems accept: Kafka topics 249 characters, Elasticsearch
+// index names 255 bytes (200 here, leaving room for the template name), Redis
+// key prefixes 256 (a sane bound; Redis itself allows far more).
+const (
+	maxKafkaName = 249
+	maxESName    = 200
+	maxRedisName = 256
+)
+
+func tooLong(code, name string, max int) []Violation {
+	return []Violation{{code, fmt.Sprintf("name is %d characters, the limit is %d", len(name), max), fmt.Sprintf("use at most %d characters", max)}}
+}
+
 // nonNegative refuses sizes below zero. Capacity, quota and cost add every open
 // request's footprint, so one request with a negative size would subtract from
 // the totals and let others over-subscribe the cluster.
@@ -148,6 +165,8 @@ func nonNegative(r Request, _ Tier) []Violation {
 	}{{"expected_mbps", r.ExpectedMBps}, {"expected_storage_gb", r.ExpectedStorageGB}, {"replicas", float64(r.Replicas)}, {"max_memory_gb", r.MaxMemoryGB}} {
 		if f.v < 0 || math.IsNaN(f.v) || math.IsInf(f.v, 0) {
 			vs = append(vs, Violation{"invalid_number", fmt.Sprintf("%s must be zero or more, got %v", f.name, f.v), "use a non-negative number"})
+		} else if f.v > MaxQuantity {
+			vs = append(vs, Violation{"number_too_large", fmt.Sprintf("%s %v is above the largest accepted value, %d", f.name, f.v, MaxQuantity), "use a realistic number"})
 		}
 	}
 	return vs
@@ -160,6 +179,9 @@ var segment = `[a-z0-9][a-z0-9-]*`
 
 func kafkaNaming(r Request, _ Tier) []Violation {
 	re := regexp.MustCompile("^" + regexp.QuoteMeta(r.Tenant) + `\.` + segment + `\.` + segment + "$")
+	if len(r.Name) > maxKafkaName {
+		return tooLong("kafka_name_length", r.Name, maxKafkaName)
+	}
 	if r.Tenant == "" || !re.MatchString(r.Name) {
 		return []Violation{{"kafka_naming", fmt.Sprintf("topic %q must match <tenant>.<domain>.<name>", r.Name), fmt.Sprintf("rename to %s.<domain>.<name>", r.Tenant)}}
 	}
@@ -234,6 +256,9 @@ func ValidTenantID(id string) error {
 
 func esNaming(r Request, _ Tier) []Violation {
 	re := regexp.MustCompile("^" + regexp.QuoteMeta(r.Tenant) + `-` + segment + "$")
+	if len(r.Name) > maxESName {
+		return tooLong("es_name_length", r.Name, maxESName)
+	}
 	if r.Tenant == "" || !re.MatchString(r.Name) {
 		return []Violation{{"es_naming", fmt.Sprintf("index %q must match <tenant>-<name>", r.Name), fmt.Sprintf("rename to %s-<name>", r.Tenant)}}
 	}
@@ -271,6 +296,9 @@ func esAccess(r Request, _ Tier) []Violation {
 // ---- Redis -------------------------------------------------------------
 
 func redisNaming(r Request, _ Tier) []Violation {
+	if len(r.Name) > maxRedisName {
+		return tooLong("redis_name_length", r.Name, maxRedisName)
+	}
 	if r.Tenant == "" || r.Name != r.Tenant+":*" && !strings.HasPrefix(r.Name, r.Tenant+":") {
 		return []Violation{{"redis_naming", fmt.Sprintf("key prefix %q must start with %s:", r.Name, r.Tenant), fmt.Sprintf("use the prefix %s:", r.Tenant)}}
 	}

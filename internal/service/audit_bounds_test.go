@@ -354,3 +354,52 @@ func TestQuotaUsageReadsOnlyTheCallersTenantFromTheStore(t *testing.T) {
 		t.Fatalf("lines %+v err %v", lines, err)
 	}
 }
+
+func TestActiveCountsReadsOnlyTheCallersTenantFromTheStore(t *testing.T) {
+	mem := NewMemStore(map[string]string{"acme": "B", "globex": "B"})
+	s := NewWithStore(mem, time.Hour)
+	if _, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", 0.5)); err != nil {
+		t.Fatal(err)
+	}
+	s.store = bigReadStore{mem, t}
+	if p, _, err := s.ActiveCounts(bg, "acme"); err != nil || p != 1 {
+		t.Fatalf("pending %d err %v", p, err)
+	}
+}
+
+type countingWalkStore struct {
+	Store
+	walks *int
+}
+
+func (c countingWalkStore) ListAuditAfter(ctx context.Context, after, n int) ([]AuditEntry, error) {
+	if after == 0 {
+		*c.walks++
+	}
+	return c.Store.ListAuditAfter(ctx, after, n)
+}
+
+func TestVerifyAuditCachedWalksTheLogOncePerWindow(t *testing.T) {
+	var walks int
+	s := NewWithStore(NewMemStore(map[string]string{"acme": "B"}), time.Hour)
+	s.store = countingWalkStore{s.store, &walks}
+	clock := time.Now()
+	s.now = func() time.Time { return clock }
+	aud := rbac.Principal{Subject: "ann", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.Auditor}}
+	for i := 0; i < 5; i++ {
+		if res, err := s.VerifyAuditCached(bg, aud, 30*time.Second); err != nil || !res.OK {
+			t.Fatalf("%+v %v", res, err)
+		}
+	}
+	if walks != 1 {
+		t.Fatalf("5 checks inside the window walked the log %d times, want 1", walks)
+	}
+	// someone without the audit permission is refused even while a result is cached
+	if _, err := s.VerifyAuditCached(bg, devOf("acme"), 30*time.Second); !errors.Is(err, rbac.ErrDenied) {
+		t.Fatalf("a developer must be denied, got %v", err)
+	}
+	clock = clock.Add(31 * time.Second)
+	if _, err := s.VerifyAuditCached(bg, aud, 30*time.Second); err != nil || walks != 2 {
+		t.Fatalf("after the window the log is walked again: walks %d err %v", walks, err)
+	}
+}

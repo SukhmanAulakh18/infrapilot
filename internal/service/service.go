@@ -84,14 +84,19 @@ type Plan struct {
 }
 
 type Service struct {
-	store    Store
-	readyMu  sync.Mutex // guards the cached readiness answer
-	readyAt  time.Time
-	readyErr error
-	now      func() time.Time
-	ttl      time.Duration
-	cluster  ClusterState
-	lim      limits.Config // tier caps, quotas, weights, prices
+	store   Store
+	readyMu sync.Mutex // guards the cached readiness answer
+
+	verifyMu  sync.Mutex // one audit walk at a time; guards the cached result
+	verifyOK  bool
+	verifyAt  time.Time
+	verifyRes VerifyResult
+	readyAt   time.Time
+	readyErr  error
+	now       func() time.Time
+	ttl       time.Duration
+	cluster   ClusterState
+	lim       limits.Config // tier caps, quotas, weights, prices
 	// submitMu makes "check capacity, then reserve" atomic within one process.
 	// Across several API replicas a database-level lock would be needed
 	// (documented as a known limit in SECURITY.md).
@@ -539,14 +544,11 @@ func (s *Service) List(ctx context.Context, p rbac.Principal, limit int) ([]Requ
 // ActiveCounts counts a tenant's pending and approved requests without loading
 // its whole history. The caller must already have authorised reading the tenant.
 func (s *Service) ActiveCounts(ctx context.Context, tenant string) (pending, approved int, err error) {
-	all, err := s.active(ctx)
+	all, err := s.activeFor(ctx, tenant)
 	if err != nil {
 		return 0, 0, err
 	}
 	for _, r := range all {
-		if r.Tenant != tenant {
-			continue
-		}
 		switch r.Status {
 		case PendingApproval:
 			pending++

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -371,5 +372,26 @@ func TestRevokeEndpointAuthorizationAndInput(t *testing.T) {
 	}
 	if c, _ := e.do("POST", "/v1/tokens/revoke", "", nil); c != 401 {
 		t.Errorf("anonymous: %d", c)
+	}
+}
+
+func TestPlanWithAnAbsurdNumberIsAnErrorNotAnEmptySuccess(t *testing.T) {
+	e := newEnv(t, nil)
+	tok := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	code, body := e.do("POST", "/v1/plan", tok, map[string]any{"type": "kafka_topic", "tenant": "acme", "env": "dev", "name": "acme.orders.events",
+		"partitions": 6, "replication_factor": 3, "min_isr": 2, "retention_days": 7, "cleanup_policy": "delete", "expected_mbps": 1e308})
+	if code == 200 && len(body) == 0 {
+		t.Fatal("200 with an empty body")
+	}
+	if code != 200 && code != 422 {
+		t.Fatalf("status %d %v", code, body)
+	}
+}
+
+func TestWriteJSONReportsAValueItCannotEncode(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeJSON(rec, 200, map[string]float64{"x": math.Inf(1)})
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "internal") {
+		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
 }
