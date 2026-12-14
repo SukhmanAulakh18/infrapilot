@@ -94,6 +94,7 @@ type Service struct {
 	// (documented as a known limit in SECURITY.md).
 	submitMu sync.Mutex
 	revCache *revoke.Cache
+	readDeny denyGate // caps audit rows for refused lookups
 }
 
 // WithRevocationCache lets Revoke take effect on this replica immediately
@@ -361,7 +362,14 @@ func (s *Service) get(ctx context.Context, p rbac.Principal, id string) (*Reques
 func (s *Service) Status(ctx context.Context, p rbac.Principal, id string) (*Request, error) {
 	r, err := s.get(ctx, p, id)
 	if err != nil {
-		if lerr := s.log(ctx, p.Subject, "status", id, "deny", id, err.Error()); lerr != nil {
+		detail := err.Error()
+		switch s.readDeny.decide(p.Subject, s.now()) {
+		case denyDrop:
+			return nil, err
+		case denyNotice:
+			detail = "further refused lookups by this subject are not logged for a minute"
+		}
+		if lerr := s.log(ctx, p.Subject, "status", id, "deny", id, detail); lerr != nil {
 			return nil, lerr
 		}
 		return nil, err

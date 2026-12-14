@@ -481,7 +481,7 @@
         const m = h('div', { class: 'meter ' + p.level, role: 'img', 'aria-label': p.utilization_pct + ' percent' }, h('i'));
         m.firstChild.style.width = Math.min(p.utilization_pct, 100) + '%';
         return h('li', {}, h('div', { class: 'qrow' }, h('span', { text: poolName[p.resource] || p.resource }),
-          h('span', { class: 'num', text: p.used_gb + ' used + ' + p.reserved_by_pending_gb + ' reserved of ' + p.capacity_gb + ' GB (' + p.utilization_pct + '%)' }),
+          h('span', { class: 'num', text: p.used_gb + ' used + ' + p.reserved_gb + ' reserved of ' + p.capacity_gb + ' GB (' + p.utilization_pct + '%)' }),
           p.level !== 'ok' ? h('span', { class: 'chip ' + (p.level === 'warning' ? 'wait' : 'bad'), text: levelText[p.level] }) : null), m);
       })) : h('p', { class: 'sub', text: 'No pool capacity is configured, so capacity is not checked. Set capacity in the limits file.' });
       clear(body).append(
@@ -489,7 +489,7 @@
           stat(String(o.pending), 'waiting for approval', o.pending ? 'Oldest has waited ' + age + '.' : 'Nothing is waiting.'),
           stat(String(o.approved), 'approved, open', 'Approved requests the reconciler keeps in place.'),
           stat(o.watermark_pct + '%', 'watermark', 'New requests are refused past this share of a pool.')),
-        h('section', { class: 'card' }, h('h2', { text: 'Shared pools' }), h('p', { class: 'sub', text: 'Used plus what pending requests would reserve, against capacity from the limits file.' }), pools),
+        h('section', { class: 'card' }, h('h2', { text: 'Shared pools' }), h('p', { class: 'sub', text: 'Used plus what open requests hold, against capacity from the limits file.' }), pools),
         h('p', { class: 'sub', text: 'For time series, alerts and a Grafana dashboard, scrape /metrics. See docs/OPERATIONS.md.' }));
     };
     clear($('main')).append(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Operations' }), h('p', { class: 'sub', text: 'Queue and shared-pool health. Updates every 15 seconds.' })), h('button', { class: 'secondary', onclick: load, text: 'Refresh' })), body);

@@ -34,7 +34,7 @@ because they reserve room.
 | `infrapilot_requests_pending` | requests waiting for a person |
 | `infrapilot_oldest_pending_seconds` | age of the longest wait |
 | `infrapilot_requests_approved_open` | approved requests the reconciler maintains |
-| `infrapilot_pool_<kind>_gb_utilization_ratio` | used plus reserved, over capacity, 0 to 1 |
+| `infrapilot_pool_<kind>_gb_utilization_ratio` | used plus held by open requests, over capacity, 0 to 1 |
 | `infrapilot_audit_chain_ok` | 1 while the audit hash chain verifies |
 | `infrapilot_reconciler_*` | leader, passes, applies, repairs, dead letters, drift |
 

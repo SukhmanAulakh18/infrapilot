@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
@@ -50,7 +49,7 @@ type PoolLine struct {
 	Resource   string  `json:"resource"`
 	CapacityGB float64 `json:"capacity_gb"`
 	UsedGB     float64 `json:"used_gb"`
-	ReservedGB float64 `json:"reserved_by_pending_gb"`
+	ReservedGB float64 `json:"reserved_gb"` // held by open requests (pending and approved), as planning counts it
 	Pct        float64 `json:"utilization_pct"`
 	Level      string  `json:"level"`
 }
@@ -89,7 +88,7 @@ func (s *Service) OpsSnapshot(ctx context.Context) (Ops, error) {
 		default:
 			continue
 		}
-		if k, g, _ := footprint(r.Spec); k != "" && r.Status == PendingApproval {
+		if k, g, _ := footprint(r.Spec); k != "" { // the same rule PlanRequest uses
 			reserved[k] += g
 		}
 	}
@@ -113,6 +112,3 @@ func (s *Service) Operations(ctx context.Context, p rbac.Principal) (Ops, error)
 	}
 	return s.OpsSnapshot(ctx)
 }
-
-// ensure time is used even if now() is swapped in tests
-var _ = time.Second

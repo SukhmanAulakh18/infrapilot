@@ -568,3 +568,14 @@ func TestPGAuditRequestIndexIsPlain(t *testing.T) {
 		t.Fatalf("indexes: %v", defs)
 	}
 }
+
+func TestPGPingAndReady(t *testing.T) {
+	st := pg(t)
+	if err := NewWithStore(st, time.Hour).Ready(context.Background()); err != nil {
+		t.Fatalf("a reachable database must be ready: %v", err)
+	}
+	st.pool.Close()
+	if err := NewWithStore(st, time.Hour).Ready(context.Background()); err == nil {
+		t.Fatal("a closed pool must not be ready")
+	}
+}

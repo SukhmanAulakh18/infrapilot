@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -274,5 +275,55 @@ func TestQuotaLineCarriesALevel(t *testing.T) {
 	lines, err := s.QuotaUsage(bg, devOf("acme"))
 	if err != nil || lines[0].Level != LevelOK || lines[0].Pct != 0 {
 		t.Fatalf("%+v %v", lines, err)
+	}
+}
+
+func TestProbingRequestIdsCannotGrowTheAuditLogWithoutLimit(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	before, _ := s.store.ListAuditNewest(bg, 1000)
+	for i := 0; i < 50; i++ {
+		_, _ = s.Status(bg, devOf("acme"), fmt.Sprintf("no-such-%d", i))
+	}
+	after, _ := s.store.ListAuditNewest(bg, 1000)
+	if got := len(after) - len(before); got != denyFull+1 {
+		t.Fatalf("50 refused lookups wrote %d rows, want %d (full rows plus one notice)", got, denyFull+1)
+	}
+	// A refused write is never capped.
+	n := len(after)
+	for i := 0; i < 10; i++ {
+		_, _ = s.Approve(bg, devOf("acme"), "no-such")
+	}
+	more, _ := s.store.ListAuditNewest(bg, 1000)
+	if len(more)-n != 10 {
+		t.Fatalf("refused approvals must all be logged, got %d of 10", len(more)-n)
+	}
+	// Another person, and a later minute, start fresh.
+	_, _ = s.Status(bg, devOf("globex"), "x")
+	s.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	_, _ = s.Status(bg, devOf("acme"), "y")
+	last, _ := s.store.ListAuditNewest(bg, 1000)
+	if len(last)-len(more) != 2 {
+		t.Fatalf("a new person and a new minute should each log again, got %d", len(last)-len(more))
+	}
+}
+
+func TestOperationsCountsApprovedRequestsAsReservedLikePlanning(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+	sp := kafkaSpec("acme", 0.1)
+	r, err := s.Submit(bg, devOf("acme"), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pat := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	pat2 := rbac.Principal{Subject: "paul", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}
+	for _, a := range []rbac.Principal{pat, pat2} {
+		if _, err := s.Approve(bg, a, r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o, _ := s.OpsSnapshot(bg)
+	_, want, _ := footprint(sp)
+	if o.Approved != 1 || len(o.Pools) != 1 || o.Pools[0].ReservedGB != round1(want) || o.Pools[0].ReservedGB == 0 {
+		t.Fatalf("approved request must count as reserved: %+v want %.1f", o, want)
 	}
 }
