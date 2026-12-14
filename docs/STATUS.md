@@ -30,7 +30,7 @@ containers in CI, but not yet against production-like clusters.
 | Redis backend | `redisstore` | Registry only | Real Redis locally and in CI; atomic fencing script. Records the approved namespace; creates no ACL user, password or limit (docs/APPLIED.md) |
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; a new index named `<name>-<suffix>` inherits the approved settings |
-| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.19) published, signed and attested; reconciler manifests added (never run in a cluster) |
+| Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.20) published, signed and attested; reconciler manifests added (never run in a cluster) |
 
 ## Verification
 
