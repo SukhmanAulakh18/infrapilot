@@ -17,8 +17,20 @@ if [ ! -f .env ]; then
   } > .env
 fi
 grep -q '^GRAFANA_PASSWORD=' .env || echo "GRAFANA_PASSWORD=$(openssl rand -hex 12)" >> .env
+# setenv KEY VALUE: set or replace one line of .env (no sed -i: it differs between macOS and Linux).
+setenv() { grep -v "^$1=" .env > .env.tmp || true; echo "$1=$2" >> .env.tmp; mv .env.tmp .env; }
+# BACKENDS=1 also runs one Kafka broker and one Elasticsearch node and points the reconciler at
+# them, so Kafka and Elasticsearch requests become real topics and index templates here.
+if [ "${BACKENDS:-}" = 1 ]; then setenv KAFKA_BROKERS kafka:9092; setenv ES_URL http://elasticsearch:9200
+elif [ -n "${BACKENDS:-}" ]; then setenv KAFKA_BROKERS ""; setenv ES_URL ""; fi
 DC=(docker compose -f compose.yaml --env-file .env)
 "${DC[@]}" up -d --wait postgres redis
+if [ "${BACKENDS:-}" = 1 ] || grep -q '^KAFKA_BROKERS=.' .env; then
+  "${DC[@]}" --profile backends up -d --wait kafka elasticsearch
+  # policy requires a lifecycle policy name on every Elasticsearch request: make one to use
+  "${DC[@]}" exec -T elasticsearch curl -sf -X PUT localhost:9200/_ilm/policy/demo -H 'Content-Type: application/json' \
+    -d '{"policy":{"phases":{"hot":{"actions":{"rollover":{"max_primary_shard_size":"50gb"}}}}}}' >/dev/null
+fi
 "${DC[@]}" up -d api reconciler
 # MONITORING=1 also starts Prometheus, Alertmanager and Grafana (needs their images).
 [ "${MONITORING:-}" = 1 ] && "${DC[@]}" --profile observability up -d prometheus alertmanager grafana

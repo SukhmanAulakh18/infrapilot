@@ -67,9 +67,57 @@ services:
       REDIS_ADDR: redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       LIMITS_FILE: /etc/infrapilot/limits.json
-      # No KAFKA_BROKERS or ES_URL here, so Kafka and Elasticsearch requests are
-      # dead-lettered (and audited). Redis namespaces are applied to the Redis above.
+      # Empty unless BACKENDS=1 deploy/compose/init.sh wrote them to .env: then Kafka and
+      # Elasticsearch requests become real topics and index templates in the two
+      # containers below. Empty means those requests are marked apply_failed (and audited).
+      # Redis namespaces are always applied to the Redis above.
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-}
+      ES_URL: ${ES_URL:-}
     volumes: ["./limits.json:/etc/infrapilot/limits.json:ro"]
+
+  # Demo backends: BACKENDS=1 deploy/compose/init.sh (or --profile backends). One broker and
+  # one Elasticsearch node, reachable only from this Compose network (no published ports).
+  # Single nodes cannot hold production's replication factor 3, so use dev in this stack.
+  kafka:
+    profiles: [backends]
+    image: apache/kafka:3.9.0@sha256:fbc7d7c428e3755cf36518d4976596002477e4c052d1f80b5b9eafd06d0fff2f
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    volumes: [kafkadata:/var/lib/kafka/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  elasticsearch:
+    profiles: [backends]
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3@sha256:01c1732062b4a846c5ca687b0094b89bad0bfed00c6d71626db32fb8f3131a78
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"   # demo only: the node is not published outside this network
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes: [esdata:/usr/share/elasticsearch/data]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
 
   # Monitoring: docker compose --profile observability up -d. Prometheus on :9095,
   # Alertmanager on :9096, Grafana on :3030 (ports: PROMETHEUS_PORT, ALERTMANAGER_PORT, GRAFANA_PORT) (user admin, password GRAFANA_PASSWORD
@@ -113,3 +161,5 @@ volumes:
   redisdata:
   promdata:
   grafanadata:
+  kafkadata:
+  esdata:

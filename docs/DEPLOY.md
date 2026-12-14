@@ -51,6 +51,11 @@ http://127.0.0.1:8080/console/ and paste a token.
 - **What the reconciler can apply:** Redis namespaces, registered in the Redis in this Compose file (a record, not credentials; see [APPLIED.md](APPLIED.md)). Kafka and
   Elasticsearch need `KAFKA_BROKERS` and `ES_URL` on the reconciler; without them those requests are
   marked `apply_failed` (nothing is created, no quota is held) and the audit log says so; fix the setting and submit again.
+- **Real Kafka and Elasticsearch on one machine:** `BACKENDS=1 deploy/compose/init.sh` also starts one Kafka broker and one
+  Elasticsearch node (pinned images, reachable only inside the Compose network), points the reconciler at them and creates an
+  Elasticsearch lifecycle policy named `demo`. Then an approved topic or index request becomes a real topic or index template:
+  `scripts/walkthrough.sh` step 11 checks it on the broker and in Elasticsearch. Single nodes cannot hold production's
+  replication factor 3, so use dev there. Needs about 1 GB of memory more. `BACKENDS=0` turns it off again.
 - **Monitoring:** `MONITORING=1 deploy/compose/init.sh` also starts Prometheus, Alertmanager and Grafana
   (images pinned by digest, bound like the API). Grafana is at http://127.0.0.1:3030 (user `admin`, the password
   is `GRAFANA_PASSWORD` in `.env`) with the InfraPilot dashboard already loaded; Prometheus is on 9095 and

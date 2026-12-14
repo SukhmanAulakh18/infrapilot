@@ -4,7 +4,8 @@
 # in-memory server), this talks to the Compose stack from deploy/compose/init.sh.
 #   scripts/walkthrough.sh                       # against http://127.0.0.1:8085
 #   BASE=http://host:port scripts/walkthrough.sh
-# It creates real requests (and one Redis namespace record) on that stack. The exit code
+# It creates real requests (a Redis namespace record, and with BACKENDS=1 a Kafka topic
+# and an Elasticsearch index template) on that stack. The exit code
 # is non-zero when a step does not behave the way the design says it must.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -93,6 +94,29 @@ r=$(call "$PAUL" POST "/v1/requests/$P/approve"); [ "$(code "$r")" = 200 ] && ok
 step "10. What an operator and a team see"
 r=$(call "$OLGA" GET /v1/ops); [ "$(code "$r")" = 200 ] && ok "operations: $(body "$r" | head -c 180)" || bad "ops $r"
 r=$(call "$DANA" GET /v1/quota); [ "$(code "$r")" = 200 ] && ok "quota: $(body "$r" | head -c 150)" || bad "quota $r"
+
+step "11. Kafka and Elasticsearch: approved requests become real infrastructure"
+if docker ps --format '{{.Names}}' | grep -q '^infrapilot-kafka-1$' && docker ps --format '{{.Names}}' | grep -q '^infrapilot-elasticsearch-1$'; then
+  TOPIC="acme.walk$STAMP.events"; INDEX="acme-walk$STAMP"
+  KSPEC="{\"type\":\"kafka_topic\",\"tenant\":\"acme\",\"env\":\"dev\",\"name\":\"$TOPIC\",\"partitions\":3,\"replication_factor\":1,\"min_isr\":1,\"retention_days\":3,\"cleanup_policy\":\"delete\"}"
+  ESPEC="{\"type\":\"es_index\",\"tenant\":\"acme\",\"env\":\"dev\",\"name\":\"$INDEX\",\"shard_size_gb\":20,\"replicas\":0,\"ilm_policy\":\"demo\",\"expected_storage_gb\":100}"
+  K=$(call "$DANA" POST /v1/requests "$KSPEC"); K=$(body "$K" | jget id)
+  E=$(call "$DANA" POST /v1/requests "$ESPEC"); E=$(body "$E" | jget id)
+  [ -n "$K" ] && [ -n "$E" ] && ok "submitted $K (topic $TOPIC) and $E (index $INDEX)" || bad "submit failed: kafka=$K es=$E"
+  call "$PAT" POST "/v1/requests/$K/approve" >/dev/null; call "$PAT" POST "/v1/requests/$E/approve" >/dev/null
+  say "waiting for the reconciler..."
+  kok=""; eok=""
+  for _ in $(seq 1 12); do
+    d=$(docker exec infrapilot-kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic "$TOPIC" 2>/dev/null)
+    echo "$d" | grep -q "PartitionCount: 3" && kok="$d"
+    docker exec infrapilot-elasticsearch-1 curl -sf "localhost:9200/_index_template/ip-$INDEX" 2>/dev/null | grep -q "$INDEX" && eok=1
+    [ -n "$kok" ] && [ -n "$eok" ] && break; sleep 5; done
+  [ -n "$kok" ] && ok "Kafka really has the topic: $(echo "$kok" | head -1 | cut -c1-150)" || bad "topic $TOPIC not found on the broker"
+  [ -n "$eok" ] && ok "Elasticsearch really has the index template ip-$INDEX" || bad "template for $INDEX not found in Elasticsearch"
+  s=$(call "$DANA" GET "/v1/requests/$K"); say "request $K is $(body "$s" | jget status)"
+else
+  say "Kafka and Elasticsearch are not running here: start them with BACKENDS=1 deploy/compose/init.sh to see this step"
+fi
 
 printf '\n'
 if [ "$fails" = 0 ]; then printf '\033[32mAll checks passed.\033[0m Open %s/console/ and look at %s.\n' "$BASE" "$ID"
