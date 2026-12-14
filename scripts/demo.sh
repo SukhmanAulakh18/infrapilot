@@ -12,14 +12,14 @@ go build -o "$DIR/infrapilot" ./cmd/infrapilot
 go build -o "$DIR/token" ./cmd/infrapilot-token
 "$DIR/token" -keygen >"$DIR/keys.env" 2>/dev/null
 set -a; . "$DIR/keys.env"; set +a
-LISTEN_ADDR="127.0.0.1:$PORT" METRICS_ADDR="127.0.0.1:$((PORT + 1010))" "$DIR/infrapilot" >"$DIR/server.log" 2>&1 &
+LIMITS_FILE="$PWD/deploy/examples/limits.json" LISTEN_ADDR="127.0.0.1:$PORT" METRICS_ADDR="127.0.0.1:$((PORT + 1010))" "$DIR/infrapilot" >"$DIR/server.log" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null; rm -rf "$DIR"' EXIT
 for _ in $(seq 1 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/console/" && break; sleep 0.2; done
 curl -sf -o /dev/null "http://127.0.0.1:$PORT/console/" || { echo "server did not start:"; cat "$DIR/server.log"; exit 1; }
 
 tok() { "$DIR/token" -sub "$1" -roles "$2" ${3:+-tenant "$3"} -ttl 8h 2>/dev/null; }
-DANA=$(tok dana tenant-developer acme); PAT=$(tok pat platform-approver); PAUL=$(tok paul platform-approver); ADA=$(tok ada auditor)
+DANA=$(tok dana tenant-developer acme); PAT=$(tok pat platform-approver); PAUL=$(tok paul platform-approver); ADA=$(tok ada auditor); OLGA=$(tok olga platform-operator)
 api() { curl -sf -X POST "http://127.0.0.1:$PORT$1" -H "Authorization: Bearer $2" ${3:+-d "$3"}; }
 id() { sed -n 's/.*"id":"\([^"]*\)".*/\1/p'; }
 
@@ -45,6 +45,9 @@ $PAUL
 
 ada   (auditor: reads the audit log)
 $ADA
+
+olga  (platform operator: the Operations page, with queue and shared-pool health)
+$OLGA
 
 Press Ctrl-C to stop. Everything is forgotten when you do.
 MSG

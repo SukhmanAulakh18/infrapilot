@@ -31,11 +31,16 @@ try {
   await shot(`console-welcome${scheme === 'dark' ? '-dark' : ''}.png`);
   await js(`(() => { const i = document.getElementById('tok'); i.value = ${JSON.stringify(token)}; i.dispatchEvent(new Event('input')); [...document.querySelectorAll('button')].find((b) => b.textContent === 'Sign in').click(); })()`);
   await sleep(1500);
+  if (process.env.PAGE) { // PAGE=ops: sign in and capture that page only
+    await js(`location.hash = '#/${process.env.PAGE}'`); await sleep(1500);
+    await shot(`console-${process.env.PAGE}${scheme === 'dark' ? '-dark' : ''}.png`); 
+  } else {
   await js(`(() => { const r = [...document.querySelectorAll('tr, [role=row], li, .row')].find((e) => e.textContent.includes('acme.orders.events')); if (r) r.click(); })()`);
   await sleep(1000);
   await js(`(() => { const d = document.querySelector('[data-hist]'); if (d) d.open = true; })()`);
   await sleep(1200);
   await js('window.scrollTo(0, 0)'); await sleep(300);
   await shot(`console-request${scheme === 'dark' ? '-dark' : ''}.png`);
+  }
   ws.close();
 } finally { proc.kill(); }

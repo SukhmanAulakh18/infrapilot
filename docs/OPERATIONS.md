@@ -1,0 +1,52 @@
+# Operating InfraPilot
+
+For platform engineers and SREs. What to watch, where, and what to do about it.
+
+## Probes
+
+| Path | Port | Use | Fails when |
+|---|---|---|---|
+| `/healthz` | API | liveness | the process is stuck (always 200 if it can answer) |
+| `/readyz` | API | readiness | the database does not answer within 2 seconds |
+| `/healthz` | reconciler | liveness | the loop has not made progress recently |
+
+Kubernetes readiness uses `/readyz`, so a replica that lost its database leaves the Service instead of serving errors.
+
+## The Operations page
+
+Platform operators see an **Operations** page in the console (`GET /v1/ops`): requests waiting for approval and the age
+of the oldest, approved requests held in place, the capacity watermark, and each shared pool's used and reserved space.
+Tenant users do not see it, and the API refuses them.
+
+## Quota alerts
+
+Teams see their own quotas on the Requests page. A bar turns amber at 80%, red at 90%, and "over quota" above 100%,
+and a banner names the pool. The same levels are in `GET /v1/quota` and the MCP `check_quota` tool
+(`level` is `ok`, `warning`, `critical` or `over`), so an agent can warn before it submits. Counts include pending requests,
+because they reserve room.
+
+## Metrics
+
+`/metrics` (port 9090) is Prometheus text. Besides HTTP rate, errors and latency per route:
+
+| Metric | Meaning |
+|---|---|
+| `infrapilot_requests_pending` | requests waiting for a person |
+| `infrapilot_oldest_pending_seconds` | age of the longest wait |
+| `infrapilot_requests_approved_open` | approved requests the reconciler maintains |
+| `infrapilot_pool_<kind>_gb_utilization_ratio` | used plus reserved, over capacity, 0 to 1 |
+| `infrapilot_audit_chain_ok` | 1 while the audit hash chain verifies |
+| `infrapilot_reconciler_*` | leader, passes, applies, repairs, dead letters, drift |
+
+Queue and pool gauges are refreshed every 15 seconds.
+
+## Alerts and dashboard
+
+`deploy/prometheus/alerts.yml` holds the rules: error-budget burn, latency, down, audit chain, revocation staleness,
+reconciler leadership, dead letters, drift, approvals stuck over 4 hours, and pools above 80%. Each links to a section in
+[RUNBOOK.md](RUNBOOK.md), and a test fails if one does not.
+
+`deploy/prometheus/grafana-dashboard.json` imports into Grafana: request rate, error ratio, p95 latency, the approval
+queue, audit chain, pool use, reconciler leadership, drift and applies. Pick your Prometheus data source at the top.
+
+Not done: tracing across the API, reconciler and backends, and live capacity from the clusters (pool sizes come from the limits file).

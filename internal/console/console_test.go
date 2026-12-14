@@ -211,3 +211,13 @@ func TestOverviewCardsUseTheLoadedListAndNoInlineStyle(t *testing.T) {
 		t.Error("inline style attributes are blocked by the policy")
 	}
 }
+
+// Operators get an Operations page and the quota bars carry alert levels.
+func TestOperationsPageAndQuotaAlertsAreWired(t *testing.T) {
+	js := get(t, "/console/app.js").Body.String()
+	for _, want := range []string{"viewOps", "/v1/ops", "can_view_ops", "quotaAlert(", "levelText"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+}

@@ -144,7 +144,9 @@
     document.body.classList.add('shell');
     const item = (id, text) => h('button', { 'data-v': id, text, onclick: () => go(id) });
     nav.append(h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'));
-    if (me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }), item('audit', 'Audit'));
+    if (me.can_view_ops || me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }));
+    if (me.can_view_ops) nav.append(item('ops', 'Operations'));
+    if (me.can_read_audit) nav.append(item('audit', 'Audit'));
     nav.append(h('span', { class: 'group', text: 'Learn' }), item('help', 'How it works'));
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
@@ -161,11 +163,12 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'audit', 'help'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'ops', 'audit', 'help'].includes(path) ? path : 'requests';
     if (v === 'audit' && !me.can_read_audit) return go('requests');
+    if (v === 'ops' && !me.can_view_ops) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, audit: viewAudit, help: viewHelp })[v]();
+    document.title = { requests: 'Requests', new: 'New request', ops: 'Operations', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, ops: viewOps, audit: viewAudit, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -217,6 +220,7 @@
     const legend = h('ul', { class: 'legend' }, parts.map(([l, n], i) => h('li', {}, h('span', { class: 'dot s' + (i + 1), 'aria-hidden': 'true' }), l, h('b', { text: String(n) }))));
     return [bar, legend];
   }
+  const levelText = { warning: 'over 80%', critical: 'over 90%', over: 'over quota' };
   const poolName = { kafka_gb: 'Kafka storage', es_gb: 'Elasticsearch', redis_gb: 'Redis memory' };
   function quotaCard(lines) {
     const pct = (l) => (l.quota_gb > 0 ? Math.round(100 * l.used_gb / l.quota_gb) : 0);
@@ -225,9 +229,9 @@
       h('h2', { text: 'Your team’s room' }), h('p', { class: 'sub', text: 'How much of your quota is reserved?' }),
       h('div', { class: 'big' }, h('strong', { text: fullest + '%' }), h('span', { text: 'of the fullest quota' })),
       h('ul', { class: 'quotas' }, lines.map((l) => {
-        const m = h('div', { class: 'meter' + (pct(l) > 100 ? ' over' : ''), role: 'img', 'aria-label': pct(l) + ' percent used' }, h('i'));
+        const m = h('div', { class: 'meter ' + (l.level || 'ok'), role: 'img', 'aria-label': pct(l) + ' percent used' }, h('i'));
         m.firstChild.style.width = Math.min(pct(l), 100) + '%';
-        return h('li', {}, h('div', { class: 'qrow' }, h('span', { text: poolName[l.resource] || l.resource }), h('span', { class: 'num', text: l.quota_gb > 0 ? l.used_gb + ' of ' + l.quota_gb + ' GB' : 'no quota set' })), l.quota_gb > 0 ? m : null);
+        return h('li', {}, h('div', { class: 'qrow' }, h('span', { text: poolName[l.resource] || l.resource }), h('span', { class: 'num', text: l.quota_gb > 0 ? l.used_gb + ' of ' + l.quota_gb + ' GB' : 'no quota set' }), l.level && l.level !== 'ok' ? h('span', { class: 'chip ' + (l.level === 'warning' ? 'wait' : 'bad'), text: levelText[l.level] }) : null), l.quota_gb > 0 ? m : null);
       })));
   }
   function overviewCards(rows, quota) {
@@ -248,6 +252,13 @@
         stackBar(types.map((t) => [label(t), count((r) => r.spec.type === t)])),
         rows.length ? h('ul', { class: 'recent' }, rows.slice(0, 4).map((r) => h('li', {}, h('div', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + ', ' + r.spec.env })), chip(r.status)))) : null),
     ].concat(quota && quota.length ? [quotaCard(quota)] : []);
+  }
+  function quotaAlert(quota) {
+    const hot = (quota || []).filter((l) => l.level && l.level !== 'ok');
+    if (!hot.length) return null;
+    const worst = hot.some((l) => l.level === 'over') ? 'over' : hot.some((l) => l.level === 'critical') ? 'critical' : 'warning';
+    return h('div', { class: 'alertbar ' + worst, role: 'status' }, h('strong', { text: worst === 'over' ? 'Over quota. ' : 'Running low. ' }),
+      hot.map((l) => (poolName[l.resource] || l.resource) + ' is at ' + l.used_pct + '% of your team’s quota').join('; ') + '. New requests that need it may be refused.');
   }
 
   // ---------- requests ----------
@@ -292,7 +303,7 @@
       if (!quiet) { rows = null; draw(); }
       const [r, qr] = await Promise.all([api('/v1/requests'), api('/v1/quota')]);
       if (!r.ok) { clear(list).append(errorState(r, () => load())); return; }
-      rows = r.body; clear(overview).append(...overviewCards(rows, qr.ok ? qr.body : [])); note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
+      rows = r.body; clear(overview).append(...[quotaAlert(qr.ok ? qr.body : [])].filter(Boolean), ...overviewCards(rows, qr.ok ? qr.body : [])); note.textContent = r.truncated ? 'Showing the newest ' + rows.length + ' requests. Older ones are not listed.' : ''; draw(); drawDetail(true); say(rows.length + ' requests');
     };
     status.addEventListener('change', () => { sync(); draw(); }); search.addEventListener('input', () => { sync(); draw(); });
     clear($('main')).append(
@@ -441,6 +452,36 @@
     }
     if (c && !c.within_quota) stack.append(h('p', { class: 'msg bad', text: 'Tenant quota of ' + c.tenant_quota_gb + ' GB would be exceeded.' }));
     for (const n of p.notes || []) stack.append(h('p', { class: 'help', text: 'Note: ' + n }));
+  }
+
+  // ---------- operations (platform operators): queue and shared-pool health ----------
+  async function viewOps() {
+    const body = h('div');
+    const load = async () => {
+      const r = await api('/v1/ops');
+      if (!r.ok) { clear(body).append(errorState(r, load)); return; }
+      const o = r.body; o.pending = o.pending_requests; o.approved = o.approved_requests; const hours = o.oldest_pending_seconds / 3600;
+      const age = o.pending ? (hours >= 1 ? hours.toFixed(1) + ' h' : Math.round(o.oldest_pending_seconds / 60) + ' min') : 'none';
+      const stat = (big, unit, text) => h('section', { class: 'card' }, h('div', { class: 'big' }, h('strong', { text: big }), h('span', { text: unit })), h('p', { class: 'sub', text }));
+      const pools = o.pools.length ? h('ul', { class: 'quotas' }, o.pools.map((p) => {
+        const m = h('div', { class: 'meter ' + p.level, role: 'img', 'aria-label': p.utilization_pct + ' percent' }, h('i'));
+        m.firstChild.style.width = Math.min(p.utilization_pct, 100) + '%';
+        return h('li', {}, h('div', { class: 'qrow' }, h('span', { text: poolName[p.resource] || p.resource }),
+          h('span', { class: 'num', text: p.used_gb + ' used + ' + p.reserved_by_pending_gb + ' reserved of ' + p.capacity_gb + ' GB (' + p.utilization_pct + '%)' }),
+          p.level !== 'ok' ? h('span', { class: 'chip ' + (p.level === 'warning' ? 'wait' : 'bad'), text: levelText[p.level] }) : null), m);
+      })) : h('p', { class: 'sub', text: 'No pool capacity is configured, so capacity is not checked. Set capacity in the limits file.' });
+      clear(body).append(
+        h('div', { class: 'overview' },
+          stat(String(o.pending), 'waiting for approval', o.pending ? 'Oldest has waited ' + age + '.' : 'Nothing is waiting.'),
+          stat(String(o.approved), 'approved, open', 'Approved requests the reconciler keeps in place.'),
+          stat(o.watermark_pct + '%', 'watermark', 'New requests are refused past this share of a pool.')),
+        h('section', { class: 'card' }, h('h2', { text: 'Shared pools' }), h('p', { class: 'sub', text: 'Used plus what pending requests would reserve, against capacity from the limits file.' }), pools),
+        h('p', { class: 'sub', text: 'For time series, alerts and a Grafana dashboard, scrape /metrics. See docs/OPERATIONS.md.' }));
+    };
+    clear($('main')).append(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Operations' }), h('p', { class: 'sub', text: 'Queue and shared-pool health. Updates every 15 seconds.' })), h('button', { class: 'secondary', onclick: load, text: 'Refresh' })), body);
+    body.append(skeleton(3));
+    timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
+    await load();
   }
 
   // ---------- audit ----------

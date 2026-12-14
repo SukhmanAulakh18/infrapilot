@@ -240,3 +240,10 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
   body.shell .who { margin-top: auto; flex-direction: column; align-items: flex-start; gap: var(--space-2xs); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); }
 }
 @media (max-width: 63.99rem) { .group { display: none; } }
+.meter.warning > i { background: var(--color-warn); }
+.meter.critical > i, .meter.over > i { background: var(--color-bad); }
+.qrow .chip { margin-left: var(--space-sm); }
+.alertbar { grid-column: 1 / -1; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper-3); }
+.alertbar.warning { border-color: var(--color-warn); }
+.alertbar.critical, .alertbar.over { border-color: var(--color-bad); background: var(--color-bad-soft); }
+.card > .quotas { margin-top: var(--space-md); }
