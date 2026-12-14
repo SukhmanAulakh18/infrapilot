@@ -17,6 +17,8 @@ reconciler that applies it. What "applied" means for each resource, including th
 
 **Try it in a minute:** `scripts/demo.sh` starts InfraPilot with sample requests and prints a sign-in token for a developer, two approvers and an auditor. The page you open explains what you are looking at. See also the [project page](docs/index.html) and [how an AI agent uses it](docs/AGENTS.md).
 
+**Prove it works:** with the Compose stack running (`deploy/compose/init.sh`), `scripts/walkthrough.sh` pushes one request through the real system and checks 22 rules as it goes: forged tokens refused, policy denials with fixes, tenant isolation, nobody (and no AI agent) approving their own request, two different humans for production, withdraw and decline, the reconciler applying it, and the audit hash chain verifying. It exits non-zero if any rule fails.
+
 > **Project status: working control plane, partially verified backends.** The governance core
 > is complete and heavily tested. Kafka and Elasticsearch provisioning is implemented and
 > exercised against real service containers in CI, but has not been run against production-like

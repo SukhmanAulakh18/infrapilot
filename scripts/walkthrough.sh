@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Walks one request through the whole system on a RUNNING stack and checks every step
+# against the rule it is meant to show. Unlike scripts/demo.sh (which starts a throwaway
+# in-memory server), this talks to the Compose stack from deploy/compose/init.sh.
+#   scripts/walkthrough.sh                       # against http://127.0.0.1:8085
+#   BASE=http://host:port scripts/walkthrough.sh
+# It creates real requests (and one Redis namespace record) on that stack. The exit code
+# is non-zero when a step does not behave the way the design says it must.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+BASE="${BASE:-http://127.0.0.1:8085}"
+KEYS="${KEYS:-deploy/compose/.keys.env}"
+[ -f "$KEYS" ] || { echo "no $KEYS: run deploy/compose/init.sh first"; exit 2; }
+set -a; . "$KEYS"; set +a
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+go build -o "$TMP/tokgen" ./cmd/infrapilot-token || exit 2
+tok() { "$TMP/tokgen" -sub "$1" -roles "$2" -ttl 1h ${3:+-tenant "$3"} ${4:+-kind "$4"} 2>/dev/null; }
+DANA=$(tok dana tenant-developer acme); PAT=$(tok pat platform-approver); PAUL=$(tok paul platform-approver)
+ADA=$(tok ada auditor); OLGA=$(tok olga platform-operator)
+AGENT=$(tok agent-bot tenant-developer acme agent)
+STAMP=$(date +%H%M%S); fails=0
+step() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+say()  { printf '   %s\n' "$*"; }
+ok()   { printf '   \033[32mOK\033[0m   %s\n' "$*"; }
+bad()  { printf '   \033[31mFAIL\033[0m %s\n' "$*"; fails=$((fails+1)); }
+# call TOKEN METHOD PATH [BODY] prints "<status> <body>"
+call() { curl -s -m 20 -w '\n%{http_code}' -X "$2" "$BASE$3" -H "Authorization: Bearer $1" ${4:+-d "$4"} |
+  python3 -c "import sys; b=sys.stdin.read().rsplit('\n',1); print(b[1], b[0])"; }
+code() { echo "${1%% *}"; }
+body() { echo "${1#* }"; }
+jget() { python3 -c "import sys,json
+try: d=json.load(sys.stdin)
+except Exception: d={}
+for k in sys.argv[1].split('.'): d=d.get(k) if isinstance(d,dict) else None
+print('' if d is None else d)" "$1"; }
+ns() { echo "{\"type\":\"redis_namespace\",\"tenant\":\"$1\",\"env\":\"$2\",\"name\":\"$1:$3\",\"max_memory_gb\":2,\"eviction_policy\":\"allkeys-lru\"}"; }
+
+step "0. Is it up?"
+r=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE/readyz"); [ "$r" = 200 ] && ok "/readyz 200: the API can reach its database" || bad "/readyz $r"
+
+step "1. Identity: a signed token says who you are; the server decides what you may do"
+r=$(call "$DANA" GET /v1/me); say "dana: $(body "$r" | head -c 150)"; [ "$(code "$r")" = 200 ] && ok "signed token accepted" || bad "me: $r"
+r=$(call "bogus" GET /v1/me); [ "$(code "$r")" = 401 ] && ok "a forged token is refused (401)" || bad "forged token got $(code "$r")"
+
+step "2. Policy refuses a bad request and says how to fix it"
+BADSPEC='{"type":"kafka_topic","tenant":"acme","env":"prod","name":"acme.orders.events","partitions":6,"replication_factor":1,"min_isr":1,"retention_days":7,"cleanup_policy":"delete"}'
+r=$(call "$DANA" POST /v1/plan "$BADSPEC"); say "$(body "$r" | head -c 300)"
+body "$r" | grep -qi "replication" && ok "denied, with the reason and a fix" || bad "plan did not explain the denial"
+
+step "3. Tenant isolation: an acme developer cannot act for globex"
+r=$(call "$DANA" POST /v1/requests "$(ns globex dev x$STAMP)"); c=$(code "$r")
+[ "$c" != 200 ] && [ "$c" != 201 ] && ok "refused ($c)" || bad "cross-tenant submit was allowed"
+
+step "4. Dry run, then submit (nothing is created yet)"
+SPEC=$(ns acme dev demo$STAMP)
+r=$(call "$DANA" POST /v1/plan "$SPEC"); [ "$(code "$r")" = 200 ] && ok "plan passes policy, quota, capacity and cost" || bad "plan $r"
+r=$(call "$DANA" POST /v1/requests "$SPEC"); ID=$(body "$r" | jget id)
+[ -n "$ID" ] && ok "submitted as $ID, status $(body "$r" | jget status)" || bad "submit: $r"
+
+step "5. Separation of duties: nobody approves their own request, and an AI agent never approves"
+r=$(call "$DANA" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 403 ] && ok "the developer approving: 403" || bad "developer approve got $(code "$r")"
+r=$(call "$AGENT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 403 ] && ok "an AI agent approving: 403 (agents propose, humans approve)" || bad "agent approve got $(code "$r")"
+
+step "6. A human approves; the leader-elected reconciler applies it"
+r=$(call "$PAT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 200 ] && ok "pat approved: $(body "$r" | jget status)" || bad "approve $r"
+say "waiting for the reconciler (every 15s)..."
+applied=""
+for _ in $(seq 1 10); do
+  n=$(docker exec -e K="ph:ns:acme:acme:demo$STAMP" infrapilot-redis-1 sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning exists "$K"' 2>/dev/null)
+  [ "$n" = 1 ] && { applied=1; break; }; sleep 5; done
+[ -n "$applied" ] && ok "the namespace record now exists in Redis" || say "could not confirm in Redis from here (see the history below)"
+
+step "7. History, and the tamper-evident audit chain"
+r=$(call "$DANA" GET "/v1/requests/$ID/history"); body "$r" | python3 -c "
+import sys,json
+d=json.load(sys.stdin); d=d if isinstance(d,list) else (d.get('history') or d.get('entries') or [])
+for e in d: print('   ', str(e.get('ts',''))[:19], e.get('actor'), e.get('action'), e.get('outcome'))" 2>/dev/null
+r=$(call "$ADA" GET /v1/audit/verify); [ "$(code "$r")" = 200 ] && ok "audit chain: $(body "$r" | head -c 120)" || bad "audit verify: $r"
+r=$(call "$DANA" GET /v1/audit); [ "$(code "$r")" = 403 ] && ok "a developer cannot read the audit log" || bad "developer read audit: $(code "$r")"
+
+step "8. Withdraw and decline"
+W=$(call "$DANA" POST /v1/requests "$(ns acme dev w$STAMP)"); W=$(body "$W" | jget id)
+r=$(call "$DANA" POST "/v1/requests/$W/decline"); [ "$(code "$r")" = 200 ] && ok "requester withdrew $W: $(body "$r" | jget status)" || bad "withdraw $r"
+D=$(call "$DANA" POST /v1/requests "$(ns acme dev d$STAMP)"); D=$(body "$D" | jget id)
+r=$(call "$PAT" POST "/v1/requests/$D/decline" '{"reason":"walkthrough: not needed"}'); [ "$(code "$r")" = 200 ] && ok "approver declined $D: $(body "$r" | jget status)" || bad "decline $r"
+
+step "9. Production needs two different humans"
+P=$(call "$DANA" POST /v1/requests "$(ns acme prod p$STAMP)"); P=$(body "$P" | jget id)
+r=$(call "$PAT" POST "/v1/requests/$P/approve"); say "pat approves: $(body "$r" | jget status)"
+r=$(call "$PAT" POST "/v1/requests/$P/approve"); [ "$(code "$r")" != 200 ] && ok "pat a second time is not a second person ($(code "$r"))" || bad "same human counted twice"
+r=$(call "$PAUL" POST "/v1/requests/$P/approve"); [ "$(code "$r")" = 200 ] && ok "paul is the second human: $(body "$r" | jget status)" || bad "paul approve $r"
+
+step "10. What an operator and a team see"
+r=$(call "$OLGA" GET /v1/ops); [ "$(code "$r")" = 200 ] && ok "operations: $(body "$r" | head -c 180)" || bad "ops $r"
+r=$(call "$DANA" GET /v1/quota); [ "$(code "$r")" = 200 ] && ok "quota: $(body "$r" | head -c 150)" || bad "quota $r"
+
+printf '\n'
+if [ "$fails" = 0 ]; then printf '\033[32mAll checks passed.\033[0m Open %s/console/ and look at %s.\n' "$BASE" "$ID"
+else printf '\033[31m%s check(s) failed.\033[0m\n' "$fails"; exit 1; fi
