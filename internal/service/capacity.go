@@ -215,7 +215,7 @@ func (s *Service) QuotaUsage(ctx context.Context, p rbac.Principal) ([]QuotaLine
 	if !ok {
 		return nil, ErrNotFound
 	}
-	all, err := s.active(ctx)
+	all, err := s.activeFor(ctx, p.TenantID)
 	if err != nil {
 		return nil, err
 	}

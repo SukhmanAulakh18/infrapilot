@@ -84,11 +84,14 @@ type Plan struct {
 }
 
 type Service struct {
-	store   Store
-	now     func() time.Time
-	ttl     time.Duration
-	cluster ClusterState
-	lim     limits.Config // tier caps, quotas, weights, prices
+	store    Store
+	readyMu  sync.Mutex // guards the cached readiness answer
+	readyAt  time.Time
+	readyErr error
+	now      func() time.Time
+	ttl      time.Duration
+	cluster  ClusterState
+	lim      limits.Config // tier caps, quotas, weights, prices
 	// submitMu makes "check capacity, then reserve" atomic within one process.
 	// Across several API replicas a database-level lock would be needed
 	// (documented as a known limit in SECURITY.md).
@@ -242,6 +245,16 @@ func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, erro
 // quota and capacity, and block a resubmission, for good.
 func (s *Service) active(ctx context.Context) ([]Request, error) {
 	all, err := s.store.ListActive(ctx)
+	return s.dropExpired(all, err)
+}
+
+// activeFor is active for one tenant: the database reads only that tenant's rows.
+func (s *Service) activeFor(ctx context.Context, tenant string) ([]Request, error) {
+	all, err := s.store.ListActiveFor(ctx, tenant)
+	return s.dropExpired(all, err)
+}
+
+func (s *Service) dropExpired(all []Request, err error) ([]Request, error) {
 	if err != nil {
 		return nil, err
 	}

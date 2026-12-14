@@ -31,6 +31,7 @@ because they reserve room.
 
 | Metric | Meaning |
 |---|---|
+| `infrapilot_ops_snapshot_ok` | 1 when the queue and pool gauges are fresh, 0 when the database could not be read (they are then stale; alert `InfraPilotOpsSnapshotFailing`) |
 | `infrapilot_requests_pending` | requests waiting for a person |
 | `infrapilot_oldest_pending_seconds` | age of the longest wait |
 | `infrapilot_requests_approved_open` | approved requests the reconciler maintains |

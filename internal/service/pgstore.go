@@ -285,6 +285,14 @@ func (s *PGStore) ListActive(ctx context.Context) ([]Request, error) {
 	return collectRequests(rows)
 }
 
+func (s *PGStore) ListActiveFor(ctx context.Context, tenant string) ([]Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+cols+` FROM requests WHERE tenant = $1 AND status IN ('pending_approval','approved') ORDER BY created, id`, tenant)
+	if err != nil {
+		return nil, err
+	}
+	return collectRequests(rows)
+}
+
 // appendAuditTx extends the hash chain inside tx. An advisory transaction lock
 // serializes appenders so two replicas cannot both link to the same previous
 // entry; it is held until the surrounding transaction ends.

@@ -99,21 +99,31 @@ func opsLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, l
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	for {
-		if o, err := svc.OpsSnapshot(ctx); err != nil {
-			log.Warn("ops snapshot failed", "err", err)
-		} else {
-			reg.SetGauge("infrapilot_requests_pending", float64(o.Pending))
-			reg.SetGauge("infrapilot_requests_approved_open", float64(o.Approved))
-			reg.SetGauge("infrapilot_oldest_pending_seconds", o.OldestPendingSeconds)
-			for _, p := range o.Pools {
-				reg.SetGauge("infrapilot_pool_"+p.Resource+"_utilization_ratio", p.Pct/100)
-			}
-		}
+		publishOps(ctx, svc, reg, log)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// publishOps sets the gauges from one snapshot. When the snapshot fails the old
+// values would keep looking healthy, so infrapilot_ops_snapshot_ok drops to 0
+// and an alert watches it.
+func publishOps(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger) {
+	o, err := svc.OpsSnapshot(ctx)
+	if err != nil {
+		log.Warn("ops snapshot failed", "err", err)
+		reg.SetGauge("infrapilot_ops_snapshot_ok", 0)
+		return
+	}
+	reg.SetGauge("infrapilot_ops_snapshot_ok", 1)
+	reg.SetGauge("infrapilot_requests_pending", float64(o.Pending))
+	reg.SetGauge("infrapilot_requests_approved_open", float64(o.Approved))
+	reg.SetGauge("infrapilot_oldest_pending_seconds", o.OldestPendingSeconds)
+	for _, p := range o.Pools {
+		reg.SetGauge("infrapilot_pool_"+p.Resource+"_utilization_ratio", p.Pct/100)
 	}
 }
 

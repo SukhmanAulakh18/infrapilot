@@ -91,6 +91,13 @@ console as an operator: the Operations page shows how many are waiting and the a
 2. If nobody is available, nothing is broken: the request expires on its own after the approval window.
 3. If approvers say they see nothing, check that they signed in with the approver role and not a tenant role.
 
+## ops-snapshot-failing
+The API could not read its open requests for two minutes (`infrapilot_ops_snapshot_ok` is 0), so the pending,
+oldest-pending and pool gauges are frozen at old values and the approval and pool alerts cannot be trusted.
+1. Check the database first: `/readyz` on an API pod returns 503 when Postgres is unreachable.
+2. Look at the API log for `ops snapshot failed` and its error.
+3. It clears by itself on the next successful read (every 15 seconds).
+
 ## pool-nearly-full
 A shared pool (Kafka, Elasticsearch or Redis) is above 80% counting what pending requests would reserve.
 Above the watermark (85% by default) new requests that need that pool are refused.

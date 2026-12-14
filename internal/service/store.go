@@ -28,6 +28,8 @@ type Store interface {
 	// first): the only ones that hold capacity or describe desired state. Finished
 	// requests (expired, repaired, failed) are not read.
 	ListActive(ctx context.Context) ([]Request, error)
+	// ListActiveFor is ListActive limited to one tenant, for per-tenant views that must not read everyone's rows.
+	ListActiveFor(ctx context.Context, tenant string) ([]Request, error)
 	// ListRequestsFor returns the newest `limit` requests (oldest first) of one tenant,
 	// or of every tenant when tenant is "". A limit of 0 or less means no limit.
 	ListRequestsFor(ctx context.Context, tenant string, limit int) ([]Request, error)
@@ -163,6 +165,14 @@ func (m *MemStore) ListActive(_ context.Context) ([]Request, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.ordered(func(r *Request) bool { return r.Status == PendingApproval || r.Status == Approved }), nil
+}
+
+func (m *MemStore) ListActiveFor(_ context.Context, tenant string) ([]Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ordered(func(r *Request) bool {
+		return r.Tenant == tenant && (r.Status == PendingApproval || r.Status == Approved)
+	}), nil
 }
 
 func (m *MemStore) AppendAudit(_ context.Context, e AuditEntry) error {

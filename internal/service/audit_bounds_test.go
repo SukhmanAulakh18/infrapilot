@@ -327,3 +327,30 @@ func TestOperationsCountsApprovedRequestsAsReservedLikePlanning(t *testing.T) {
 		t.Fatalf("approved request must count as reserved: %+v want %.1f", o, want)
 	}
 }
+
+// bigReadStore fails the test if the all-tenants read is used.
+type bigReadStore struct {
+	*MemStore
+	t *testing.T
+}
+
+func (b bigReadStore) ListActive(ctx context.Context) ([]Request, error) {
+	b.t.Error("QuotaUsage read every tenant's active requests")
+	return b.MemStore.ListActive(ctx)
+}
+
+func TestQuotaUsageReadsOnlyTheCallersTenantFromTheStore(t *testing.T) {
+	mem := NewMemStore(map[string]string{"acme": "B", "globex": "B"})
+	s := NewWithStore(mem, time.Hour)
+	for _, sp := range []policy.Request{kafkaSpec("acme", 0.5), kafkaSpec("globex", 0.5)} {
+		if _, err := s.Submit(bg, devOf(sp.Tenant), sp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Submit may read all rows (capacity needs the whole cluster); only the quota page must not.
+	s.store = bigReadStore{mem, t}
+	lines, err := s.QuotaUsage(bg, devOf("acme"))
+	if err != nil || lines[0].UsedGB <= 0 {
+		t.Fatalf("lines %+v err %v", lines, err)
+	}
+}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
@@ -37,11 +38,20 @@ type Pinger interface {
 }
 
 // Ready reports whether the service can do its job now: the store answers.
+// The answer is reused for a second, so a flood of /readyz calls (it needs no
+// login) costs the database at most one ping a second per process.
 func (s *Service) Ready(ctx context.Context) error {
-	if p, ok := s.store.(Pinger); ok {
-		return p.Ping(ctx)
+	p, ok := s.store.(Pinger)
+	if !ok {
+		return nil
 	}
-	return nil
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
+	if now := s.now(); !s.readyAt.IsZero() && now.Sub(s.readyAt) >= 0 && now.Sub(s.readyAt) < time.Second {
+		return s.readyErr
+	}
+	s.readyErr, s.readyAt = p.Ping(ctx), s.now()
+	return s.readyErr
 }
 
 // PoolLine is one shared pool's use against its capacity.

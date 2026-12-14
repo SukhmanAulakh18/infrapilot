@@ -112,6 +112,15 @@ groups:
         annotations:
           summary: "A request has waited more than 4 hours for approval"
           runbook: "docs/RUNBOOK.md#approvals-stuck"
+      - alert: InfraPilotOpsSnapshotFailing
+        # The queue and pool gauges cannot be read (database down?). Until this clears,
+        # "pending" and "oldest pending" below are stale, so do not trust them.
+        expr: infrapilot_ops_snapshot_ok == 0
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "InfraPilot cannot read its request queue, so the ops gauges are stale"
+          runbook: "docs/RUNBOOK.md#ops-snapshot-failing"
       - alert: InfraPilotPoolNearlyFull
         # Utilization counts what is used plus what pending requests reserve.
         expr: max({__name__=~"infrapilot_pool_.*_utilization_ratio"}) > 0.8
