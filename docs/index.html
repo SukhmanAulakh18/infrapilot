@@ -9,7 +9,7 @@
 <meta property="og:description" content="Self-service Kafka, Elasticsearch and Redis with policy checks, two-person approval for production and a tamper-evident audit log.">
 <meta property="og:image" content="https://sukhmanaulakh18.github.io/infrapilot/assets/console-request.png">
 <style>
-:root { --bg:#fff; --soft:#f4f5f7; --rule:#e6e7eb; --ink:#0b0b0f; --ink2:#3a3b44; --mute:#5b5d68; --blue:#0a5fd6; --blue2:#3b8af2; --blue3:#7ab2f8; color-scheme: light; }
+:root { --bg:#fbfaf7; --soft:#f1eee7; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --blue2:#5d86ae; --blue3:#9bb6d0; color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Geist", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
 a { color: var(--blue); }
@@ -26,7 +26,7 @@ h1 { font-size: clamp(2.4rem, 6vw, 4rem); line-height:1.04; margin:0 0 22px; fon
 .btn.ghost { background:#fff; color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
 .btn:hover { opacity:.88; } .btn:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .frame { margin-top: 48px; padding: clamp(14px, 4vw, 44px); background:var(--soft); border:1px solid var(--rule); border-radius:20px; }
-.window { background:#fff; border:1px solid var(--rule); border-radius:12px; overflow:hidden; box-shadow: 0 20px 50px rgba(11,11,15,.08); }
+.window { background:#fffefb; border:1px solid var(--rule); border-radius:12px; overflow:hidden; box-shadow: 0 20px 50px rgba(29,28,26,.08); }
 .dots { display:flex; gap:7px; padding:12px 14px; border-bottom:1px solid var(--rule); }
 .dots i { width:10px; height:10px; border-radius:50%; background:#d6d8de; }
 .window img { display:block; width:100%; height:auto; }
@@ -43,12 +43,12 @@ h2 { font-size:1.9rem; font-weight:500; margin:0 0 10px; letter-spacing:-0.02em;
 @keyframes lit { 0%,18% { background:var(--blue); color:#fff; } 22%,100% { background:#fff; color:var(--blue); } }
 .journey strong { display:block; margin-bottom:4px; } .journey span { color:var(--mute); font-size:.92rem; }
 .cols { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:16px; }
-.card { background:#fff; border:1px solid var(--rule); border-radius:16px; padding:24px; }
+.card { background:#fffefb; border:1px solid var(--rule); border-radius:16px; padding:24px; }
 .card h3 { margin:0 0 8px; font-size:1.05rem; font-weight:500; } .card p { margin:0; color:var(--ink2); font-size:.95rem; }
 .tag { font-size:.8rem; color:var(--blue); font-weight:500; }
 .agent { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:stretch; }
 pre { margin:0; padding:20px; background:var(--soft); border:1px solid var(--rule); border-radius:16px; overflow-x:auto; font-size:.82rem; color:var(--ink2); }
-.deny { color:#c9151f; } .ok { color:#157a36; }
+.deny { color:#a8321f; } .ok { color:#3b6e2a; }
 footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute); font-size:.9rem; }
 @media (max-width: 860px) { .agent, .cols { grid-template-columns: minmax(0,1fr); } .journey { grid-template-columns: minmax(0,1fr); } .journey li { padding: 0 0 20px 40px; } .journey li::before { top:0; bottom:0; left:11px; right:auto; width:2px; height:auto; } }
 @media (prefers-reduced-motion: reduce) { .journey li::after { animation:none; } }
