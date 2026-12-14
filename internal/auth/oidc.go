@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 )
 
@@ -221,7 +222,10 @@ func (v *Verifier) verifyOIDC(token string) (rbac.Principal, Meta, error) {
 		}
 	}
 	if cfg.TenantClaim != "" {
-		if t := str(cfg.TenantClaim); len(t) <= 64 {
+		if t := str(cfg.TenantClaim); t != "" {
+			if policy.ValidTenantID(t) != nil {
+				return bad() // a team id the policy would never accept: fail loudly, not as an empty console
+			}
 			p.TenantID = t
 		}
 	}

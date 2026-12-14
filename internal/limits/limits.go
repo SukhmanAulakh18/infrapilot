@@ -55,6 +55,9 @@ type Config struct {
 	Cluster   Cluster         `json:"cluster"`
 	Tiers     map[string]Tier `json:"tiers"`
 	Prices    Prices          `json:"prices"`
+	// Illustrative marks numbers nobody measured (the shipped examples and the
+	// built-in defaults). Remove it from the file once the numbers are yours.
+	Illustrative bool `json:"illustrative,omitempty"`
 }
 
 // Default reproduces the old built-in values so existing deployments and tests
@@ -62,7 +65,7 @@ type Config struct {
 // warning when it runs on these.
 func Default() Config {
 	return Config{
-		Watermark: 0.85,
+		Watermark: 0.85, Illustrative: true,
 		Tiers: map[string]Tier{
 			"A": {MaxPartitions: 48, MaxRetentionDays: 90, MaxRedisMemoryGB: 32, Weight: 2, Quota: Quota{KafkaGB: 4000, RedisGB: 128, ESGB: 4000}},
 			"B": {MaxPartitions: 12, MaxRetentionDays: 30, MaxRedisMemoryGB: 8, Weight: 1, Quota: Quota{KafkaGB: 1000, RedisGB: 32, ESGB: 1000}},

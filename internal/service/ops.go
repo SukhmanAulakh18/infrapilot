@@ -72,6 +72,7 @@ type Ops struct {
 	OldestPendingSeconds float64    `json:"oldest_pending_seconds"`
 	Pools                []PoolLine `json:"pools"`
 	WatermarkPct         float64    `json:"watermark_pct"`
+	IllustrativeLimits   bool       `json:"illustrative_limits"` // the numbers above were not measured
 }
 
 // OpsSnapshot computes Ops without an authorization check (for metrics).
@@ -81,7 +82,7 @@ func (s *Service) OpsSnapshot(ctx context.Context) (Ops, error) {
 		return Ops{}, err
 	}
 	now := s.now()
-	o := Ops{Pools: []PoolLine{}, WatermarkPct: round1(s.cluster.watermark() * 100)}
+	o := Ops{Pools: []PoolLine{}, WatermarkPct: round1(s.cluster.watermark() * 100), IllustrativeLimits: s.lim.Illustrative}
 	reserved := map[resKind]float64{}
 	for _, r := range all {
 		if r.RepairOf != "" {

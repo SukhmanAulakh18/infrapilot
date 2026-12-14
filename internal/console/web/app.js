@@ -484,7 +484,8 @@
           h('span', { class: 'num', text: p.used_gb + ' used + ' + p.reserved_gb + ' reserved of ' + p.capacity_gb + ' GB (' + p.utilization_pct + '%)' }),
           p.level !== 'ok' ? h('span', { class: 'chip ' + (p.level === 'warning' ? 'wait' : 'bad'), text: levelText[p.level] }) : null), m);
       })) : h('p', { class: 'sub', text: 'No pool capacity is configured, so capacity is not checked. Set capacity in the limits file.' });
-      clear(body).append(
+      put(clear(body),
+        o.illustrative_limits ? h('div', { class: 'msg warn', role: 'status', text: 'The pool sizes and tier limits are example numbers, not measurements, so capacity checks are only as good as these guesses. Replace them in the limits file (docs/LIMITS.md).' }) : null,
         h('div', { class: 'overview' },
           stat(String(o.pending), 'waiting for approval', o.pending ? 'Oldest has waited ' + age + '.' : 'Nothing is waiting.'),
           stat(String(o.approved), 'approved, open', 'Approved requests the reconciler keeps in place.'),

@@ -20,6 +20,10 @@ LIMITS_FILE=deploy/examples/limits.json ./infrapilot
 | `tiers.<name>.quota` | Per-tenant total footprint in GB per backend. `0` means unlimited. |
 | `prices` | Unit prices for the cost **showback** (not billing). |
 
+The shipped example files and the Kubernetes ConfigMap carry `"illustrative": true`. While it is there, the API and
+the reconciler log a warning at startup and the Operations page shows a notice, so example capacity numbers are not
+mistaken for measurements. Delete the line once the numbers are yours.
+
 ## What the server does with it
 - **Strict parse.** Unknown fields and trailing data are errors, so a typo such as `storage_gb_mnth`
   cannot silently fall back to a default.

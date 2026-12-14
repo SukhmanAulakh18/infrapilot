@@ -84,3 +84,15 @@ func TestWarningsFlagUntrackedPoolsAndQuotasThatCanNeverBind(t *testing.T) {
 		t.Fatalf("quota above whole-cluster capacity must warn: %v", c.Warnings())
 	}
 }
+
+func TestShippedExampleLimitsAreMarkedIllustrative(t *testing.T) {
+	for _, f := range []string{"../../deploy/examples/limits.json", "../../deploy/compose/limits.json"} {
+		c, err := Load(f)
+		if err != nil || !c.Illustrative {
+			t.Errorf("%s must carry \"illustrative\": true until its numbers are measured (err %v)", f, err)
+		}
+	}
+	if !Default().Illustrative {
+		t.Error("the built-in defaults are not measurements either")
+	}
+}

@@ -61,7 +61,7 @@ type CapacityReport struct {
 	Resource      string  `json:"resource"`
 	CapacityGB    float64 `json:"capacity_gb"`
 	UsedGB        float64 `json:"used_gb"`
-	ReservedGB    float64 `json:"reserved_by_pending_gb"`
+	ReservedGB    float64 `json:"reserved_gb"`
 	RequestGB     float64 `json:"request_gb"`
 	AfterPct      float64 `json:"utilization_after_pct"`
 	WithinLimit   bool    `json:"within_watermark"`

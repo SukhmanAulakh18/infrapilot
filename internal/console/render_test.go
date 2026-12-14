@@ -105,7 +105,7 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 	if !strings.Contains(nav, "Operations") {
 		t.Errorf("an operator must see the Operations link: %q", nav)
 	}
-	for _, want := range []string{"2waiting for approval", "0approved, open", "85%watermark", "Shared pools", "GB ("} {
+	for _, want := range []string{"2waiting for approval", "0approved, open", "85%watermark", "Shared pools", "GB (", "example numbers, not measurements"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("ops page lacks %q:\n%s", want, text)
 		}

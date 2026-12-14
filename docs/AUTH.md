@@ -22,7 +22,7 @@ refuses to start with more than one.
 | `INFRAPILOT_OIDC_AUDIENCE` | yes | The value `aud` must contain (a string or a list). Create an application in the provider for InfraPilot and use its client id or API identifier. |
 | `INFRAPILOT_OIDC_ROLE_MAP` | yes | `group=role,group2=role2`. A group that is not listed grants nothing. Roles: `tenant-viewer`, `tenant-developer`, `tenant-admin`, `platform-operator`, `platform-approver`, `auditor`, `admin`. |
 | `INFRAPILOT_OIDC_ROLES_CLAIM` | no | Claim holding group names (a string or a list). Default `groups`. |
-| `INFRAPILOT_OIDC_TENANT_CLAIM` | no | Claim holding the person's team id (lowercase letters and digits). Empty means no team, which suits platform roles. |
+| `INFRAPILOT_OIDC_TENANT_CLAIM` | no | Claim holding the person's team id: 1 to 32 lowercase letters or digits, the same rule as tenant ids. A token whose team does not match is refused (an empty console would hide the problem). No claim means no team, which suits platform roles. |
 | `INFRAPILOT_OIDC_SUBJECT_CLAIM` | no | Claim used as the name in the audit log. Default `sub`; `email` reads better. |
 | `INFRAPILOT_OIDC_KIND_CLAIM` | no | Claim saying `human`, `agent` or `service`. Default everyone is `human`. An `agent` can never approve whatever its groups say. |
 | `INFRAPILOT_OIDC_ENVS_CLAIM` | no | Claim listing `dev` and/or `prod`. Default both: roles decide what a person may do, this only narrows where. |

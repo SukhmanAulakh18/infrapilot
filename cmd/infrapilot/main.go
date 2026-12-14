@@ -175,6 +175,9 @@ func run(log *slog.Logger) error {
 		}
 		svc.WithLimits(lc)
 		log.Info("limits loaded", "file", path, "tiers", len(lc.Tiers))
+		if lc.Illustrative {
+			log.Warn("limits", "warning", "the limits file is marked illustrative: these are example numbers, not measurements of your clusters (docs/LIMITS.md)")
+		}
 		for _, w := range lc.Warnings() {
 			log.Warn("limits", "warning", w)
 		}

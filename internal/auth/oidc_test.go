@@ -139,6 +139,22 @@ func TestOIDCRejectsEveryWayOfForgingOrMisusingAToken(t *testing.T) {
 	}
 }
 
+func TestOIDCRejectsATeamIdTheServerWouldNeverAccept(t *testing.T) {
+	v := oidcVerifier(t)
+	for _, team := range []string{"Acme Corp", "acme-eu", "acme.eu", strings.Repeat("a", 33), "ACME"} {
+		c := goodClaims()
+		c["team"] = team
+		if _, _, err := v.VerifyMeta(mint(t, idpKey, rs, c)); err == nil {
+			t.Errorf("team %q accepted", team)
+		}
+	}
+	c := goodClaims()
+	delete(c, "team") // no team claim is fine: platform roles have none
+	if p, _, err := v.VerifyMeta(mint(t, idpKey, rs, c)); err != nil || p.TenantID != "" {
+		t.Fatalf("a token without a team must still verify: %+v %v", p, err)
+	}
+}
+
 func mustDecode(t *testing.T, s string) []byte {
 	b, err := enc.DecodeString(s)
 	if err != nil {

@@ -1,4 +1,5 @@
 {
+  "illustrative": true,
   "watermark": 0.85,
   "cluster": {
     "kafka":         {"capacity_gb": 20000, "used_gb": 6200},
