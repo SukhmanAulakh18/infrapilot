@@ -549,6 +549,10 @@ func TestPGAuditRequestIndexIsPlain(t *testing.T) {
 	if _, err := st.pool.Exec(context.Background(), `CREATE INDEX IF NOT EXISTS audit_request_idx ON audit(request_id, id) WHERE request_id <> ''`); err != nil {
 		t.Fatal(err)
 	}
+	// A v0.3.11 database also has no schema_version table, which is what makes the migration run.
+	if _, err := st.pool.Exec(context.Background(), `DROP TABLE IF EXISTS schema_version`); err != nil {
+		t.Fatal(err)
+	}
 	again, err := NewPGStore(context.Background(), os.Getenv("INFRAPILOT_TEST_PG_DSN"))
 	if err != nil {
 		t.Fatal(err)
@@ -577,5 +581,79 @@ func TestPGPingAndReady(t *testing.T) {
 	st.pool.Close()
 	if err := NewWithStore(st, time.Hour).Ready(context.Background()); err == nil {
 		t.Fatal("a closed pool must not be ready")
+	}
+}
+
+// A process that starts against a database already at this schema must not take
+// any table lock: it has to come up at once even while another transaction holds a
+// row lock on requests (a no-op ALTER TABLE would queue behind it).
+func TestPGStartDoesNotWaitOnOpenTransactionsWhenSchemaIsCurrent(t *testing.T) {
+	_ = pg(t) // makes sure the schema is applied
+	dsn := os.Getenv("INFRAPILOT_TEST_PG_DSN")
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	tx, err := c.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `LOCK TABLE requests IN ROW SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	st, err := NewPGStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("starting against a current schema took %v: it waited on another transaction", d)
+	}
+}
+
+// An older database is brought up to date once and records it; a migration that
+// cannot get its locks gives up instead of blocking the database.
+func TestPGMigrationRecordsItselfAndGivesUpInsteadOfBlocking(t *testing.T) {
+	_ = pg(t)
+	dsn := os.Getenv("INFRAPILOT_TEST_PG_DSN")
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	if _, err := c.Exec(ctx, `UPDATE schema_version SET schema = 'an older schema'`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := c.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `LOCK TABLE requests IN ROW SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	st, err := NewPGStore(ctx, dsn)
+	if err == nil {
+		st.Close()
+		t.Fatal("a migration that cannot get its lock must fail, not wait for ever")
+	}
+	if d := time.Since(start); d > 15*time.Second || !strings.Contains(err.Error(), "lock") {
+		t.Fatalf("took %v, err %v", d, err)
+	}
+	_ = tx.Rollback(ctx)
+	// with the lock gone it migrates and records the current schema
+	st, err = NewPGStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	var got string
+	if err := c.QueryRow(ctx, `SELECT schema FROM schema_version`).Scan(&got); err != nil || got != schemaID() {
+		t.Fatalf("recorded %q err %v", got, err)
 	}
 }

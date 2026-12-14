@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,23 +99,72 @@ func NewPGStore(ctx context.Context, dsn string) (*PGStore, error) {
 	return &PGStore{pool}, nil
 }
 
-// migrate applies Schema under a transaction-level advisory lock. Without it,
-// replicas that boot together on a fresh database race inside CREATE TABLE IF
-// NOT EXISTS and one of them dies with a duplicate-key error. The lock is
-// released when the transaction ends, even if this process crashes.
+// schemaID identifies this exact Schema text. It is stored once the schema is applied,
+// so it changes (and the schema is applied again) whenever Schema is edited, with no
+// version number to forget to bump.
+func schemaID() string {
+	h := sha256.Sum256([]byte(Schema))
+	return hex.EncodeToString(h[:])
+}
+
+// migrate brings the database to Schema, and does nothing at all when it already is.
+//
+// Every process runs this at start. Even a no-op ALTER TABLE takes the strongest
+// table lock before it looks, queueing every other query behind any open transaction
+// on the table, so a rolling deploy could stall all users. A database already at this
+// schema is therefore found by a plain read and left alone. When a change is needed
+// it runs under a transaction-level advisory lock (replicas that boot together on a
+// fresh database would otherwise race inside CREATE TABLE IF NOT EXISTS) and under a
+// lock_timeout: a migration that cannot get its locks fails and the process restarts,
+// rather than silently blocking the database.
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	id := schemaID()
+	if current(ctx, pool) == id {
+		return nil
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7000)`); err != nil {
 		return err
+	}
+	if current(ctx, tx) == id { // another replica finished while we waited for the lock
+		return nil
 	}
 	if _, err := tx.Exec(ctx, Schema); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_version (id int PRIMARY KEY CHECK (id = 1), schema text NOT NULL)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO schema_version (id, schema) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET schema = EXCLUDED.schema`, id); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+type queryer interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// current is the schema id recorded in the database, or "" if there is none yet.
+func current(ctx context.Context, q queryer) string {
+	// Ask whether the table exists first: selecting from a missing table would abort
+	// the surrounding transaction.
+	var has bool
+	if err := q.QueryRow(ctx, `SELECT to_regclass('schema_version') IS NOT NULL`).Scan(&has); err != nil || !has {
+		return ""
+	}
+	var id string
+	if err := q.QueryRow(ctx, `SELECT schema FROM schema_version WHERE id = 1`).Scan(&id); err != nil {
+		return ""
+	}
+	return id
 }
 
 // LockSubmit takes a Postgres advisory lock on a dedicated connection. It is a

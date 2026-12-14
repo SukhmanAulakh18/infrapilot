@@ -64,3 +64,11 @@ A pending request can be closed early: the requester withdraws it, or a human ap
 why, and the quota and capacity it reserved are free at once. **An approved request cannot be declined**, and there is
 no retire step yet: its quota stays reserved. Retiring means deleting a topic, index template or namespace, which is
 destructive and is not built; until it is, a platform admin has to free that quota by hand.
+
+## Database schema at start
+
+Every process that opens the database (API, reconciler, MCP server) checks a `schema_version` row first. When it matches
+the schema in this release, nothing is changed and no table lock is taken, so a restart never queues behind an open
+transaction. A database from an older release is migrated once, under a lock that gives up after 5 seconds: if the
+process exits at start with a lock timeout, another session is holding a lock on `requests` or `audit`; find it with
+`SELECT * FROM pg_stat_activity WHERE state <> 'idle'` and let it finish, then the restart succeeds.
