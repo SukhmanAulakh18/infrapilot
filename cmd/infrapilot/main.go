@@ -133,7 +133,11 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return errors.New("auth: " + err.Error())
 	}
-	if src := os.Getenv("INFRAPILOT_JWKS"); src != "" { // key rotation: re-read the key set
+	src := os.Getenv("INFRAPILOT_JWKS")
+	if src == "" {
+		src = os.Getenv("INFRAPILOT_OIDC_JWKS")
+	}
+	if src != "" { // key rotation: re-read the key set
 		every := 1 * time.Minute
 		if d, err := time.ParseDuration(os.Getenv("INFRAPILOT_JWKS_REFRESH")); err == nil && d >= 10*time.Second {
 			every = d

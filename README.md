@@ -177,6 +177,7 @@ Configuration is environment only. Secrets are never flags.
 | `REVOCATION_REFRESH` | API | How often to reload the token revocation list from the database; default `10s`, minimum `1s`. |
 | `AUDIT_ANCHOR_FILE` | API | Append-only file of audit anchors; enables truncation detection. Put it outside the database owner's reach. |
 | `INFRAPILOT_JWKS` | API | Path or URL of a JWKS of Ed25519 keys (rotation). Exactly one of this, the public key and the secret. |
+| `INFRAPILOT_OIDC_JWKS` and `INFRAPILOT_OIDC_*` | API, MCP | Sign in with a company identity provider (RS256); see [docs/AUTH.md](docs/AUTH.md). |
 | `INFRAPILOT_JWKS_REFRESH` | API | How often to re-read the JWKS; default `1m`, minimum `10s`. |
 | `INFRAPILOT_PUBLIC_KEY` | API, MCP | Base64 Ed25519 public key; selects EdDSA, the server cannot mint tokens. Recommended. |
 | `INFRAPILOT_SECRET` | API, MCP, token tool | HS256 shared secret (32+ bytes) for development. Exactly one of this and the public key. |
@@ -237,7 +238,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 241 unit test results (including subtests) and 36 integration tests across
+Current counts: 250 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -306,6 +307,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
 - [docs/DEPLOY.md](docs/DEPLOY.md): packaging and hosting: Docker Compose now, Kubernetes, then a cloud.
+- [docs/AUTH.md](docs/AUTH.md): sign in with your company identity provider (Okta, Entra ID, Keycloak, and similar).
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): for platform engineers and SREs: probes, the Operations page, quota alerts, metrics, alerts and a Grafana dashboard.
 - [docs/AGENTS.md](docs/AGENTS.md): connecting an AI agent, with real tool output.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, what comes next, and what is deliberately not planned.

@@ -104,6 +104,15 @@ func JWKS(ks KeySet) []byte {
 
 // LoadJWKS reads a key set from a file path or an https/http URL.
 func LoadJWKS(ctx context.Context, src string) (KeySet, error) {
+	data, err := fetchJWKS(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	return ParseJWKS(data)
+}
+
+// fetchJWKS reads the raw key set document from a file path or an http(s) URL.
+func fetchJWKS(ctx context.Context, src string) ([]byte, error) {
 	var data []byte
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
@@ -127,7 +136,27 @@ func LoadJWKS(ctx context.Context, src string) (KeySet, error) {
 			return nil, err
 		}
 	}
-	return ParseJWKS(data)
+	return data, nil
+}
+
+// Reload re-reads the key set from src and swaps it in (EdDSA or RS256).
+func (v *Verifier) Reload(ctx context.Context, src string) error {
+	data, err := fetchJWKS(ctx, src)
+	if err != nil {
+		return err
+	}
+	if v.alg == "RS256" {
+		ks, err := ParseRSAJWKS(data)
+		if err != nil {
+			return err
+		}
+		return v.SetRSAKeys(ks)
+	}
+	ks, err := ParseJWKS(data)
+	if err != nil {
+		return err
+	}
+	return v.SetKeys(ks)
 }
 
 // WatchJWKS refreshes v's keys from src every interval until ctx ends. A failed
@@ -143,11 +172,7 @@ func WatchJWKS(ctx context.Context, v *Verifier, src string, interval time.Durat
 			return
 		case <-t.C:
 		}
-		ks, err := LoadJWKS(ctx, src)
-		if err == nil {
-			err = v.SetKeys(ks)
-		}
-		if err != nil {
+		if err := v.Reload(ctx, src); err != nil {
 			log.Error("JWKS refresh failed; keeping previous keys", "source", src, "err", err)
 		}
 	}

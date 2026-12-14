@@ -64,14 +64,16 @@ type Meta struct {
 }
 
 type Verifier struct {
-	alg    string // "HS256" or "EdDSA": the only algorithm this verifier accepts
-	secret []byte
-	keys   atomic.Pointer[KeySet] // EdDSA: trusted public keys by key id; swapped atomically on rotation
-	kid    string                 // key id stamped into issued tokens
-	priv   ed25519.PrivateKey     // nil for a verify-only verifier
-	iss    string
-	aud    string
-	now    func() time.Time
+	alg     string // "HS256", "EdDSA" or "RS256": the only algorithm this verifier accepts
+	secret  []byte
+	oidc    *OIDCConfig               // RS256 only: how to read an identity provider's claims
+	rsaKeys atomic.Pointer[RSAKeySet] // RS256: trusted provider keys by key id
+	keys    atomic.Pointer[KeySet]    // EdDSA: trusted public keys by key id; swapped atomically on rotation
+	kid     string                    // key id stamped into issued tokens
+	priv    ed25519.PrivateKey        // nil for a verify-only verifier
+	iss     string
+	aud     string
+	now     func() time.Time
 }
 
 // PublicKeys returns the trusted keys of an EdDSA verifier.
@@ -158,20 +160,24 @@ func GenerateKeyPair() (pub, priv string, err error) {
 //   - INFRAPILOT_JWKS: path or URL of a key set (rotation; see WatchJWKS)
 //   - INFRAPILOT_PUBLIC_KEY: one base64 Ed25519 public key
 //   - INFRAPILOT_SECRET: HS256 shared secret (development)
+//   - INFRAPILOT_OIDC_JWKS: a company identity provider's key set (RS256); also
+//     needs INFRAPILOT_OIDC_ISSUER, _AUDIENCE and _ROLE_MAP (see docs/AUTH.md)
 //
 // More than one is an error: an ambiguous configuration is how algorithm
 // confusion starts.
 func FromEnv(getenv func(string) string, iss, aud string) (*Verifier, error) {
-	jwks, pub, secret := getenv("INFRAPILOT_JWKS"), getenv("INFRAPILOT_PUBLIC_KEY"), getenv("INFRAPILOT_SECRET")
+	jwks, pub, secret, oidc := getenv("INFRAPILOT_JWKS"), getenv("INFRAPILOT_PUBLIC_KEY"), getenv("INFRAPILOT_SECRET"), getenv("INFRAPILOT_OIDC_JWKS")
 	n := 0
-	for _, s := range []string{jwks, pub, secret} {
+	for _, s := range []string{jwks, pub, secret, oidc} {
 		if s != "" {
 			n++
 		}
 	}
 	switch {
 	case n > 1:
-		return nil, errors.New("set exactly one of INFRAPILOT_JWKS, INFRAPILOT_PUBLIC_KEY, INFRAPILOT_SECRET")
+		return nil, errors.New("set exactly one of INFRAPILOT_JWKS, INFRAPILOT_PUBLIC_KEY, INFRAPILOT_SECRET, INFRAPILOT_OIDC_JWKS")
+	case oidc != "":
+		return oidcFromEnv(getenv, oidc)
 	case jwks != "":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -214,7 +220,7 @@ func (v *Verifier) validSig(kid, signingInput string, sig []byte) bool {
 
 // Issue signs claims (iss/aud/iat are filled in by the verifier).
 func (v *Verifier) Issue(c Claims, ttl time.Duration) (string, error) {
-	if v.alg == "EdDSA" && v.priv == nil {
+	if v.alg == "RS256" || (v.alg == "EdDSA" && v.priv == nil) {
 		return "", ErrNoSigningKey
 	}
 	c.Iss, c.Aud = v.iss, v.aud
@@ -246,6 +252,9 @@ func (v *Verifier) Verify(token string) (rbac.Principal, error) {
 // VerifyMeta is Verify that also returns the token's id and issue time, for
 // checking the revocation list.
 func (v *Verifier) VerifyMeta(token string) (rbac.Principal, Meta, error) {
+	if v.alg == "RS256" {
+		return v.verifyOIDC(token)
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return rbac.Principal{}, Meta{}, ErrInvalidToken

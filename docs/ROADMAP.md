@@ -9,12 +9,14 @@ What is done, and what is deliberately later. Nothing here is promised by date.
 - Web console; REST API; MCP tools for agents (nine, read and propose only), backed by the same
   Postgres as the API, with the token checked before every call.
 - Request history (`GET /v1/requests/{id}/history`, the `request_history` tool, a History panel in the console).
+- Sign in with a company identity provider: RS256 tokens from a JWKS, groups mapped to roles (`docs/AUTH.md`).
 - Structured access log with request IDs. Refused lookups of request ids are capped per person per minute in the audit log (refused writes never are).
 - Operations: `/readyz` (fails when the database is down), an Operations page for platform operators, queue and pool gauges, stuck-approval and pool-full alerts, a Grafana dashboard, and quota alert levels for teams. See `docs/OPERATIONS.md`.
 - A console that explains itself: a signed-out welcome page, a How it works tab, role-aware hints, and `scripts/demo.sh` for a one-command local trial.
 
 ## Next (small, no new dependencies)
 
+- A browser redirect login in the console (OIDC authorization code with PKCE), so people do not paste tokens.
 - Multi-architecture images (amd64 and arm64). Today's releases are amd64 only, so Apple Silicon needs emulation and ARM servers cannot run them.
 - A tenant admin API, so tenants and tiers can be managed without `infrapilot-tenant` and database access.
 - Tracing across API, reconciler and backends (OpenTelemetry), using the request ID already in place.
