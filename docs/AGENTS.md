@@ -21,6 +21,11 @@ there is no such tool, a test pins the list, and agent tokens cannot hold those 
 Text that came from users (resource names, details) comes back in fields named `untrusted_*`,
 cleaned and flagged, so an agent can treat it as data and not as instructions.
 
+Names are also refused at the door. A Redis name may only hold letters, digits and `. _ : -` after the
+team prefix (and one trailing `*`), and Kafka and Elasticsearch names follow strict patterns, so a name
+cannot be a sentence such as "ignore previous instructions". The flag above is the second line of defence,
+for text that is free-form by nature, such as a decline reason.
+
 ## Connect an agent
 
 Build the server and give it a token for the agent's identity. The token is checked again before

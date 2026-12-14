@@ -299,10 +299,27 @@ func redisNaming(r Request, _ Tier) []Violation {
 	if len(r.Name) > maxRedisName {
 		return tooLong("redis_name_length", r.Name, maxRedisName)
 	}
-	if r.Tenant == "" || r.Name != r.Tenant+":*" && !strings.HasPrefix(r.Name, r.Tenant+":") {
+	if r.Tenant == "" || !strings.HasPrefix(r.Name, r.Tenant+":") {
 		return []Violation{{"redis_naming", fmt.Sprintf("key prefix %q must start with %s:", r.Name, r.Tenant), fmt.Sprintf("use the prefix %s:", r.Tenant)}}
 	}
+	// What follows the prefix is a key prefix, not text: letters, digits and . _ : - only,
+	// with at most one trailing *. Spaces, newlines and glob characters would let a name
+	// carry a sentence (aimed at a person or an AI agent reading it) or match keys outside
+	// the team's own, once Redis ACLs are generated from it.
+	if !redisSuffix.MatchString(r.Name[len(r.Tenant)+1:]) {
+		return []Violation{{"redis_name_chars", fmt.Sprintf("key prefix %q has characters other than letters, digits and . _ : -", clipName(r.Name)), fmt.Sprintf("use only letters, digits and . _ : - after %s:, optionally ending in *", r.Tenant)}}
+	}
 	return nil
+}
+
+var redisSuffix = regexp.MustCompile(`^(\*|[A-Za-z0-9._-][A-Za-z0-9._:-]*\*?)$`)
+
+// clipName keeps a refused name short enough to put in an error message.
+func clipName(s string) string {
+	if r := []rune(s); len(r) > 60 {
+		return string(r[:60]) + "..."
+	}
+	return s
 }
 
 var evictionAllow = map[string]bool{"allkeys-lru": true, "volatile-lru": true, "allkeys-lfu": true, "volatile-ttl": true}
