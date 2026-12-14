@@ -104,3 +104,19 @@ groups:
         annotations:
           summary: "Reconcile passes keep failing (backend or database unreachable?)"
           runbook: "docs/RUNBOOK.md#pass-errors"
+      - alert: InfraPilotApprovalsStuck
+        # Requests wait for a person. Past 4 hours someone is probably not looking.
+        expr: infrapilot_oldest_pending_seconds > 4 * 3600
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "A request has waited more than 4 hours for approval"
+          runbook: "docs/RUNBOOK.md#approvals-stuck"
+      - alert: InfraPilotPoolNearlyFull
+        # Utilization counts what is used plus what pending requests reserve.
+        expr: max({__name__=~"infrapilot_pool_.*_utilization_ratio"}) > 0.8
+        for: 15m
+        labels: {severity: ticket}
+        annotations:
+          summary: "A shared pool is above 80% once pending requests are counted"
+          runbook: "docs/RUNBOOK.md#pool-nearly-full"

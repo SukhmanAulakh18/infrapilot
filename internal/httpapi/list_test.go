@@ -294,3 +294,22 @@ func TestQuotaEndpointShowsTheTeamsOwnUsage(t *testing.T) {
 		t.Fatalf("no token: %d", c)
 	}
 }
+
+func TestReadyzAndOpsEndpoint(t *testing.T) {
+	e := newEnv(t, nil)
+	if c, _ := e.raw("GET", "/readyz", ""); c != 200 {
+		t.Fatalf("readyz: %d", c)
+	}
+	dev := e.token("dev-acme", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	if c, _ := e.raw("GET", "/v1/ops", dev); c != 403 && c != 404 {
+		t.Fatalf("a developer must not read ops: %d", c)
+	}
+	opTok := e.token("ops", rbac.KindHuman, "", rbac.PlatformOperator)
+	c, b := e.raw("GET", "/v1/ops", opTok)
+	if c != 200 || !strings.Contains(string(b), "oldest_pending_seconds") {
+		t.Fatalf("ops: %d %s", c, b)
+	}
+	if c, _ := e.raw("GET", "/v1/ops", ""); c != 401 {
+		t.Fatalf("no token: %d", c)
+	}
+}

@@ -1,6 +1,7 @@
 package deploycheck
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -61,5 +62,36 @@ func TestAlertRunbookCheckCanFail(t *testing.T) {
 	}
 	if len(alertProblems("- alert: A\n  labels: {severity: page}\n", rb)) != 1 {
 		t.Fatal("a missing runbook must fail")
+	}
+}
+
+// Every metric the alerts and the Grafana dashboard read must be exported by
+// the code, or the panel and the alert are silently empty.
+func TestAlertAndDashboardMetricsExist(t *testing.T) {
+	var src strings.Builder
+	for _, f := range []string{"../../cmd/infrapilot/main.go", "../../cmd/infrapilot-reconciler/main.go", "../metrics/metrics.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Write(b)
+	}
+	a, _ := os.ReadFile("../../deploy/prometheus/alerts.yml")
+	d, err := os.ReadFile("../../deploy/prometheus/grafana-dashboard.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(d) {
+		t.Fatal("grafana-dashboard.json is not valid JSON")
+	}
+	re := regexp.MustCompile(`infrapilot_[a-z_]+`)
+	for _, m := range re.FindAllString(string(a)+string(d), -1) {
+		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(m, "_bucket"), "_sum"), "_count")
+		if strings.HasPrefix(m, "infrapilot_pool_") || strings.HasPrefix(m, "infrapilot:") || strings.HasSuffix(m, "_") {
+			continue // pool gauges are built from the resource name
+		}
+		if !strings.Contains(src.String(), base) {
+			t.Errorf("%s is used by an alert or panel but never exported", m)
+		}
 	}
 }

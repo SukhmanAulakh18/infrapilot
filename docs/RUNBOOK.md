@@ -83,3 +83,18 @@ passes, about 5 minutes by default); the drift gauge keeps its value between swe
 ## pass-errors
 `Pass` returns an error when the approved-request source (Postgres) cannot be read. Check database
 reachability and the `infrapilot-reconciler-secrets` Secret.
+
+## approvals-stuck
+A request has waited for approval more than four hours (`infrapilot_oldest_pending_seconds`). Open the
+console as an operator: the Operations page shows how many are waiting and the age of the oldest.
+1. Find who can approve: a platform approver (one is enough off production, two different people on it).
+2. If nobody is available, nothing is broken: the request expires on its own after the approval window.
+3. If approvers say they see nothing, check that they signed in with the approver role and not a tenant role.
+
+## pool-nearly-full
+A shared pool (Kafka, Elasticsearch or Redis) is above 80% counting what pending requests would reserve.
+Above the watermark (85% by default) new requests that need that pool are refused.
+1. The console's Operations page lists each pool with used, reserved and percent.
+2. Free room (delete unused topics or indices) or add capacity and update `capacity` in the limits file.
+3. Remember the numbers come from the limits file, not live metrics, so keep them current.
+

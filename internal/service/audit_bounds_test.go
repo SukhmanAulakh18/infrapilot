@@ -239,3 +239,40 @@ func TestQuotaUsageCountsOnlyTheCallersOpenRequests(t *testing.T) {
 		t.Fatalf("a caller without a team gets an empty list: %v %v", l, err)
 	}
 }
+
+func TestAlertLevelsAtTheEdges(t *testing.T) {
+	for _, c := range []struct {
+		used, limit float64
+		want        string
+	}{{79, 100, LevelOK}, {80, 100, LevelWarning}, {89.9, 100, LevelWarning}, {90, 100, LevelCritical}, {100, 100, LevelCritical}, {100.1, 100, LevelOver}, {5, 0, LevelOK}} {
+		if got := levelFor(c.used, c.limit); got != c.want {
+			t.Errorf("levelFor(%v,%v) = %s, want %s", c.used, c.limit, got, c.want)
+		}
+	}
+}
+
+func TestOperationsShowsQueueAndPoolsToOperatorsOnly(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithCluster(ClusterState{KafkaGB: 100, KafkaUsedGB: 70})
+	if _, err := s.Submit(bg, devOf("acme"), kafkaSpec("acme", 0.0002)); err != nil { // about 0.5 GB x3
+		t.Fatal(err)
+	}
+	op := rbac.Principal{Subject: "ops", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformOperator}, Envs: rbac.AllEnvs}
+	o, err := s.Operations(bg, op)
+	if err != nil || o.Pending != 1 || len(o.Pools) != 1 || o.Pools[0].Resource != "kafka_gb" || o.Pools[0].UsedGB != 70 || o.Pools[0].Pct < 70 {
+		t.Fatalf("ops %+v err %v", o, err)
+	}
+	if _, err := s.Operations(bg, devOf("acme")); err == nil {
+		t.Fatal("a tenant developer must not see platform operations")
+	}
+	if err := s.Ready(bg); err != nil {
+		t.Fatalf("memory store is always ready: %v", err)
+	}
+}
+
+func TestQuotaLineCarriesALevel(t *testing.T) {
+	s := New(map[string]string{"acme": "B"}, time.Hour)
+	lines, err := s.QuotaUsage(bg, devOf("acme"))
+	if err != nil || lines[0].Level != LevelOK || lines[0].Pct != 0 {
+		t.Fatalf("%+v %v", lines, err)
+	}
+}

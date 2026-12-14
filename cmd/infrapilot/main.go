@@ -93,6 +93,30 @@ func verifyOnce(ctx context.Context, w *service.AuditWatcher, af service.AnchorF
 	}
 }
 
+// opsLoop exports queue and pool health as gauges every 15 seconds, so an
+// alert can fire on a stuck approval queue or a nearly full pool.
+func opsLoop(ctx context.Context, svc *service.Service, reg *metrics.Registry, log *slog.Logger) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		if o, err := svc.OpsSnapshot(ctx); err != nil {
+			log.Warn("ops snapshot failed", "err", err)
+		} else {
+			reg.SetGauge("infrapilot_requests_pending", float64(o.Pending))
+			reg.SetGauge("infrapilot_requests_approved_open", float64(o.Approved))
+			reg.SetGauge("infrapilot_oldest_pending_seconds", o.OldestPendingSeconds)
+			for _, p := range o.Pools {
+				reg.SetGauge("infrapilot_pool_"+p.Resource+"_utilization_ratio", p.Pct/100)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
@@ -185,6 +209,7 @@ func run(log *slog.Logger) error {
 	mux.Handle("GET /metrics", reg.Handler())
 	metSrv := &http.Server{Addr: env("METRICS_ADDR", "127.0.0.1:9090"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
+	go opsLoop(ctx, svc, reg, log)
 	go verifyLoop(ctx, svc, reg, log, os.Getenv("AUDIT_ANCHOR_FILE"))
 
 	errc := make(chan error, 2)

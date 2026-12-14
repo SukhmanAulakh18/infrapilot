@@ -194,6 +194,8 @@ type QuotaLine struct {
 	Resource string  `json:"resource"`
 	QuotaGB  float64 `json:"quota_gb"`
 	UsedGB   float64 `json:"used_gb"`
+	Pct      float64 `json:"used_pct"`
+	Level    string  `json:"level"`
 }
 
 // QuotaUsage is the caller's team's reserved storage in each pool (pending and
@@ -229,7 +231,12 @@ func (s *Service) QuotaUsage(ctx context.Context, p rbac.Principal) ([]QuotaLine
 	q := s.lim.Tiers[tier].Quota
 	out := []QuotaLine{}
 	for _, k := range []resKind{kafkaRes, esRes, redisRes} {
-		out = append(out, QuotaLine{Resource: string(k), QuotaGB: quotaOf(q, k), UsedGB: round1(used[k])})
+		qg := quotaOf(q, k)
+		l := QuotaLine{Resource: string(k), QuotaGB: qg, UsedGB: round1(used[k]), Level: levelFor(used[k], qg)}
+		if qg > 0 {
+			l.Pct = round1(100 * used[k] / qg)
+		}
+		out = append(out, l)
 	}
 	return out, nil
 }

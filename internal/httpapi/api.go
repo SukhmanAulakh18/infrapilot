@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,6 +40,16 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 	a := &API{svc: svc, ver: v, rl: rl, rev: rev}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := a.svc.Ready(ctx); err != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /v1/ops", a.authed(a.ops))
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
 	mux.HandleFunc("GET /v1/me", a.authed(a.me))
 	mux.HandleFunc("GET /v1/quota", a.authed(a.quota))
@@ -160,6 +171,7 @@ type meOut struct {
 	Tenant       string   `json:"tenant,omitempty"`
 	Envs         []string `json:"envs,omitempty"`
 	CanReadAudit bool     `json:"can_read_audit"`
+	CanViewOps   bool     `json:"can_view_ops"`
 	CanRevoke    bool     `json:"can_revoke_tokens"`
 }
 
@@ -168,6 +180,7 @@ type meOut struct {
 func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
 	o := meOut{Subject: p.Subject, Kind: string(p.Kind), Tenant: p.TenantID,
 		CanReadAudit: rbac.Authorize(p, rbac.ReadAudit, "", "") == nil,
+		CanViewOps:   rbac.Authorize(p, rbac.ViewCapacity, "", "") == nil,
 		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil}
 	for _, r := range p.Roles {
 		o.Roles = append(o.Roles, string(r))
@@ -238,6 +251,16 @@ func (a *API) quota(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusOK, q)
+}
+
+// ops is the operator's at-a-glance view: queue and pool health.
+func (a *API) ops(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	o, err := a.svc.Operations(r.Context(), p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, o)
 }
 
 type historyView struct {

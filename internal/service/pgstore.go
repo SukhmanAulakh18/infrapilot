@@ -402,3 +402,6 @@ func (s *PGStore) ListRevocations(ctx context.Context) ([]revoke.Entry, error) {
 	}
 	return out, rows.Err()
 }
+
+// Ping checks that the database answers.
+func (s *PGStore) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
