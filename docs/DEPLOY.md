@@ -95,14 +95,27 @@ copies identical to `deploy/prometheus/alerts.yml` and `grafana-dashboard.json`.
 by a label other than `release: prometheus`, change it in the two files. See [OPERATIONS.md](OPERATIONS.md) for what each alert means.
 
 Read the comments at the top of each manifest for the secret names and keys. You supply Postgres and
-Redis (a managed service, or an operator such as CloudNativePG). Checked on a throwaway kind cluster (Kubernetes 1.37, Apple Silicon): `kubectl apply -k deploy/k8s` was accepted under
-the restricted Pod Security profile; both Deployments became ready; a Redis namespace request went from submit to
-approve to applied (one reconciler became leader with a fencing token, the key appeared in Redis); and
-`kubectl apply -k deploy/k8s/observability` was accepted against the Prometheus Operator CRDs. Not checked: Kafka and
-Elasticsearch backends, a running Prometheus Operator, ingress, and network policies under a CNI that enforces them.
-That test used locally built arm64 images, because the releases up to v0.3.13 were amd64 only and the arm64 node
-refused them (`no match for platform in manifest`). v0.3.14 fixes that; the signed v0.3.14 images have not been
-re-run on a cluster.
+Redis (a managed service, or an operator such as CloudNativePG). Create the teams in Postgres the way
+`deploy/compose/init.sh` does (`INSERT INTO tenants(id, tier) ...`, or the `infrapilot-tenant` tool); until a team exists every request for it answers 404.
+
+**What a real cluster run showed (v0.3.25, the signed release images).** Checked on a throwaway kind cluster
+(Kubernetes 1.37, one node, Apple Silicon), with a Postgres and a Redis Deployment in a `data` namespace:
+
+- `kubectl apply -k deploy/k8s` was accepted under the restricted Pod Security profile; both Deployments
+  (two API pods, two reconcilers) became ready, and the readiness probes passed once the processes were up.
+- `scripts/walkthrough.sh` with `KUBE_CONTEXT=kind-... BASE=...` (through a port-forward) went from a forged token
+  (401) and a policy denial, through tenant isolation, nobody approving their own request, approval, and the Redis
+  record appearing in the cluster's Redis, to the two-human prod rule and a verified audit chain.
+- **Leader election and fencing:** one reconciler became leader with fencing token 1. Deleting that pod made the
+  other become leader with token 2 within about 45 seconds.
+- **Network policies:** a pod in another namespace could not reach the API. With every policy deleted (the control) it
+  could, and with the policies reapplied it could not again. kind's default network plugin enforced them.
+
+What was **not** checked: Kafka and Elasticsearch in the cluster (those requests would end as `apply_failed`, since
+the reconciler's endpoints point at services that were not installed), a running Prometheus Operator, ingress, a
+multi-node cluster, load, and any cloud. The test used the release images' arm64 content re-tagged
+(`infrapilot-local/...`) and loaded into the node, because the manifests pin digests of the multi-arch index, which
+`kind load` cannot import; so the pinned digests themselves were not exercised on a cluster.
 
 ## A cloud, later
 

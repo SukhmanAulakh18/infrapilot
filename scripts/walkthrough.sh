@@ -4,6 +4,9 @@
 # in-memory server), this talks to the Compose stack from deploy/compose/init.sh.
 #   scripts/walkthrough.sh                       # against http://127.0.0.1:8085
 #   BASE=http://host:port scripts/walkthrough.sh
+#   KUBE_CONTEXT=kind-infrapilot-test BASE=http://127.0.0.1:18080 scripts/walkthrough.sh
+#       the same walk against a Kubernetes install: Redis lives in deploy/k8s's `data` namespace
+#       (Deployment "redis" whose password is in $RP), so the apply check reads it there.
 # Approved requests are never released (there is no retire step yet), so each run keeps a little
 # of the demo team's quota for ever: it asks for 0.05 GB of Redis each time to make that last.
 # It creates real requests (a Redis namespace record, and with BACKENDS=1 a Kafka topic
@@ -69,13 +72,19 @@ r=$(call "$AGENT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 403 ] && 
 step "6. A human approves; the leader-elected reconciler applies it"
 r=$(call "$PAT" POST "/v1/requests/$ID/approve"); [ "$(code "$r")" = 200 ] && ok "pat approved: $(body "$r" | jget status)" || bad "approve $r"
 say "waiting for the reconciler (every 15s)..."
-RC=$(cid redis)
+if [ -n "${KUBE_CONTEXT:-}" ]; then
+  redis_has() { kubectl --context "$KUBE_CONTEXT" -n data exec deploy/redis -- sh -c "redis-cli -a \"\$RP\" --no-auth-warning exists '$1'" 2>/dev/null; }
+  RC=kube
+else
+  RC=$(cid redis)
+  redis_has() { docker exec -e K="$1" "$RC" sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning exists "$K"' 2>/dev/null; }
+fi
 if [ -z "$RC" ]; then
   say "SKIPPED: no local Redis container to look in, so the apply is not confirmed (the request history below shows what the API knows)"
 else
   applied=""
   for _ in $(seq 1 12); do
-    n=$(docker exec -e K="ph:ns:acme:acme:demo$STAMP" "$RC" sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning exists "$K"' 2>/dev/null)
+    n=$(redis_has "ph:ns:acme:acme:demo$STAMP")
     [ "$n" = 1 ] && { applied=1; break; }; sleep 5; done
   [ -n "$applied" ] && ok "the namespace record now exists in Redis" || bad "the approved namespace never appeared in Redis: the reconciler did not apply it"
 fi
@@ -105,7 +114,7 @@ r=$(call "$OLGA" GET /v1/ops); [ "$(code "$r")" = 200 ] && ok "operations: $(bod
 r=$(call "$DANA" GET /v1/quota); [ "$(code "$r")" = 200 ] && ok "quota: $(body "$r" | head -c 150)" || bad "quota $r"
 
 step "11. Kafka and Elasticsearch: approved requests become real infrastructure"
-KC=$(cid kafka); EC=$(cid elasticsearch)
+if [ -n "${KUBE_CONTEXT:-}" ]; then KC=""; EC=""; else KC=$(cid kafka); EC=$(cid elasticsearch); fi
 if [ -n "$KC" ] && [ -n "$EC" ]; then
   TOPIC="acme.walk$STAMP.events"; INDEX="acme-walk$STAMP"
   KSPEC="{\"type\":\"kafka_topic\",\"tenant\":\"acme\",\"env\":\"dev\",\"name\":\"$TOPIC\",\"partitions\":3,\"replication_factor\":1,\"min_isr\":1,\"retention_days\":3,\"cleanup_policy\":\"delete\"}"
