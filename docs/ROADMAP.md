@@ -17,7 +17,6 @@ What is done, and what is deliberately later. Nothing here is promised by date.
 ## Next (small, no new dependencies)
 
 - A browser redirect login in the console (OIDC authorization code with PKCE), so people do not paste tokens.
-- Multi-architecture images (amd64 and arm64). Today's releases are amd64 only, so Apple Silicon needs emulation and ARM servers cannot run them.
 - A tenant admin API, so tenants and tiers can be managed without `infrapilot-tenant` and database access.
 - Tracing across API, reconciler and backends (OpenTelemetry), using the request ID already in place.
 - A load test and a fuzz target for the request decoder and the policy engine.

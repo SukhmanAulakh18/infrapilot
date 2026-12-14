@@ -21,9 +21,10 @@ Every release publishes two images to GitHub's container registry, signed and at
 
 Both are small distroless images that run as a non-root user with a read-only filesystem.
 
-**Architecture:** the published images are `linux/amd64` only. On an Apple Silicon Mac, Docker Desktop runs them
-through emulation (the Compose file sets `platform: linux/amd64` for this). ARM servers (for example AWS Graviton)
-need a multi-architecture release, which is on the [roadmap](ROADMAP.md).
+**Architecture:** from v0.3.14 each image is one multi-architecture manifest (`linux/amd64` and `linux/arm64`), so
+Apple Silicon and ARM servers (for example AWS Graviton) pull the native build. The pinned digest is the manifest list.
+Releases before v0.3.14 are amd64 only. The arm64 image is cross-compiled and was checked to start on a real arm64
+Kubernetes node (see below).
 
 ## Docker Compose
 
@@ -93,9 +94,9 @@ the restricted Pod Security profile; both Deployments became ready; a Redis name
 approve to applied (one reconciler became leader with a fencing token, the key appeared in Redis); and
 `kubectl apply -k deploy/k8s/observability` was accepted against the Prometheus Operator CRDs. Not checked: Kafka and
 Elasticsearch backends, a running Prometheus Operator, ingress, and network policies under a CNI that enforces them.
-That test also found that the released images are `linux/amd64` only, so an arm64 node cannot pull them
-(`no match for platform in manifest`). For that run I built arm64 images locally; multi-architecture releases
-are on the [roadmap](ROADMAP.md).
+That test used locally built arm64 images, because the releases up to v0.3.13 were amd64 only and the arm64 node
+refused them (`no match for platform in manifest`). v0.3.14 fixes that; the signed v0.3.14 images have not been
+re-run on a cluster.
 
 ## A cloud, later
 
