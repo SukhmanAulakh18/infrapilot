@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,6 +152,14 @@ func (a *Assistant) base() string {
 		return strings.TrimRight(a.BaseURL, "/")
 	}
 	return DefaultBaseURL
+}
+
+// Host is where questions are sent, for the start-up log: only the host, never a path or a login in the URL.
+func (a *Assistant) Host() string {
+	if u, err := url.Parse(a.base()); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return "the configured model service"
 }
 
 func (a *Assistant) client() *http.Client {

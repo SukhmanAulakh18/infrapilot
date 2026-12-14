@@ -196,7 +196,7 @@ Configuration is environment only. Secrets are never flags.
 | `ES_URL`, `ES_API_KEY` | reconciler | Elasticsearch endpoint and optional API key. |
 | `RECONCILE_INTERVAL`, `INSTANCE_ID` | reconciler | Default `15s` and `hostname-pid`. |
 | `INFRAPILOT_APPROVAL_WINDOW` | API, MCP server | How long a request may wait for its approvals, as a Go duration (`24h`). Default `1h`, allowed 5 minutes to 7 days. Set the same value on both. |
-| `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_DAILY_LIMIT`, `ANTHROPIC_BASE_URL` | API | Turn on the console assistant and choose its model (default `claude-sonnet-5-5`). Unset: off. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
+| `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_DAILY_LIMIT`, `ANTHROPIC_BASE_URL` | API | Turn on the console assistant and choose its model (default `claude-sonnet-5-5`); a free local model through Ollama works too (in Compose the key and URL are `ASSISTANT_API_KEY` and `ASSISTANT_BASE_URL`). Unset: off. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
 | `FULL_SWEEP_EVERY` | reconciler | Default `20`. Every Nth pass checks that each approved resource still exists and has not drifted; the passes in between only create new ones. So a deleted or drifted resource is noticed within `20 × 15s`, about 5 minutes. |
 
 ## Architecture
@@ -247,7 +247,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 297 unit test results (including subtests) and 36 integration tests across
+Current counts: 298 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

@@ -274,3 +274,15 @@ func TestADailyLimitFromTheEnvironmentAndTheDefault(t *testing.T) {
 		t.Fatal("the default limit is a real limit")
 	}
 }
+
+func TestTheHostInTheLogNeverCarriesALoginOrAPath(t *testing.T) {
+	for base, want := range map[string]string{
+		"":                                    "api.anthropic.com",
+		"http://host.docker.internal:11434":   "host.docker.internal:11434",
+		"https://user:secret@gw.example/v1/x": "gw.example",
+	} {
+		if got := (&Assistant{BaseURL: base}).Host(); got != want {
+			t.Errorf("%q: %q, want %q", base, got, want)
+		}
+	}
+}

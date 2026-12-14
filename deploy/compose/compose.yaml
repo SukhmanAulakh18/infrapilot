@@ -52,9 +52,14 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       INFRAPILOT_PUBLIC_KEY: ${INFRAPILOT_PUBLIC_KEY:?run deploy/compose/init.sh first}
       LIMITS_FILE: /etc/infrapilot/limits.json
-      # Empty: the console assistant is off. Put ANTHROPIC_API_KEY=... in .env to turn it on (docs/ASSISTANT.md).
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Empty: the console assistant is off. Put ASSISTANT_API_KEY=... in .env to turn it on (docs/ASSISTANT.md).
+      # These two are named differently from the API's own variables on purpose: a shell that happens to
+      # export ANTHROPIC_API_KEY or ANTHROPIC_BASE_URL would otherwise override .env and leak into the container.
+      ANTHROPIC_API_KEY: ${ASSISTANT_API_KEY:-}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      # Empty means Anthropic's API. For a free local model (Ollama): ASSISTANT_BASE_URL=http://host.docker.internal:11434,
+      # ASSISTANT_API_KEY=ollama, ASSISTANT_MODEL=qwen2.5:7b.
+      ANTHROPIC_BASE_URL: ${ASSISTANT_BASE_URL:-}
       LISTEN_ADDR: 0.0.0.0:8080
       METRICS_ADDR: 0.0.0.0:9090
     volumes: ["./limits.json:/etc/infrapilot/limits.json:ro"]

@@ -33,12 +33,35 @@ This is built into the code, not promised in a prompt:
 
 ## Turn it on
 
+In Compose the two settings are called `ASSISTANT_API_KEY` and `ASSISTANT_BASE_URL` (the API container still sees them as `ANTHROPIC_API_KEY` and
+`ANTHROPIC_BASE_URL`). They are named differently on purpose: Compose lets a variable exported in your shell override `.env`, so a shell that
+happens to export a real `ANTHROPIC_API_KEY` would otherwise be copied into the container without you asking.
+
 Compose: add the key to `deploy/compose/.env` and recreate the API.
 
 ```bash
-echo 'ANTHROPIC_API_KEY=sk-ant-...' >> deploy/compose/.env
+echo 'ASSISTANT_API_KEY=sk-ant-...' >> deploy/compose/.env
 docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env up -d api
 ```
+
+### Free and open source: a local model with Ollama
+
+[Ollama](https://ollama.com) (MIT licence) runs open models on your own machine and speaks the same message format, tool calls
+included, so no key and no money are involved and nothing leaves your computer.
+
+```bash
+brew install ollama && ollama pull qwen2.5:7b   # about 4.7 GB; any model that supports tools will do
+ollama serve                                    # or: brew services start ollama
+printf 'ASSISTANT_API_KEY=ollama\nASSISTANT_BASE_URL=http://host.docker.internal:11434\nASSISTANT_MODEL=qwen2.5:7b\n' >> deploy/compose/.env
+cd deploy/compose && bash init.sh   # keeps your data and secrets, recreates the API with the new settings
+```
+
+What a real run on a 16 GB Apple Silicon laptop showed (`qwen2.5:7b`, Compose stack running beside it): a plain-words
+Redis request produced a draft. The first draft left off the `acme:` team prefix and the platform's own policy refused it
+(`redis_naming`); the model read that, fixed the name, and the second draft passed. "How much quota is left?" matched the
+numbers from `GET /v1/quota` exactly. Answers took several seconds to about a minute, mostly while the model loaded. A 7B
+model makes more mistakes than a hosted one, which is why the design never trusts the model: the platform checks every draft,
+and a person reviews and submits it. Not tested: other models, many people at once, long conversations.
 
 Kubernetes: add `anthropic-api-key` to the `infrapilot-secrets` Secret (the Deployment reads it as optional), and allow egress
 to `api.anthropic.com` on 443 for the `app: infrapilot` pods. The default NetworkPolicy blocks all internet egress on purpose,
@@ -46,10 +69,10 @@ so this is a rule you add knowingly.
 
 | Variable | Meaning |
 |---|---|
-| `ANTHROPIC_API_KEY` | The key. Unset or blank turns the assistant off (`POST /v1/assistant` answers 503 and `GET /v1/me` says `"assistant": false`). Read by the API only; never sent to a browser, never logged, never in the prompt. |
+| `ANTHROPIC_API_KEY` (Compose: `ASSISTANT_API_KEY`) | The key. Unset or blank turns the assistant off (`POST /v1/assistant` answers 503 and `GET /v1/me` says `"assistant": false`). Read by the API only; never sent to a browser, never logged, never in the prompt. |
 | `ASSISTANT_MODEL` | The model name. Default `claude-sonnet-5-5`. |
 | `ASSISTANT_DAILY_LIMIT` | Model calls allowed per UTC day in each API process. Default 500. |
-| `ANTHROPIC_BASE_URL` | Point at a gateway or a test double instead of `https://api.anthropic.com`. |
+| `ANTHROPIC_BASE_URL` (Compose: `ASSISTANT_BASE_URL`) | Point at a gateway or a test double instead of `https://api.anthropic.com`. |
 
 Metrics (on the API's metrics port): `infrapilot_assistant_model_calls_total` and `infrapilot_assistant_refused_total` (calls the
 daily cap turned away). Both start at 0, so a graph or an alert on them works before the first use.

@@ -223,7 +223,7 @@ func run(log *slog.Logger) error {
 		reg.Seed("infrapilot_assistant_model_calls_total", "infrapilot_assistant_refused_total") // visible at 0 before the first use
 		asst.OnCall = func() { reg.Add("infrapilot_assistant_model_calls_total", 1) }
 		asst.OnRefused = func() { reg.Add("infrapilot_assistant_refused_total", 1) }
-		log.Info("assistant enabled", "model", asst.UsedModel(), "note", "questions and request text go to the Anthropic API")
+		log.Info("assistant enabled", "model", asst.UsedModel(), "sends_to", asst.Host(), "note", "questions and request text go to that host")
 	}
 	root.Handle("/", httpapi.NewFull(svc, v, rl, revs, asst))
 	if os.Getenv("CONSOLE") != "off" {
