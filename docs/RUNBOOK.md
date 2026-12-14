@@ -98,6 +98,17 @@ oldest-pending and pool gauges are frozen at old values and the approval and poo
 2. Look at the API log for `ops snapshot failed` and its error.
 3. It clears by itself on the next successful read (every 15 seconds).
 
+## reconciler-failing
+The leader could not check, apply or repair some approved requests for ten minutes
+(`infrapilot_reconciler_failed_requests` is above 0). Passes still complete, so the leadership and last-pass alerts stay quiet.
+1. Read the reconciler log for `could not reconcile some requests`: it gives the count and the first ids.
+2. The usual cause is a backend that cannot be reached (Kafka brokers, Elasticsearch, Redis): check it and the network path
+   and credentials from the reconciler pod.
+3. A drift check that errors on every pass (for example Elasticsearch answers in a shape the backend does not expect) also
+   counts here. The request is then listed with its id, and no drift is reported for it until the check works.
+4. It clears on the first pass where every request is handled. A request that fails 5 applies in a row becomes a dead letter
+   and has its own alert.
+
 ## pool-nearly-full
 A shared pool (Kafka, Elasticsearch or Redis) is above 80% counting what pending requests would reserve.
 Above the watermark (85% by default) new requests that need that pool are refused.

@@ -132,6 +132,7 @@ func run(log *slog.Logger) error {
 	reg.Seed("infrapilot_reconciler_passes_total", "infrapilot_reconciler_pass_errors_total", "infrapilot_reconciler_applied_total",
 		"infrapilot_reconciler_repaired_total", "infrapilot_reconciler_dead_letters_total", "infrapilot_reconciler_fenced_total")
 	reg.SetGauge("infrapilot_reconciler_leader", 0)
+	reg.SetGauge("infrapilot_reconciler_failed_requests", 0)
 	obs := &runner.Observer{
 		Role: func(l bool) {
 			v := 0.0
@@ -139,25 +140,11 @@ func run(log *slog.Logger) error {
 				v = 1
 			}
 			reg.SetGauge("infrapilot_reconciler_leader", v)
+			if !l { // a standby has nothing failing; do not leave the last leader's value behind
+				reg.SetGauge("infrapilot_reconciler_failed_requests", 0)
+			}
 		},
-		Pass: func(r reconciler.Result, err error) {
-			reg.Add("infrapilot_reconciler_passes_total", 1)
-			if err != nil {
-				reg.Add("infrapilot_reconciler_pass_errors_total", 1)
-			}
-			reg.Add("infrapilot_reconciler_applied_total", uint64(len(r.Applied)))
-			reg.Add("infrapilot_reconciler_repaired_total", uint64(len(r.Repaired)))
-			reg.Add("infrapilot_reconciler_dead_letters_total", uint64(len(r.Dead)))
-			if r.Fenced {
-				reg.Add("infrapilot_reconciler_fenced_total", 1)
-			}
-			// State, not events: how many approved resources differ from their approval right now.
-			// Only a full pass sees every resource; the gauge keeps its value between them.
-			if r.Full {
-				reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
-			}
-			reg.SetGauge("infrapilot_reconciler_last_pass_timestamp_seconds", float64(time.Now().Unix()))
-		},
+		Pass: func(r reconciler.Result, err error) { recordPass(reg, r, err) },
 	}
 	hmux := http.NewServeMux()
 	hmux.Handle("/healthz", hb.Handler(4*interval+time.Minute))
@@ -186,4 +173,27 @@ func envOr(k, d string) string {
 		return v
 	}
 	return d
+}
+
+// recordPass turns one pass result into metrics.
+func recordPass(reg *metrics.Registry, r reconciler.Result, err error) {
+	reg.Add("infrapilot_reconciler_passes_total", 1)
+	if err != nil {
+		reg.Add("infrapilot_reconciler_pass_errors_total", 1)
+	}
+	// Requests the pass could not check, apply or repair (a backend is unreachable):
+	// the pass itself still completes, so this is the only signal of it.
+	reg.SetGauge("infrapilot_reconciler_failed_requests", float64(len(r.Failed)))
+	reg.Add("infrapilot_reconciler_applied_total", uint64(len(r.Applied)))
+	reg.Add("infrapilot_reconciler_repaired_total", uint64(len(r.Repaired)))
+	reg.Add("infrapilot_reconciler_dead_letters_total", uint64(len(r.Dead)))
+	if r.Fenced {
+		reg.Add("infrapilot_reconciler_fenced_total", 1)
+	}
+	// State, not events: how many approved resources differ from their approval right now.
+	// Only a full pass sees every resource; the gauge keeps its value between them.
+	if r.Full {
+		reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
+	}
+	reg.SetGauge("infrapilot_reconciler_last_pass_timestamp_seconds", float64(time.Now().Unix()))
 }

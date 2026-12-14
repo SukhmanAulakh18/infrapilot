@@ -110,10 +110,13 @@ type Result struct {
 	Existing int
 	Drifted  []Drifted
 	Repaired []string
-	Failed   []string
-	Dead     []Dead
-	Fenced   bool // this instance was superseded and stopped
-	Full     bool // every resource was checked this pass, so Drifted is the complete list
+	// Failed names the requests this pass could not check, apply or repair (backend
+	// unreachable, a broken drift check). The runner logs them and the reconciler
+	// exports their count; nothing here is fatal to the pass.
+	Failed []string
+	Dead   []Dead
+	Fenced bool // this instance was superseded and stopped
+	Full   bool // every resource was checked this pass, so Drifted is the complete list
 }
 
 type Reconciler struct {
@@ -177,7 +180,11 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			r.known[d.ID] = true
 			res.Existing++
 			if dd, ok := r.Be.(DriftDetector); ok {
-				if diffs, err := dd.Drift(ctx, d); err == nil && len(diffs) > 0 {
+				diffs, err := dd.Drift(ctx, d)
+				switch {
+				case err != nil: // not "no drift": the check itself is broken, and that must show
+					res.Failed = append(res.Failed, d.ID)
+				case len(diffs) > 0:
 					res.Drifted = append(res.Drifted, Drifted{ID: d.ID, Diffs: diffs})
 				}
 			}

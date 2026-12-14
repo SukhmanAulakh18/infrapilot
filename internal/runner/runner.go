@@ -109,6 +109,13 @@ func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *r
 			if err != nil {
 				log.Error("pass failed", "err", err)
 			}
+			if n := len(res.Failed); n > 0 {
+				ids := res.Failed
+				if len(ids) > 10 {
+					ids = ids[:10]
+				}
+				log.Warn("could not reconcile some requests; will retry next pass", "count", n, "first", ids)
+			}
 			for _, d := range res.Dead {
 				log.Error("DEAD LETTER: needs a human", "request", d.ID, "reason", d.Reason)
 			}

@@ -29,6 +29,7 @@ jobs:
       packages: write      # push to GHCR
       id-token: write      # keyless signing (OIDC)
       attestations: write  # provenance
+      actions: read        # read the CI result of the tagged commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +38,22 @@ jobs:
         run: |
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main; refusing to publish"; exit 1; }
+      - name: CI must have passed on this commit
+        # Tests are not repeated here, so a tag on a red or unfinished commit would
+        # otherwise publish signed images nobody tested. Waits up to 25 minutes for CI.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 75); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq '[.workflow_runs[] | {status, conclusion}]')
+            ok=$(echo "$runs" | jq '[.[] | select(.conclusion=="success")] | length')
+            bad=$(echo "$runs" | jq '[.[] | select(.status=="completed" and .conclusion!="success")] | length')
+            open=$(echo "$runs" | jq '[.[] | select(.status!="completed")] | length')
+            if [ "$ok" -gt 0 ]; then echo "CI passed on $GITHUB_SHA"; exit 0; fi
+            if [ "$bad" -gt 0 ] && [ "$open" -eq 0 ]; then echo "::error::CI did not pass on $GITHUB_SHA; refusing to publish"; exit 1; fi
+            sleep 20
+          done
+          echo "::error::CI did not finish for $GITHUB_SHA within 25 minutes; refusing to publish"; exit 1
       - name: Settings
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"   # GHCR names are lowercase

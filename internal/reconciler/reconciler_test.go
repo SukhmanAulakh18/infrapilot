@@ -281,3 +281,36 @@ func TestDeadLetterIsRecordedOnceThroughTheSource(t *testing.T) {
 		t.Fatalf("recorded: %v", s.dead)
 	}
 }
+
+// A backend that cannot be reached must show up in the pass result, so the runner
+// can log it and the reconciler can export it. Before, it left no trace at all.
+type unreachable struct{ *fake }
+
+func (unreachable) Has(context.Context, Desired) (bool, error) {
+	return false, errors.New("brokers unreachable")
+}
+
+func TestUnreachableBackendIsReportedAsFailed(t *testing.T) {
+	s := &src{ds: []Desired{{ID: "a", Spec: good("acme.orders.a")}, {ID: "b", Spec: good("acme.orders.b")}}}
+	r := New(s, unreachable{newFake()}, 1, 3)
+	res, err := r.Pass(ctx)
+	if err != nil || len(res.Failed) != 2 {
+		t.Fatalf("both requests must be reported as failed, got %+v %v", res.Failed, err)
+	}
+}
+
+type brokenDrift struct{ *fake }
+
+func (brokenDrift) Drift(context.Context, Desired) ([]string, error) {
+	return nil, errors.New("unexpected template response")
+}
+
+func TestABrokenDriftCheckIsReportedNotSilentlyIgnored(t *testing.T) {
+	be := brokenDrift{newFake()}
+	be.res["a"] = true
+	s := &src{ds: []Desired{{ID: "a", Spec: good("acme.orders.a")}}}
+	res, _ := New(s, be, 1, 3).Pass(ctx)
+	if len(res.Failed) != 1 || len(res.Drifted) != 0 {
+		t.Fatalf("a drift check that errors must count as failed: failed %v drifted %v", res.Failed, res.Drifted)
+	}
+}

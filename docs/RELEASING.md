@@ -16,6 +16,8 @@ that reason). Always deploy by digest, never by tag.
 ## What a release does
 
 1. Refuses to continue unless the tagged commit is reachable from `main`.
+   Then waits (up to 25 minutes) for the `ci` run on that exact commit and refuses unless it passed, because the release
+   does not repeat the tests. Tag after CI is green, or the release job simply waits for it.
 2. Builds both images from the `Dockerfile` (`CMD` selects the binary), each in its own job.
 3. Runs the same Trivy gate as CI. HIGH or CRITICAL vulnerabilities that have a fix fail the
    release before anything is pushed.

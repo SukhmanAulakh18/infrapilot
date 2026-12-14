@@ -38,6 +38,7 @@ because they reserve room.
 | `infrapilot_pool_<kind>_gb_utilization_ratio` | used plus held by open requests, over capacity, 0 to 1 |
 | `infrapilot_audit_chain_ok` | 1 while the audit hash chain verifies |
 | `infrapilot_reconciler_*` | leader, passes, applies, repairs, dead letters, drift |
+| `infrapilot_reconciler_failed_requests` | approved requests the leader could not check, apply or repair in its last pass (0 on a standby) |
 
 Queue and pool gauges are refreshed every 15 seconds.
 
