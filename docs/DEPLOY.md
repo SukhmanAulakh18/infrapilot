@@ -50,7 +50,7 @@ http://127.0.0.1:8080/console/ and paste a token.
   travel in clear text over plain HTTP, so put HTTPS in front first (a reverse proxy such as Caddy or nginx).
 - **What the reconciler can apply:** Redis namespaces, registered in the Redis in this Compose file (a record, not credentials; see [APPLIED.md](APPLIED.md)). Kafka and
   Elasticsearch need `KAFKA_BROKERS` and `ES_URL` on the reconciler; without them those requests are
-  dead-lettered and the audit log says so.
+  marked `apply_failed` (nothing is created, no quota is held) and the audit log says so; fix the setting and submit again.
 - **Monitoring:** `MONITORING=1 deploy/compose/init.sh` also starts Prometheus, Alertmanager and Grafana
   (images pinned by digest, bound like the API). Grafana is at http://127.0.0.1:3030 (user `admin`, the password
   is `GRAFANA_PASSWORD` in `.env`) with the InfraPilot dashboard already loaded; Prometheus is on 9095 and

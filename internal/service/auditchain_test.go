@@ -201,19 +201,55 @@ func TestAuditWatcherIsQuietAndIncremental(t *testing.T) {
 	}
 }
 
-func TestApprovedSourceRecordsADeadLetterInTheAudit(t *testing.T) {
-	s := New(map[string]string{"acme": "B"}, time.Hour)
+func TestADeadLetterFailsTheRequestAndIsRecordedOnce(t *testing.T) {
+	s := New(map[string]string{"acme": "A"}, time.Hour).WithCluster(ClusterState{KafkaGB: 1000})
+	dana := actor("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pat := actor("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	sp := kafkaSpec("acme", 0.3) // ~532 GB of the 850 GB that fit
+	sp.Env = policy.Dev
+	r, err := s.Submit(bg, dana, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(bg, pat, r.ID); err != nil {
+		t.Fatal(err)
+	}
 	rec, ok := s.ApprovedSource().(interface {
 		DeadLetter(context.Context, string, string) error
 	})
 	if !ok {
 		t.Fatal("ApprovedSource must record dead letters")
 	}
-	if err := rec.DeadLetter(bg, "req-0007", "gave up after 5 attempts: broker unreachable"); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 3; i++ { // a new leader reports it again: nothing more may change or be written
+		if err := rec.DeadLetter(bg, r.ID, "gave up after 5 attempts: broker unreachable"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.Status(bg, dana, r.ID); got.Status != ApplyFailed {
+		t.Fatalf("status %s, want apply_failed", got.Status)
+	}
+	if ds, _ := s.ApprovedSource().Approved(bg); len(ds) != 0 {
+		t.Fatalf("a failed request must not be handed to the reconciler again: %+v", ds)
 	}
 	es, _ := s.store.ListAuditAfter(bg, 0, 0)
-	if len(es) != 1 || es[0].Action != "dead_letter" || es[0].RequestID != "req-0007" || es[0].Outcome != "deny" {
-		t.Fatalf("%+v", es)
+	n := 0
+	for _, e := range es {
+		if e.Action == "dead_letter" {
+			n++
+			if e.RequestID != r.ID || e.Outcome != "deny" || e.Actor != "system:reconciler" {
+				t.Fatalf("%+v", e)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d dead_letter entries, want exactly 1", n)
+	}
+	// the 532 GB it held is free again, and the very same name may be asked for again
+	if _, err := s.Submit(bg, dana, sp); err != nil {
+		t.Fatalf("a failed request must release its capacity and its name: %v", err)
+	}
+	// an unknown id is not an error for the reconciler
+	if err := rec.DeadLetter(bg, "req-9999", "x"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -72,3 +72,10 @@ the schema in this release, nothing is changed and no table lock is taken, so a 
 transaction. A database from an older release is migrated once, under a lock that gives up after 5 seconds: if the
 process exits at start with a lock timeout, another session is holding a lock on `requests` or `audit`; find it with
 `SELECT * FROM pg_stat_activity WHERE state <> 'idle'` and let it finish, then the restart succeeds.
+
+## Requests that could not be applied
+
+When the reconciler gives up on an approved request (the backend rejected it five times, or the policy re-check failed), the
+request becomes `apply_failed`: the requester sees it in the console and the history, nothing was created, its quota and
+capacity are released, and no later leader retries it. Fix the cause (see the dead-letter section of `docs/RUNBOOK.md`) and
+submit a corrected request.

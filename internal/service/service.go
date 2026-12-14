@@ -29,6 +29,10 @@ const (
 	// Declined: an approver said no, or the requester withdrew it. It holds no quota
 	// and is never applied.
 	Declined Status = "declined"
+	// ApplyFailed: approved, but the reconciler gave up creating it (the backend rejected
+	// the spec, or is not configured). Nothing was created; it holds no quota and is not
+	// retried, so the requester sees the failure and can submit a corrected request.
+	ApplyFailed Status = "apply_failed"
 	// Repair requests only: Repaired once the reconciler has corrected the live
 	// resource, RepairFailed if it could not (the reason is in the audit log).
 	Repaired     Status = "repaired"

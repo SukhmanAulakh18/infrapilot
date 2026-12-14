@@ -55,14 +55,14 @@ Fencing tokens make this safe: a stale leader's writes are rejected and it stand
 Redis for failovers; restart the reconciler Deployment to force a clean election.
 
 ## dead-letter
-A request failed `MaxAttempts` (5) times and was set aside; it will not retry until the leader restarts.
-1. `GET /v1/audit` shows a `dead_letter` entry (actor `system:reconciler`) with the request id and reason; the
-   logs have it too: `kubectl logs -l app=infrapilot-reconciler | grep "DEAD LETTER"`. A new leader forgets and
-   retries, so a request can get one entry per leader change.
+A request failed `MaxAttempts` (5) times, or failed the policy re-check, and the reconciler gave up on it. The request
+is now `apply_failed`: nothing was created, it holds no quota, and it is not retried (a new leader does not retry it).
+1. `GET /v1/audit` shows a `dead_letter` entry (actor `system:reconciler`) with the request id and reason, and the
+   request's history shows it too; the logs have it: `kubectl logs -l app=infrapilot-reconciler | grep "DEAD LETTER"`.
 2. Typical reasons: the backend rejected the spec (a policy that tightened since approval, a Kafka
    replication factor the cluster cannot hold), or the backend is not configured (`KAFKA_BROKERS` or
    `ES_URL` unset dead-letters those requests).
-3. Fix the cause, then restart the reconciler to retry, or submit a corrected request.
+3. Fix the cause, then submit a corrected request (the same name is free again). It needs its approvals again.
 
 ## unknown-tenant
 Every request for a tenant is refused as "unknown tenant" until the tenant exists in Postgres. Create it

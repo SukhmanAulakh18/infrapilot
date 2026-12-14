@@ -30,7 +30,11 @@ type Memory struct {
 	now   func() time.Time
 	mu    sync.Mutex
 	b     map[string]*bucket
+	swept time.Time
 }
+
+// sweepAbove is how many buckets may pile up before idle ones are dropped.
+const sweepAbove = 1024
 
 func NewMemory(ratePerSec, burst float64) *Memory {
 	return &Memory{rate: ratePerSec, burst: burst, now: time.Now, b: map[string]*bucket{}}
@@ -40,6 +44,7 @@ func (m *Memory) Allow(_ context.Context, key string, cost int) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
+	m.sweep(now)
 	b, ok := m.b[key]
 	if !ok {
 		b = &bucket{tokens: m.burst, last: now}
@@ -52,6 +57,21 @@ func (m *Memory) Allow(_ context.Context, key string, cost int) (bool, error) {
 	}
 	b.tokens -= float64(cost)
 	return true, nil
+}
+
+// sweep drops buckets that have refilled completely: a fresh bucket is the same thing,
+// so nothing is lost, and the map no longer grows with every key ever seen. It runs
+// at most once a minute and only when there are many buckets.
+func (m *Memory) sweep(now time.Time) {
+	if len(m.b) < sweepAbove || now.Sub(m.swept) < time.Minute {
+		return
+	}
+	m.swept = now
+	for k, b := range m.b {
+		if b.tokens+now.Sub(b.last).Seconds()*m.rate >= m.burst {
+			delete(m.b, k)
+		}
+	}
 }
 
 // ---- Redis -------------------------------------------------------------

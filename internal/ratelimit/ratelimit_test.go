@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +87,36 @@ func TestScriptIsAtomicSingleEval(t *testing.T) {
 	// Guard against someone splitting read and write into separate round trips.
 	if strings.Count(Script, "redis.call('HSET'") != 1 || !strings.Contains(Script, "HMGET") {
 		t.Error("script shape changed; re-verify atomicity")
+	}
+}
+
+// Keys come from people, so the bucket list must not grow with every key ever seen:
+// buckets that have refilled completely are the same as new ones and are dropped.
+func TestIdleBucketsAreDropped(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemory(10, 20)
+	clock := time.Unix(1000, 0)
+	m.now = func() time.Time { return clock }
+	for i := 0; i < 3000; i++ {
+		if ok, _ := m.Allow(ctx, fmt.Sprintf("sub:user%d", i), 1); !ok {
+			t.Fatal("first request of a key must pass")
+		}
+	}
+	if len(m.b) != 3000 {
+		t.Fatalf("setup: %d buckets", len(m.b))
+	}
+	clock = clock.Add(2 * time.Minute) // every bucket has refilled (1 token at 10/s takes 0.1s), and the sweep is due
+	if ok, _ := m.Allow(ctx, "sub:newcomer", 1); !ok {
+		t.Fatal("must still allow")
+	}
+	if len(m.b) > 2 {
+		t.Fatalf("%d buckets left after they all refilled", len(m.b))
+	}
+	// a key that is still being limited keeps its state
+	for i := 0; i < 20; i++ {
+		m.Allow(ctx, "sub:busy", 1)
+	}
+	if ok, _ := m.Allow(ctx, "sub:busy", 1); ok {
+		t.Fatal("the burst is spent; busy must be limited")
 	}
 }

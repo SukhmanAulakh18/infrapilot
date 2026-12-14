@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
@@ -37,8 +38,29 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 }
 
 // DeadLetter records in the audit log that the reconciler gave up on a request.
+// DeadLetter moves an approved request the reconciler gave up on to apply_failed, in
+// one transaction with its audit entry. Before, the request stayed approved: it kept
+// its quota for ever, looked fine to the requester, and was retried (and recorded
+// again) by every new leader or restart. Only an approved, non-repair request moves,
+// so a second call changes nothing and writes nothing.
 func (a ApprovedSource) DeadLetter(ctx context.Context, id, reason string) error {
-	return a.s.log(ctx, "system:reconciler", "dead_letter", id, "deny", id, reason)
+	moved := false
+	_, err := a.s.store.UpdateRequest(ctx, id, func(w *Request) error {
+		if w.Status == Approved && w.RepairOf == "" {
+			w.Status, moved = ApplyFailed, true
+		}
+		return nil
+	}, func(u Request) *AuditEntry {
+		if !moved {
+			return nil
+		}
+		e := a.s.entry("system:reconciler", "dead_letter", u.Spec.Name, "deny", id, reason)
+		return &e
+	})
+	if errors.Is(err, ErrNotFound) {
+		return nil // nothing to record against
+	}
+	return err
 }
 
 // RepairSource adapts approved repair requests to reconciler.RepairSource.

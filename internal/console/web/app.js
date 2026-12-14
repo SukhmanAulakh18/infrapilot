@@ -27,7 +27,7 @@
   const put = (n, ...kids) => { n.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false)); return n; };
   const say = (t) => { $('live').textContent = t; };
   const label = (s) => String(s).replaceAll('_', ' ');
-  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', repair_failed: 'bad' };
+  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', apply_failed: 'bad', repair_failed: 'bad' };
   const chip = (s) => h('span', { class: 'chip ' + (statusClass[s] || ''), text: label(s) });
   const rel = (iso) => {
     const d = (new Date(iso) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -227,7 +227,7 @@
   }
 
   // ---------- overview cards (counts come from the list the page already loaded) ----------
-  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'expired', 'declined'];
+  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'apply_failed', 'expired', 'declined'];
   function stackBar(items) {
     const parts = items.filter(([, n]) => n > 0);
     if (!parts.length) return [h('div', { class: 'stackbar empty', 'aria-hidden': 'true' }), null];
@@ -280,7 +280,7 @@
   // ---------- requests ----------
   async function viewRequests() {
     const { q } = route();
-    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
+    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'apply_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
     const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
