@@ -101,6 +101,12 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 			t.Errorf("requests page lacks %q:\n%s", want, text)
 		}
 	}
+	text, _ = run(danaFix, "help")
+	for _, want := range []string{"What “applied” means", "only registered", "does not create credentials for any resource"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("help page lacks %q:\n%s", want, text)
+		}
+	}
 	text, nav := run(olgaFix, "ops")
 	if !strings.Contains(nav, "Operations") {
 		t.Errorf("an operator must see the Operations link: %q", nav)

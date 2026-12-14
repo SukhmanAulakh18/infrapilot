@@ -221,6 +221,8 @@
       h('h1', { text: 'How it works' }),
       h('p', { class: 'lead', text: 'InfraPilot is the one place to ask for Kafka, Elasticsearch and Redis. Nothing changes until the right people have said yes.' }),
       explainer(),
+      h('section', { class: 'card' }, h('h2', { text: 'What “applied” means' }),
+        h('p', { class: 'sub', text: 'A Kafka topic and an Elasticsearch index template are created for real. A Redis namespace is only registered: InfraPilot does not create a Redis user, password or limit yet. It does not create credentials for any resource, so ask your platform team for access once a request is applied. Details: docs/APPLIED.md.' })),
       h('p', { class: 'help', text: 'You are ' + me.subject + '. ' + roleHint() })));
   }
 

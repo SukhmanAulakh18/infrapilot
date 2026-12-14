@@ -155,6 +155,31 @@ func TestOIDCRejectsATeamIdTheServerWouldNeverAccept(t *testing.T) {
 	}
 }
 
+func TestOIDCAgentGroupsWinOverAnyKindClaim(t *testing.T) {
+	ks, _ := ParseRSAJWKS(jwksFor("k1", &idpKey.PublicKey))
+	cfg := testCfg()
+	cfg.AgentGroups = map[string]bool{"ai-agents": true}
+	cfg.RoleMap["ai-agents"] = rbac.TenantDeveloper
+	v, err := NewOIDCVerifier(ks, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := goodClaims()
+	c["groups"] = []string{"ai-agents", "platform-approvers"}
+	c["kind"] = "human" // the provider says human; the group says agent, and the group wins
+	p, _, err := v.VerifyMeta(mint(t, idpKey, rs, c))
+	if err != nil || p.Kind != rbac.KindAgent {
+		t.Fatalf("want an agent, got %+v %v", p, err)
+	}
+	if err := rbac.CanApprove(p, "dana", "", rbac.EnvDev); err == nil {
+		t.Fatal("an agent must not approve even with the approver role")
+	}
+	c["groups"] = []string{"platform-approvers"}
+	if p, _, _ := v.VerifyMeta(mint(t, idpKey, rs, c)); p.Kind != rbac.KindHuman {
+		t.Fatalf("without an agent group the token stays human, got %s", p.Kind)
+	}
+}
+
 func mustDecode(t *testing.T, s string) []byte {
 	b, err := enc.DecodeString(s)
 	if err != nil {
@@ -249,6 +274,22 @@ func TestFromEnvOIDCNeedsItsSettingsAndExcludesTheOthers(t *testing.T) {
 	delete(env, "INFRAPILOT_OIDC_ROLE_MAP")
 	if _, err := FromEnv(get, "infrapilot", "infrapilot-api"); err == nil {
 		t.Fatal("OIDC without a role map must be refused: nobody would have permissions")
+	}
+}
+
+func TestFromEnvReadsAgentGroups(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "jwks.json")
+	_ = os.WriteFile(f, jwksFor("k1", &idpKey.PublicKey), 0o600)
+	env := map[string]string{"INFRAPILOT_OIDC_JWKS": f, "INFRAPILOT_OIDC_ISSUER": idp, "INFRAPILOT_OIDC_AUDIENCE": "infrapilot",
+		"INFRAPILOT_OIDC_ROLE_MAP": "bots=tenant-developer", "INFRAPILOT_OIDC_AGENT_GROUPS": " bots , other ", "INFRAPILOT_OIDC_TENANT_CLAIM": "team"}
+	v, err := FromEnv(func(k string) string { return env[k] }, "infrapilot", "infrapilot-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := goodClaims()
+	c["iss"], c["groups"] = idp, []string{"bots"}
+	if p, _, err := v.VerifyMeta(mint(t, idpKey, rs, c)); err != nil || p.Kind != rbac.KindAgent {
+		t.Fatalf("a token in an agent group must be an agent: %+v %v", p, err)
 	}
 }
 

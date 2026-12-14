@@ -25,6 +25,7 @@ refuses to start with more than one.
 | `INFRAPILOT_OIDC_TENANT_CLAIM` | no | Claim holding the person's team id: 1 to 32 lowercase letters or digits, the same rule as tenant ids. A token whose team does not match is refused (an empty console would hide the problem). No claim means no team, which suits platform roles. |
 | `INFRAPILOT_OIDC_SUBJECT_CLAIM` | no | Claim used as the name in the audit log. Default `sub`; `email` reads better. |
 | `INFRAPILOT_OIDC_KIND_CLAIM` | no | Claim saying `human`, `agent` or `service`. Default everyone is `human`. An `agent` can never approve whatever its groups say. |
+| `INFRAPILOT_OIDC_AGENT_GROUPS` | no | Comma-separated groups whose members are agents, whatever the kind claim says. **Set this if bots or service accounts sign in through the same provider**: without it they count as humans, and the only thing stopping them from approving is that you never mapped an approver group to them. |
 | `INFRAPILOT_OIDC_ENVS_CLAIM` | no | Claim listing `dev` and/or `prod`. Default both: roles decide what a person may do, this only narrows where. |
 
 Example, for a provider that puts group names in `groups`:
@@ -42,6 +43,9 @@ Group names or ids must be what appears in the token. Entra ID, for example, put
 (GUIDs) in `groups`, so the map uses those, or use app roles with `INFRAPILOT_OIDC_ROLES_CLAIM=roles`.
 Claims are read at the top level of the token only. If your provider nests them (Keycloak's
 `realm_access.roles`), add a mapper in the provider that puts them at the top level.
+
+`infrapilot-mcp` is always treated as an agent, whatever kind its token claims: it only offers read, propose and
+capacity tools, so it never needs more.
 
 ## What is checked
 

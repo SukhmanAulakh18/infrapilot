@@ -22,8 +22,10 @@ func (e Evaler) Eval(ctx context.Context, script string, keys []string, args ...
 }
 
 // Backend registers approved Redis namespaces in a shared Redis. Each becomes a
-// hash at ph:ns:<tenant>:<name> holding its approved limits (the policy the
-// platform will enforce); a fence key rejects writes from stale instances.
+// hash at ph:ns:<tenant>:<name> holding its approved limits; a fence key rejects
+// writes from stale instances. This is a record only: it creates no ACL user,
+// password, key-prefix restriction or memory cap, so nothing here enforces the
+// limits it stores (see docs/APPLIED.md).
 type Backend struct {
 	C redis.Scripter
 	R redis.Cmdable

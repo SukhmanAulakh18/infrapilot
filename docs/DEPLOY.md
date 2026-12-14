@@ -29,7 +29,7 @@ Kubernetes node (see below).
 ## Docker Compose
 
 Needs Docker with Compose, and Go (only to sign sign-in tokens). Tested on an Apple Silicon Mac: the
-applied Redis namespace appeared in the Redis container.
+registered Redis namespace appeared in the Redis container (a record only; no user or limit is created, see [APPLIED.md](APPLIED.md)).
 
 Port 8080 busy? `PORT=8085 deploy/compose/init.sh`.
 
@@ -48,7 +48,7 @@ http://127.0.0.1:8080/console/ and paste a token.
 - **Who can reach it:** the API is bound to `127.0.0.1` only. To let other machines on your network in, run
   `BIND=0.0.0.0 deploy/compose/init.sh` on a fresh setup, or edit `BIND` in `.env`. Tokens and the console
   travel in clear text over plain HTTP, so put HTTPS in front first (a reverse proxy such as Caddy or nginx).
-- **What the reconciler can apply:** Redis namespaces, to the Redis in this Compose file. Kafka and
+- **What the reconciler can apply:** Redis namespaces, registered in the Redis in this Compose file (a record, not credentials; see [APPLIED.md](APPLIED.md)). Kafka and
   Elasticsearch need `KAFKA_BROKERS` and `ES_URL` on the reconciler; without them those requests are
   dead-lettered and the audit log says so.
 - **Monitoring:** `MONITORING=1 deploy/compose/init.sh` also starts Prometheus, Alertmanager and Grafana

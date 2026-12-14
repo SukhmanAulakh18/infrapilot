@@ -35,6 +35,7 @@ type OIDCConfig struct {
 	EnvsClaim        string               // optional claim listing dev and prod; empty: DefaultEnvs
 	DefaultEnvs      []rbac.Env           // used when EnvsClaim is empty or absent; default dev and prod
 	RoleMap          map[string]rbac.Role // group name -> role
+	AgentGroups      map[string]bool      // a token in any of these groups is an agent, whatever else it claims
 }
 
 // ParseRoleMap reads "group=role,group2=role2". Roles must exist.
@@ -235,6 +236,11 @@ func (v *Verifier) verifyOIDC(token string) (rbac.Principal, Meta, error) {
 			p.Kind = k
 		}
 	}
+	for _, g := range stringList(c[cfg.RolesClaim]) {
+		if cfg.AgentGroups[g] {
+			p.Kind = rbac.KindAgent // agents propose, humans approve: this wins over a kind claim
+		}
+	}
 	if cfg.EnvsClaim != "" {
 		if es := stringList(c[cfg.EnvsClaim]); len(es) > 0 {
 			p.Envs = nil
@@ -290,7 +296,12 @@ func oidcFromEnv(getenv func(string) string, src string) (*Verifier, error) {
 		Issuer: getenv("INFRAPILOT_OIDC_ISSUER"), Audience: getenv("INFRAPILOT_OIDC_AUDIENCE"),
 		SubjectClaim: getenv("INFRAPILOT_OIDC_SUBJECT_CLAIM"), RolesClaim: getenv("INFRAPILOT_OIDC_ROLES_CLAIM"),
 		TenantClaim: getenv("INFRAPILOT_OIDC_TENANT_CLAIM"), KindClaim: getenv("INFRAPILOT_OIDC_KIND_CLAIM"),
-		EnvsClaim: getenv("INFRAPILOT_OIDC_ENVS_CLAIM"), RoleMap: roleMap,
+		EnvsClaim: getenv("INFRAPILOT_OIDC_ENVS_CLAIM"), RoleMap: roleMap, AgentGroups: map[string]bool{},
+	}
+	for _, g := range strings.Split(getenv("INFRAPILOT_OIDC_AGENT_GROUPS"), ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			cfg.AgentGroups[g] = true
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

@@ -26,6 +26,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/mcpserver"
+	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 	"github.com/SukhmanAulakh18/infrapilot/internal/revoke"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
@@ -50,6 +51,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("INFRAPILOT_TOKEN rejected")
 	}
+	// Whoever holds the token, this server is the agent surface: it never acts with
+	// more than an agent may (read, propose, view capacity), so the rule that agents
+	// propose and humans approve holds even for a token that claims to be a human.
+	p = asAgent(p)
 
 	var svc *service.Service
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -82,4 +87,10 @@ func run() error {
 		return fmt.Errorf("server stopped: %w", err)
 	}
 	return nil
+}
+
+// asAgent returns p limited to what an agent may do, whatever kind its token claims.
+func asAgent(p rbac.Principal) rbac.Principal {
+	p.Kind = rbac.KindAgent
+	return p
 }

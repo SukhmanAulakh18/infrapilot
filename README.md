@@ -11,7 +11,7 @@ Teams request a topic, an index template or a Redis namespace through a REST API
 agent. InfraPilot authenticates the caller, authorizes the action, checks platform policy,
 quota and capacity, collects the right approvals (two distinct people for production), writes a
 tamper-evident audit record, and hands approved work to an idempotent, leader-elected
-reconciler that applies it.
+reconciler that applies it. What "applied" means for each resource, including that no credentials are created yet, is in [docs/APPLIED.md](docs/APPLIED.md).
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
@@ -238,7 +238,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 258 unit test results (including subtests) and 36 integration tests across
+Current counts: 261 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -258,7 +258,7 @@ already exists" as an error value rather than a response field.
 | Component | State |
 |---|---|
 | Authentication, RBAC, policy, quota, capacity, approvals, audit chain | Implemented. Unit, property and Postgres tested. |
-| Redis rate limiter, leader lock, fencing, namespace backend | Implemented. Tested against real Redis locally and in CI. |
+| Redis rate limiter, leader lock, fencing, namespace backend | Limiter, lock and fencing implemented and tested against real Redis. The namespace backend only registers the approved namespace in Redis: it creates no user, password or limit ([docs/APPLIED.md](docs/APPLIED.md)). |
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
 | Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.15) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
