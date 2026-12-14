@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -115,11 +116,14 @@ func LoadJWKS(ctx context.Context, src string) (KeySet, error) {
 func fetchJWKS(ctx context.Context, src string) ([]byte, error) {
 	var data []byte
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+		if err := requireSecureURL(src); err != nil {
+			return nil, err
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 		if err != nil {
 			return nil, err
 		}
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		resp, err := jwksClient().Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -176,4 +180,29 @@ func WatchJWKS(ctx context.Context, v *Verifier, src string, interval time.Durat
 			log.Error("JWKS refresh failed; keeping previous keys", "source", src, "err", err)
 		}
 	}
+}
+
+// requireSecureURL allows https, and http only to this machine (tests, a local
+// sidecar). Keys fetched over plain http could be swapped by anyone on the path,
+// and whoever controls the keys can forge a token with any role.
+func requireSecureURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+		return nil
+	}
+	return fmt.Errorf("jwks: %s must use https", raw)
+}
+
+// jwksClient follows redirects only to https (or this machine).
+func jwksClient() *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(r *http.Request, _ []*http.Request) error {
+		return requireSecureURL(r.URL.String())
+	}}
 }

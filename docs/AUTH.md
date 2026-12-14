@@ -17,7 +17,7 @@ refuses to start with more than one.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `INFRAPILOT_OIDC_JWKS` | yes | The provider's JWKS URL (or a file path). Re-read every minute (`INFRAPILOT_JWKS_REFRESH`) so key rotation needs no restart. |
+| `INFRAPILOT_OIDC_JWKS` | yes | The provider's JWKS URL, which must be `https://` (plain http is refused except to this machine, and a redirect to http is refused), or a file path. Re-read every minute (`INFRAPILOT_JWKS_REFRESH`) so key rotation needs no restart. |
 | `INFRAPILOT_OIDC_ISSUER` | yes | The exact `iss` value in its tokens, including any trailing slash. |
 | `INFRAPILOT_OIDC_AUDIENCE` | yes | The value `aud` must contain (a string or a list). Create an application in the provider for InfraPilot and use its client id or API identifier. |
 | `INFRAPILOT_OIDC_ROLE_MAP` | yes | `group=role,group2=role2`. A group that is not listed grants nothing. Roles: `tenant-viewer`, `tenant-developer`, `tenant-admin`, `platform-operator`, `platform-approver`, `auditor`, `admin`. |

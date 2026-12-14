@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -230,5 +231,18 @@ func TestUnknownKidIsRejectedEvenIfSignatureWouldVerify(t *testing.T) {
 	tok, _ := iss.Issue(dev, time.Hour)
 	if _, err := srv.Verify(tok); err == nil {
 		t.Fatal("token with an unlisted kid accepted")
+	}
+}
+
+func TestRemoteKeySetsMustUseHTTPS(t *testing.T) {
+	for _, u := range []string{"http://idp.example.com/keys", "http://10.0.0.5/keys", "http://idp.example.com:8080/jwks.json"} {
+		if _, err := fetchJWKS(t.Context(), u); err == nil || !strings.Contains(err.Error(), "https") {
+			t.Errorf("%s: want a refusal about https, got %v", u, err)
+		}
+	}
+	// A redirect from a good address to plain http elsewhere must be refused.
+	next, _ := http.NewRequest(http.MethodGet, "http://idp.example.com/keys", nil)
+	if err := jwksClient().CheckRedirect(next, nil); err == nil {
+		t.Error("a redirect to plain http on another host must be refused")
 	}
 }

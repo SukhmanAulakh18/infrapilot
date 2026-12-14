@@ -55,7 +55,8 @@ http://127.0.0.1:8080/console/ and paste a token.
   (images pinned by digest, bound like the API). Grafana is at http://127.0.0.1:3030 (user `admin`, the password
   is `GRAFANA_PASSWORD` in `.env`) with the InfraPilot dashboard already loaded; Prometheus is on 9095 and
   Alertmanager on 9096 (`PROMETHEUS_PORT`, `ALERTMANAGER_PORT`, `GRAFANA_PORT` change them). Prometheus scrapes the
-  API and the reconciler and loads all 16 rules from `deploy/prometheus/alerts.yml`. Alertmanager only logs by
+  API and the reconciler and loads all 16 rules from `deploy/prometheus/alerts.yml`. Prometheus and Alertmanager have no login of their own, so with `BIND=0.0.0.0` put
+  them behind a reverse proxy that does (Grafana has no default password: Compose refuses to start it without `GRAFANA_PASSWORD`). Alertmanager only logs by
   default: put Slack, PagerDuty or email in `deploy/observability/alertmanager.yml`. Checked here: both targets up,
   the rules healthy, the dashboard and data source provisioned.
 - **Limits:** `deploy/compose/limits.json` holds illustrative numbers. Replace them with measurements of your
