@@ -67,9 +67,16 @@ func TestSourceHasNoInjectionSinksOrInlineCode(t *testing.T) {
 	}
 	js := get(t, "/console/app.js").Body.String()
 	code := regexp.MustCompile(`(?m)^\s*//.*$`).ReplaceAllString(js, "") // comments may name the sinks
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "localStorage", "sessionStorage", "document.cookie", "setAttribute('style'", "setAttribute(\"style\""} {
+	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "sessionStorage", "document.cookie", "setAttribute('style'", "setAttribute(\"style\""} {
 		if strings.Contains(code, sink) {
 			t.Errorf("app.js uses %s", sink)
+		}
+	}
+	// The one allowed use of localStorage is the colour-theme choice. The token
+	// must never be written there, where any script on the origin could read it.
+	for _, line := range strings.Split(code, "\n") {
+		if strings.Contains(line, "localStorage") && (!strings.Contains(line, "'ip-theme'") || strings.Contains(line, "token")) {
+			t.Errorf("localStorage may only hold the theme: %s", strings.TrimSpace(line))
 		}
 	}
 }

@@ -101,6 +101,20 @@
     return (me.roles || []).map((r) => roleHints[r]).filter(Boolean).join(' ') || 'This token has no roles, so you can see very little.';
   };
 
+  // Theme: system (default), light or black. Kept in this browser only.
+  const themeNames = { system: 'System', light: 'Light', dark: 'Black' };
+  function applyTheme(next) {
+    let t = 'system';
+    try { if (next) localStorage.setItem('ip-theme', next); t = localStorage.getItem('ip-theme') || 'system'; } catch (e) { t = next || 'system'; }
+    if (!themeNames[t]) t = 'system';
+    if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    const b = $('theme');
+    b.textContent = 'Theme: ' + themeNames[t];
+    b.setAttribute('aria-label', 'Colour theme: ' + themeNames[t] + '. Activate to change.');
+    b.onclick = () => applyTheme({ system: 'light', light: 'dark', dark: 'system' }[t]);
+  }
+  applyTheme();
+
   function signOut(note) {
     token = null; me = null; clearInterval(timer);
     document.body.classList.remove('shell');

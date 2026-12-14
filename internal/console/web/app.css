@@ -247,3 +247,5 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
 .alertbar.warning { border-color: var(--color-warn); }
 .alertbar.critical, .alertbar.over { border-color: var(--color-bad); background: var(--color-bad-soft); }
 .card > .quotas { margin-top: var(--space-md); }
+.themebtn { margin-left: auto; }
+@media (min-width: 64rem) { body.shell .themebtn { margin-left: 0; width: 100%; text-align: left; } }

@@ -7,12 +7,12 @@
   --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
   color-scheme: dark light;
-  /* Carbon (IBM, Apache-2.0) token values. Dark is Gray 100, light is White.
+  /* Carbon (IBM, Apache-2.0) token values. Dark is true black with Gray steps above it, light is White.
      Meaning: blue is a human acting (primary action, selection, a signed seat),
      teal is an instrument (a time, a reading), purple marks production. */
-  --color-paper: #161616; --color-paper-2: #262626; --color-paper-3: #0d0d0d; --color-field: #0d0d0d;
+  --color-paper: #000000; --color-paper-2: #101010; --color-paper-3: #1b1b1b; --color-field: #050505;
   --color-ink: #f4f4f4; --color-ink-2: #c6c6c6; --color-muted: #a8a8a8;
-  --color-rule: #393939; --color-rule-2: #6f6f6f;
+  --color-rule: #2e2e2e; --color-rule-2: #6f6f6f;
   --color-accent: #4589ff; --color-accent-ink: #ffffff; --color-accent-soft: #001d6c; --color-focus: #ffffff; --color-button: #0f62fe;
   --color-cool: #08bdba; --color-cool-soft: #022b30;
   --color-prod: #be95ff; --color-prod-soft: #1c0f30;
@@ -26,7 +26,7 @@
   --tracking-display: -0.01em; --display-weight: 400;
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --color-paper: #ffffff; --color-paper-2: #ffffff; --color-paper-3: #f4f5f7; --color-field: #ffffff;
     --color-ink: #0b0b0f; --color-ink-2: #3a3b44; --color-muted: #5b5d68;
     --color-rule: #e6e7eb; --color-rule-2: #8a8c96;
@@ -37,3 +37,16 @@
     --series-1: #0a5fd6; --series-2: #3b8af2; --series-3: #7ab2f8; --series-4: #b4d3fb; --series-5: #d9e8fd;
   }
 }
+/* A person's own choice (the theme button) beats the system setting. */
+:root[data-theme="light"] {
+    --color-paper: #ffffff; --color-paper-2: #ffffff; --color-paper-3: #f4f5f7; --color-field: #ffffff;
+    --color-ink: #0b0b0f; --color-ink-2: #3a3b44; --color-muted: #5b5d68;
+    --color-rule: #e6e7eb; --color-rule-2: #8a8c96;
+    --color-accent: #0a5fd6; --color-accent-ink: #ffffff; --color-accent-soft: #eaf2ff; --color-focus: #0a5fd6; --color-button: #0a5fd6;
+    --color-cool: #00706d; --color-cool-soft: #e0f8f7;
+    --color-prod: #6929c4; --color-prod-soft: #f6f2ff;
+    --color-ok: #157a36; --color-ok-soft: #e6f6ec; --color-bad: #c9151f; --color-bad-soft: #fff0f0; --color-warn: #8e6a00;
+    --series-1: #0a5fd6; --series-2: #3b8af2; --series-3: #7ab2f8; --series-4: #b4d3fb; --series-5: #d9e8fd;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
