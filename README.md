@@ -270,7 +270,7 @@ already exists" as an error value rather than a response field.
 | Redis rate limiter, leader lock, fencing, namespace backend | Limiter, lock and fencing implemented and tested against real Redis. The namespace backend only registers the approved namespace in Redis: it creates no user, password or limit ([docs/APPLIED.md](docs/APPLIED.md)). |
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
-| Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.24) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
+| Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.25) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
 | Language model | None is called anywhere. Agent behaviour is deterministic by design. |
 
 Known limits (anchor storage location, HS256 shared secret,
