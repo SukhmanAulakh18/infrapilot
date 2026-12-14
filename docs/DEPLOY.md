@@ -88,8 +88,14 @@ copies identical to `deploy/prometheus/alerts.yml` and `grafana-dashboard.json`.
 by a label other than `release: prometheus`, change it in the two files. See [OPERATIONS.md](OPERATIONS.md) for what each alert means.
 
 Read the comments at the top of each manifest for the secret names and keys. You supply Postgres and
-Redis (a managed service, or an operator such as CloudNativePG). The manifests render with `kubectl kustomize`, but nothing here has been run in a real
-cluster yet; treat the first deploy as a test.
+Redis (a managed service, or an operator such as CloudNativePG). Checked on a throwaway kind cluster (Kubernetes 1.37, Apple Silicon): `kubectl apply -k deploy/k8s` was accepted under
+the restricted Pod Security profile; both Deployments became ready; a Redis namespace request went from submit to
+approve to applied (one reconciler became leader with a fencing token, the key appeared in Redis); and
+`kubectl apply -k deploy/k8s/observability` was accepted against the Prometheus Operator CRDs. Not checked: Kafka and
+Elasticsearch backends, a running Prometheus Operator, ingress, and network policies under a CNI that enforces them.
+That test also found that the released images are `linux/amd64` only, so an arm64 node cannot pull them
+(`no match for platform in manifest`). For that run I built arm64 images locally; multi-architecture releases
+are on the [roadmap](ROADMAP.md).
 
 ## A cloud, later
 
