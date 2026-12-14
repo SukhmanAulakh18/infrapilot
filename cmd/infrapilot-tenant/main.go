@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -42,6 +43,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer, op
 	}
 	fail := func(err error) int { fmt.Fprintln(stderr, "infrapilot-tenant:", err); return 1 }
 
+	if err := policy.ValidTenantID(*id); err != nil {
+		return fail(err) // before anything else, so a typo never needs a database to be reported
+	}
 	cfg := limits.Default()
 	if path := getenv("LIMITS_FILE"); path != "" {
 		c, err := limits.Load(path)

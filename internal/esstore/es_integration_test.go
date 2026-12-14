@@ -20,7 +20,7 @@ func TestRealElasticsearchTemplateAppliesToNewIndices(t *testing.T) {
 		t.Skip("INFRAPILOT_TEST_ES_URL not set")
 	}
 	b := New(url, "", &fence{})
-	d := reconciler.Desired{ID: "r9", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "r9", Spec: esSpec("acme-logs")}
 	// no ILM policy named logs-30d exists on a fresh cluster; drop it for the test
 	d.Spec.ILMPolicy = ""
 
@@ -36,7 +36,7 @@ func TestRealElasticsearchTemplateAppliesToNewIndices(t *testing.T) {
 		t.Fatalf("after: %v %v", has, err)
 	}
 
-	idx := "acme-logs-" + time.Now().Format("150405")
+	idx := "acme-logs-" + time.Now().Format("150405") // a rollover-style name: only the "-*" pattern covers it
 	if code, body, err := b.do(ctx, http.MethodPut, "/"+idx, nil); err != nil || code != 200 {
 		t.Fatalf("create index: %d %s %v", code, body, err)
 	}

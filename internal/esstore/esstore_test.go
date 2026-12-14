@@ -3,6 +3,7 @@ package esstore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func setup(t *testing.T) (*Backend, *fakeES, *fence) {
 
 func TestApplyCreatesTemplateWithApprovedSettings(t *testing.T) {
 	b, f, _ := setup(t)
-	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs")}
 	if has, err := b.Has(ctx, d); err != nil || has {
 		t.Fatalf("before: %v %v", has, err)
 	}
@@ -95,8 +96,8 @@ func TestApplyCreatesTemplateWithApprovedSettings(t *testing.T) {
 	if s["number_of_shards"] != float64(4) || s["number_of_replicas"] != float64(1) || s["index.lifecycle.name"] != "logs-30d" {
 		t.Fatalf("settings: %v", s)
 	}
-	if tpl["index_patterns"].([]any)[0] != "acme-logs-*" {
-		t.Fatalf("patterns: %v", tpl["index_patterns"])
+	if got := fmt.Sprint(tpl["index_patterns"]); got != "[acme-logs acme-logs-*]" {
+		t.Fatalf("patterns: %v", got)
 	}
 	if f.auth != "ApiKey k3y" {
 		t.Errorf("auth header %q", f.auth)
@@ -105,7 +106,7 @@ func TestApplyCreatesTemplateWithApprovedSettings(t *testing.T) {
 
 func TestApplyIsIdempotent(t *testing.T) {
 	b, f, _ := setup(t)
-	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs")}
 	for i := 0; i < 3; i++ {
 		if err := b.Apply(ctx, 1, d); err != nil {
 			t.Fatal(err)
@@ -155,7 +156,7 @@ func TestTemplateNameIsSafeAndDeterministic(t *testing.T) {
 
 func TestDriftNoneWhenFreshThenReportedPerSetting(t *testing.T) {
 	b, f, _ := setup(t)
-	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs")}
 	if err := b.Apply(ctx, 1, d); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestFlattenHandlesNestedStringSettingsFromARealCluster(t *testing.T) {
 
 func TestDriftReportsATemplateHandedToAnotherRequestOrTenant(t *testing.T) {
 	b, f, _ := setup(t)
-	d := reconciler.Desired{ID: "req-9", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "req-9", Spec: esSpec("acme-logs")}
 	if err := b.Apply(ctx, 1, d); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestDriftOnMissingTemplateIsAnErrorNotACleanBill(t *testing.T) {
 
 func TestRepairRestoresTheApprovedTemplateAndIsFenced(t *testing.T) {
 	b, f, fn := setup(t)
-	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs-*")}
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs")}
 	_ = b.Apply(ctx, 1, d)
 	tpl := f.templates["ip-acme-logs"]
 	tpl["template"].(map[string]any)["settings"].(map[string]any)["number_of_replicas"] = float64(0)
@@ -237,5 +238,28 @@ func TestRepairRestoresTheApprovedTemplateAndIsFenced(t *testing.T) {
 	}
 	if f.templates["ip-acme-logs"]["index_patterns"].([]any)[0] != "*" {
 		t.Fatal("a stale writer changed the template")
+	}
+}
+
+// The names a request can really have contain no "*", so the template must add the
+// wildcard itself or rollover indices (acme-logs-000001) are never covered.
+func TestTemplateCoversRolloverIndicesAndLongerNamesWin(t *testing.T) {
+	if got := Patterns("acme-logs"); got[0] != "acme-logs" || got[1] != "acme-logs-*" {
+		t.Fatalf("%v", got)
+	}
+	if Priority("acme-logs-eu") <= Priority("acme-logs") {
+		t.Fatal("a longer name must outrank the shorter one it overlaps")
+	}
+	b, f, _ := setup(t)
+	for i, n := range []string{"acme-logs", "acme-logs-eu"} {
+		if err := b.Apply(ctx, uint64(i+1), reconciler.Desired{ID: "r" + n, Spec: esSpec(n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.templates) != 2 {
+		t.Fatalf("two requests of one tenant must be two templates, got %v", f.templates)
+	}
+	if f.templates["ip-acme-logs"]["priority"] == f.templates["ip-acme-logs-eu"]["priority"] {
+		t.Fatal("overlapping templates need different priorities")
 	}
 }

@@ -54,3 +54,10 @@ func TestRefusesBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestABadIdIsReportedBeforeTheDatabaseIsNeeded(t *testing.T) {
+	code, msg := runWith(&fake{}, "", "-id", "Acme_EU", "-tier", "B") // no DATABASE_URL, and a bad id
+	if code == 0 || !strings.Contains(msg, "tenant id") {
+		t.Fatalf("want the id named as the problem, got %d %q", code, msg)
+	}
+}

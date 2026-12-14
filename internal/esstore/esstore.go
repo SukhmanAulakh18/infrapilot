@@ -52,6 +52,16 @@ func shards(sp policy.Request) int {
 	return 1
 }
 
+// Patterns are the index names one request covers: the name itself and the
+// indices that start with it plus "-" (rollover and daily indices such as
+// acme-logs-000001). The tenant prefix keeps tenants apart.
+func Patterns(name string) []string { return []string{name, name + "-*"} }
+
+// Priority makes the longest name win where two requests of one tenant overlap
+// (acme-logs and acme-logs-eu): Elasticsearch refuses overlapping templates of the
+// same priority, and applies only the highest one to an index.
+func Priority(name string) int { return len(name) }
+
 // Body builds the template document. Exported so tests and docs can show it.
 func Body(d reconciler.Desired) map[string]any {
 	settings := map[string]any{
@@ -62,7 +72,8 @@ func Body(d reconciler.Desired) map[string]any {
 		settings["index.lifecycle.name"] = d.Spec.ILMPolicy
 	}
 	return map[string]any{
-		"index_patterns": []string{d.Spec.Name},
+		"index_patterns": Patterns(d.Spec.Name),
+		"priority":       Priority(d.Spec.Name),
 		"template":       map[string]any{"settings": settings},
 		"_meta":          map[string]any{"managed_by": "infrapilot", "request_id": d.ID, "tenant": d.Spec.Tenant},
 	}
@@ -148,6 +159,7 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 		Templates []struct {
 			T struct {
 				Patterns []string       `json:"index_patterns"`
+				Priority *int           `json:"priority"`
 				Meta     map[string]any `json:"_meta"`
 				Template struct {
 					Settings map[string]any `json:"settings"`
@@ -160,8 +172,11 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	}
 	live := flatten("", doc.Templates[0].T.Template.Settings)
 	var out []string
-	if got := strings.Join(doc.Templates[0].T.Patterns, ","); got != d.Spec.Name {
-		out = append(out, fmt.Sprintf("index_patterns: approved %q, live %q", d.Spec.Name, got))
+	if got, want := strings.Join(doc.Templates[0].T.Patterns, ","), strings.Join(Patterns(d.Spec.Name), ","); got != want {
+		out = append(out, fmt.Sprintf("index_patterns: approved %q, live %q", want, got))
+	}
+	if got := doc.Templates[0].T.Priority; got == nil || *got != Priority(d.Spec.Name) {
+		out = append(out, fmt.Sprintf("priority: approved %d, live %v", Priority(d.Spec.Name), got))
 	}
 	for k, w := range map[string]string{"request_id": d.ID, "tenant": d.Spec.Tenant} {
 		if got, _ := doc.Templates[0].T.Meta[k].(string); got != w {
