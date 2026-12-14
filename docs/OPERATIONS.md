@@ -51,3 +51,15 @@ reconciler leadership, dead letters, drift, approvals stuck over 4 hours, and po
 queue, audit chain, pool use, reconciler leadership, drift and applies. Pick your Prometheus data source at the top.
 
 Not done: tracing across the API, reconciler and backends, and live capacity from the clusters (pool sizes come from the limits file).
+
+## Approval window, declining and releasing capacity
+
+A request waits for its approvals for `INFRAPILOT_APPROVAL_WINDOW` (default `1h`, 5 minutes to 7 days; set the same
+value on the API and the MCP server). After that it expires and the requester has to ask again, so for production
+(two different people) choose a window that covers your approvers' working hours.
+
+A pending request can be closed early: the requester withdraws it, or a human approver declines it
+(`POST /v1/requests/{id}/decline`, or the Withdraw and Decline buttons in the console). Either is audited with who and
+why, and the quota and capacity it reserved are free at once. **An approved request cannot be declined**, and there is
+no retire step yet: its quota stays reserved. Retiring means deleting a topic, index template or namespace, which is
+destructive and is not built; until it is, a platform admin has to free that quota by hand.

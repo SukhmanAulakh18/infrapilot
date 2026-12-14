@@ -26,6 +26,9 @@ const (
 	PendingApproval Status = "pending_approval"
 	Approved        Status = "approved"
 	Expired         Status = "expired"
+	// Declined: an approver said no, or the requester withdrew it. It holds no quota
+	// and is never applied.
+	Declined Status = "declined"
 	// Repair requests only: Repaired once the reconciler has corrected the live
 	// resource, RepairFailed if it could not (the reason is in the audit log).
 	Repaired     Status = "repaired"
@@ -459,6 +462,49 @@ func (s *Service) Approve(ctx context.Context, p rbac.Principal, id string) (*Re
 	})
 	if errors.Is(err, ErrAuditWrite) {
 		return nil, err // not a policy denial: the approval was rolled back
+	}
+	if err != nil {
+		return deny(r.Spec.Name, err.Error(), err)
+	}
+	return &upd, nil
+}
+
+// Decline closes a pending request without applying it: the requester withdraws
+// their own, or a human who could approve it says no. Either way it is audited with
+// the reason, and the quota and capacity it reserved are released at once. An
+// approved request cannot be declined; it is already handed to the reconciler.
+func (s *Service) Decline(ctx context.Context, p rbac.Principal, id, reason string) (*Request, error) {
+	deny := func(target, detail string, err error) (*Request, error) {
+		if lerr := s.log(ctx, p.Subject, "decline", target, "deny", id, detail); lerr != nil {
+			return nil, lerr
+		}
+		return nil, err
+	}
+	if len(reason) > 200 {
+		return deny(id, "reason too long", fmt.Errorf("%w: reason must be at most 200 characters", ErrConflict))
+	}
+	r, err := s.get(ctx, p, id)
+	if err != nil {
+		return deny(id, err.Error(), err)
+	}
+	action := "decline"
+	if p.Subject == r.Requester {
+		action = "withdraw"
+	} else if err := rbac.CanApprove(p, r.Requester, r.Tenant, renv(r.Spec.Env)); err != nil {
+		return deny(r.Spec.Name, err.Error(), err)
+	}
+	upd, err := s.store.UpdateRequest(ctx, id, func(w *Request) error {
+		if w.Status != PendingApproval {
+			return fmt.Errorf("%w: request is %s, only a pending request can be declined", ErrConflict, w.Status)
+		}
+		w.Status = Declined
+		return nil
+	}, func(u Request) *AuditEntry {
+		e := s.entry(p.Subject, action, u.Spec.Name, "allow", id, reason)
+		return &e
+	})
+	if errors.Is(err, ErrAuditWrite) {
+		return nil, err
 	}
 	if err != nil {
 		return deny(r.Spec.Name, err.Error(), err)

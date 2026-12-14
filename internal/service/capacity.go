@@ -114,7 +114,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 		rep.QuotaWithinOK = false
 		vs = append(vs, policy.Violation{Code: "quota_exceeded",
 			Message: fmt.Sprintf("tenant %s would hold %.0f GB of %s against its tier %s quota of %.0f GB", spec.Tenant, demand[spec.Tenant], kind, tier, q),
-			Fix:     fmt.Sprintf("reduce this request to at most %.0f GB, free existing capacity, or request a higher tier", math.Max(q-(demand[spec.Tenant]-gb), 0))})
+			Fix:     fmt.Sprintf("reduce this request to at most %.0f GB, decline or withdraw one of your pending requests, or ask for a higher tier", math.Max(q-(demand[spec.Tenant]-gb), 0))})
 	}
 	if capGB > 0 {
 		limit := capGB * cl.watermark()

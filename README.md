@@ -142,8 +142,9 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/requests` | The newest requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. Not audited, because the console polls it. |
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
-| `GET /v1/requests/{id}/history` | What happened to the request, oldest first: submitted, approved, repaired, expired. Same access as the status. |
+| `GET /v1/requests/{id}/history` | What happened to the request, oldest first: submitted, approved, declined or withdrawn, repaired, expired. Same access as the status. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
+| `POST /v1/requests/{id}/decline` | Close a pending request: the requester withdraws it, or a human approver declines it. Optional body `{"reason": "..."}` (200 characters at most). It is audited and frees the quota and capacity it reserved. An approved request cannot be declined. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
@@ -188,6 +189,7 @@ Configuration is environment only. Secrets are never flags.
 | `KAFKA_BROKERS` | reconciler | Comma-separated brokers. Kafka requests dead-letter if unset. |
 | `ES_URL`, `ES_API_KEY` | reconciler | Elasticsearch endpoint and optional API key. |
 | `RECONCILE_INTERVAL`, `INSTANCE_ID` | reconciler | Default `15s` and `hostname-pid`. |
+| `INFRAPILOT_APPROVAL_WINDOW` | API, MCP server | How long a request may wait for its approvals, as a Go duration (`24h`). Default `1h`, allowed 5 minutes to 7 days. Set the same value on both. |
 | `FULL_SWEEP_EVERY` | reconciler | Default `20`. Every Nth pass checks that each approved resource still exists and has not drifted; the passes in between only create new ones. So a deleted or drifted resource is noticed within `20 × 15s`, about 5 minutes. |
 
 ## Architecture
@@ -238,7 +240,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 269 unit test results (including subtests) and 36 integration tests across
+Current counts: 274 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

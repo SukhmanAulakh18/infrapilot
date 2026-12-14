@@ -56,6 +56,10 @@ func run() error {
 	// propose and humans approve holds even for a token that claims to be a human.
 	p = asAgent(p)
 
+	window, err := service.ApprovalWindowFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	var svc *service.Service
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		st, err := service.NewPGStore(ctx, dsn)
@@ -63,9 +67,9 @@ func run() error {
 			return fmt.Errorf("postgres: %w", err)
 		}
 		defer st.Close()
-		svc = service.NewWithStore(st, time.Hour)
+		svc = service.NewWithStore(st, window)
 	} else {
-		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, window)
 		log.Warn("no DATABASE_URL: this is an empty in-memory demo, not your platform")
 	}
 	if path := os.Getenv("LIMITS_FILE"); path != "" {

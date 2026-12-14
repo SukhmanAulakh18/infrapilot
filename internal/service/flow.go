@@ -53,6 +53,11 @@ func RequestFlow(r Request) []Stage {
 			st("approvals", "Approvals", StageBlocked, "window closed with "+quorum),
 			st("approved", "Approved", StageSkipped, ""),
 			st("reconciler", "Reconciler", StageSkipped, ""))
+	case Declined:
+		out = append(out,
+			st("approvals", "Approvals", StageBlocked, "declined or withdrawn with "+quorum),
+			st("approved", "Approved", StageSkipped, ""),
+			st("reconciler", "Reconciler", StageSkipped, ""))
 	case Approved:
 		out = append(out,
 			st("approvals", "Approvals", StageDone, quorum),

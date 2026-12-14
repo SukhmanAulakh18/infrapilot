@@ -155,16 +155,20 @@ func run(log *slog.Logger) error {
 		go auth.WatchJWKS(ctx, v, src, every, log)
 	}
 
+	window, err := service.ApprovalWindowFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	var svc *service.Service
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		st, err := service.NewPGStore(ctx, dsn)
 		if err != nil {
 			return errors.New("postgres: " + err.Error())
 		}
-		svc = service.NewWithStore(st, time.Hour)
+		svc = service.NewWithStore(st, window)
 		log.Info("store", "kind", "postgres")
 	} else {
-		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour)
+		svc = service.New(map[string]string{"acme": "B", "globex": "B"}, window)
 		log.Warn("store", "kind", "memory", "note", "state is lost on restart; set DATABASE_URL")
 	}
 

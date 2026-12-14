@@ -58,6 +58,7 @@ func NewWithRevocations(svc *service.Service, v *auth.Verifier, rl ratelimit.Lim
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("GET /v1/requests/{id}/history", a.authed(a.history))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
+	mux.HandleFunc("POST /v1/requests/{id}/decline", a.authed(a.decline))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
 	mux.HandleFunc("POST /v1/tokens/revoke", a.authed(a.revoke))
 	mux.HandleFunc("GET /v1/audit", a.authed(a.audit))
@@ -288,6 +289,23 @@ func (a *API) history(w http.ResponseWriter, r *http.Request, p rbac.Principal) 
 
 func (a *API) approve(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	req, err := a.svc.Approve(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+// decline closes a pending request: an approver says no, or the requester withdraws
+// it. The body is optional: {"reason": "..."}.
+func (a *API) decline(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &b) {
+		return
+	}
+	req, err := a.svc.Decline(r.Context(), p, r.PathValue("id"), b.Reason)
 	if err != nil {
 		fail(w, err)
 		return

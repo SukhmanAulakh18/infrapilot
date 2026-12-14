@@ -395,3 +395,25 @@ func TestWriteJSONReportsAValueItCannotEncode(t *testing.T) {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestDeclineEndpoint(t *testing.T) {
+	e := newEnv(t, nil)
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	spec := map[string]any{"type": "kafka_topic", "tenant": "acme", "env": "dev", "name": "acme.orders.events", "partitions": 3,
+		"replication_factor": 3, "min_isr": 2, "retention_days": 7, "cleanup_policy": "delete", "expected_mbps": 0.01}
+	code, r := e.do("POST", "/v1/requests", dana, spec)
+	if code != 201 && code != 200 {
+		t.Fatalf("submit %d %v", code, r)
+	}
+	id := r["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/decline", e.token("gus", rbac.KindHuman, "globex", rbac.TenantAdmin), nil); code == 200 {
+		t.Fatal("another team must not decline")
+	}
+	code, got := e.do("POST", "/v1/requests/"+id+"/decline", dana, `{"reason":"typo"}`)
+	if code != 200 || got["status"] != "declined" {
+		t.Fatalf("decline %d %v", code, got)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/decline", dana, nil); code != 409 {
+		t.Fatalf("declining twice: %d", code)
+	}
+}

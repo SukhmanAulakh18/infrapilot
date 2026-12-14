@@ -27,7 +27,7 @@
   const put = (n, ...kids) => { n.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false)); return n; };
   const say = (t) => { $('live').textContent = t; };
   const label = (s) => String(s).replaceAll('_', ' ');
-  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', repair_failed: 'bad' };
+  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', repair_failed: 'bad' };
   const chip = (s) => h('span', { class: 'chip ' + (statusClass[s] || ''), text: label(s) });
   const rel = (iso) => {
     const d = (new Date(iso) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -227,7 +227,7 @@
   }
 
   // ---------- overview cards (counts come from the list the page already loaded) ----------
-  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'expired'];
+  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'expired', 'declined'];
   function stackBar(items) {
     const parts = items.filter(([, n]) => n > 0);
     if (!parts.length) return [h('div', { class: 'stackbar empty', 'aria-hidden': 'true' }), null];
@@ -280,7 +280,7 @@
   // ---------- requests ----------
   async function viewRequests() {
     const { q } = route();
-    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'expired'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
+    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
     const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
@@ -346,6 +346,7 @@
     });
     const post = (suffix) => api('/v1/requests/' + encodeURIComponent(r.id) + suffix, { method: 'POST' });
     const canApprove = r.status === 'pending_approval' && me.kind === 'human' && r.requester !== me.subject && !(r.approvers || []).includes(me.subject);
+    const canDecline = r.status === 'pending_approval' && (r.requester === me.subject || canApprove);
     const canRepair = ['approved', 'repaired', 'repair_failed'].includes(r.status) && !r.repair_of;
     const have = (r.approvers || []).length;
     const spec = Object.entries(r.spec).filter(([, v]) => v !== '' && v !== 0 && v !== null && !(Array.isArray(v) && !v.length));
@@ -380,6 +381,7 @@
       r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
       h('div', { class: 'actions' },
         canApprove ? run('Approve', 'primary', () => post('/approve')) : null,
+        canDecline ? run(r.requester === me.subject ? 'Withdraw' : 'Decline', '', () => post('/decline')) : null,
         canRepair ? run('Request repair', '', () => post('/repair')) : null),
       r.status === 'pending_approval' && r.requester === me.subject ? h('p', { class: 'help', text: 'You requested this, so someone else must approve it.' }) : null,
       r.status === 'pending_approval' && me.kind !== 'human' ? h('p', { class: 'help', text: 'Only humans can approve. Agents may propose.' }) : null,
