@@ -42,7 +42,7 @@ services:
 
   api:
     <<: *hardened
-    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:cb509fd55b53c6a2a9788737191845db90978eeca121361c0429591bc7422804
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:a96b89b9935245dbcf1660df2ddd398ff80489ebc5fcebb94afec18ea30ffd1f
     platform: linux/amd64   # releases are amd64 only for now; Docker Desktop on Apple Silicon emulates it
     depends_on:
       postgres: {condition: service_healthy}
@@ -60,7 +60,7 @@ services:
 
   reconciler:
     <<: *hardened
-    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:d3ea13885a160a5e9f545a3274b6e7245b3c7040c666b97fa522a34264815dae
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:b42225023ef1f7563b92ba79944e22472400ec5cc7bf437c32de2ae38e4113da
     platform: linux/amd64   # releases are amd64 only for now; Docker Desktop on Apple Silicon emulates it
     depends_on:
       api: {condition: service_started}
