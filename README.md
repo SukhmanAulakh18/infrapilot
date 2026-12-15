@@ -247,7 +247,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 298 unit test results (including subtests) and 36 integration tests across
+Current counts: 302 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -315,6 +315,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
+- [docs/LOAD.md](docs/LOAD.md): measured throughput and latency, and how to re-run it.
 - [docs/DEPLOY.md](docs/DEPLOY.md): packaging and hosting: Docker Compose now, Kubernetes, then a cloud.
 - [docs/AUTH.md](docs/AUTH.md): sign in with your company identity provider (Okta, Entra ID, Keycloak, and similar).
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): for platform engineers and SREs: probes, the Operations page, quota alerts, metrics, alerts and a Grafana dashboard.
