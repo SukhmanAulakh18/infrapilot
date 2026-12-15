@@ -9,6 +9,12 @@ sandbox, what to click and say, the design decisions behind it, and what is not 
 scripts/sandbox.sh        # needs Go; open http://127.0.0.1:8080/console/
 ```
 
+Or with Docker, no Go needed (the image is the signed v0.3.28 release):
+
+```bash
+docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:8f9a08e008ca51799209f36148a1fb6ceb950fc8d1c8ded70388dc0eeec2cc23
+```
+
 The sandbox (`DEMO_MODE=1`) makes its own throwaway signing key, fills an in-memory store with a
 small story, and lets a visitor sign in as one of six made-up people. It will **not** start while
 `DATABASE_URL`, `REDIS_ADDR` or any `INFRAPILOT_*` key is set, so it cannot be pointed at real

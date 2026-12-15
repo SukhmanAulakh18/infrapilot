@@ -42,7 +42,7 @@ services:
 
   api:
     <<: *hardened
-    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:6fbd1ef0a98ca588a06df52049fe82da9cbb53038545d4165ef79a77095b3f11
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:8f9a08e008ca51799209f36148a1fb6ceb950fc8d1c8ded70388dc0eeec2cc23
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -67,7 +67,7 @@ services:
 
   reconciler:
     <<: *hardened
-    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:6a69df01a0d2d86f8434b3e0847973c3431c17e67c0f01cfe8fa22ad6286bca0
+    image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:b313a4f25d2bb451693d8a4505cabc4817797856d79fb534bdd806cea1f41c47
     depends_on:
       api: {condition: service_started}
     environment:
