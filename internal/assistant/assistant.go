@@ -278,6 +278,11 @@ type apiResponse struct {
 }
 
 func (a *Assistant) call(ctx context.Context, sys string, msgs []apiMessage) (apiResponse, error) {
+	return a.callWith(ctx, sys, tools, msgs)
+}
+
+// callWith is one model call with the given tools (none for a plain write-up).
+func (a *Assistant) callWith(ctx context.Context, sys string, tl []tool, msgs []apiMessage) (apiResponse, error) {
 	if !a.spend() {
 		if a.OnRefused != nil {
 			a.OnRefused()
@@ -287,7 +292,11 @@ func (a *Assistant) call(ctx context.Context, sys string, msgs []apiMessage) (ap
 	if a.OnCall != nil {
 		a.OnCall()
 	}
-	body, err := json.Marshal(map[string]any{"model": a.UsedModel(), "max_tokens": 1024, "system": sys, "tools": tools, "messages": msgs})
+	req0 := map[string]any{"model": a.UsedModel(), "max_tokens": 1024, "system": sys, "messages": msgs}
+	if len(tl) > 0 {
+		req0["tools"] = tl
+	}
+	body, err := json.Marshal(req0)
 	if err != nil {
 		return apiResponse{}, err
 	}

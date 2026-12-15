@@ -31,6 +31,19 @@ This is built into the code, not promised in a prompt:
 - **Private to the tab.** The conversation lives in page memory only. It survives moving between pages, and signing out (or a
   token expiring) wipes it, so the next person on the same browser tab sees nothing of it.
 
+## Two more jobs for it
+
+- **Why was this refused, stuck or failed?** Ask the assistant in the console. Its read-only `explain_request` tool returns the
+  request's status, what has to happen next (the same words agents get over MCP) and its history. Reasons people typed are handed to
+  the model as flagged data, and a request from another team answers "no such request", exactly like a missing one.
+- **The approver's brief.** Open a waiting request and expand "Brief for the approver" (`GET /v1/requests/{id}/brief`). The *facts and
+  flags are computed by the platform, with no model*: size, team quota after approval, how full the shared pool becomes, cost, and
+  "look twice" flags (production, a big share of the quota, a pool near its limit). The request is judged as if it were not yet
+  reserved, so it is not counted against itself. With `?summary=1` (the console's "Write a plain-English summary" button) one model
+  call, with no tools, writes a few sentences from those facts alone; it is labelled as written by the assistant and shown *next to*
+  the facts, never instead of them. It is for people only, uses the same daily cap and rate limit, and without a key the facts are
+  still complete. It never recommends approving or declining.
+
 ## Turn it on
 
 In Compose the two settings are called `ASSISTANT_API_KEY` and `ASSISTANT_BASE_URL` (the API container still sees them as `ANTHROPIC_API_KEY` and

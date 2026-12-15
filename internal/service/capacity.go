@@ -73,7 +73,7 @@ type CapacityReport struct {
 
 // assess computes capacity, quota and fair-share for a (policy-valid) spec
 // against requests already pending or approved, which count as reservations.
-func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityReport, cost.Line, []string, []policy.Violation, error) {
+func (s *Service) assess(ctx context.Context, spec policy.Request, skipID string) (*CapacityReport, cost.Line, []string, []policy.Violation, error) {
 	kind, gb, note := footprint(spec)
 	var notes []string
 	if note != "" {
@@ -90,6 +90,9 @@ func (s *Service) assess(ctx context.Context, spec policy.Request) (*CapacityRep
 	demand := map[string]float64{} // tenant -> outstanding GB in this pool, incl. this request
 	var reserved float64
 	for _, r := range all {
+		if r.ID == skipID { // a request being reviewed is judged as if it were not yet counted
+			continue
+		}
 		if r.RepairOf != "" || (r.Status != PendingApproval && r.Status != Approved) {
 			continue
 		}

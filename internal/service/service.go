@@ -235,12 +235,18 @@ func (s *Service) PlanRequest(ctx context.Context, p rbac.Principal, spec policy
 // evaluate runs policy, and for policy-valid specs also cost, capacity,
 // quota and fair share. Any capacity or quota problem is a denial too.
 func (s *Service) evaluate(ctx context.Context, spec policy.Request) (Plan, error) {
+	return s.evaluateExcluding(ctx, spec, "")
+}
+
+// evaluateExcluding is evaluate for a request that is already stored: skipID is left out of the
+// reservations, otherwise the request would be counted twice and look as if it broke its own quota.
+func (s *Service) evaluateExcluding(ctx context.Context, spec policy.Request, skipID string) (Plan, error) {
 	d := policy.EvaluateWith(spec, s.lim.PolicyTiers())
 	pl := Plan{Decision: d, RequiredApprovals: needed(spec.Env)}
 	if !d.Allowed {
 		return pl, nil
 	}
-	rep, line, notes, vs, err := s.assess(ctx, spec)
+	rep, line, notes, vs, err := s.assess(ctx, spec, skipID)
 	if err != nil {
 		return Plan{}, err
 	}

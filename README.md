@@ -144,6 +144,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/requests` | The newest requests the caller may read, newest first (their tenant's; all tenants for all-tenant roles). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. Not audited, because the console polls it. |
 | `POST /v1/requests` | Submit a request. Capacity is reserved atomically across replicas. |
 | `GET /v1/requests/{id}` | Request status and approvers. |
+| `GET /v1/requests/{id}/brief` | What an approver reads first: the platform's own facts and "look twice" flags for a waiting request (no model). Add `?summary=1` for a short plain-words summary from the assistant, if it is on. |
 | `GET /v1/requests/{id}/history` | What happened to the request, oldest first: submitted, approved, declined or withdrawn, repaired, expired. Same access as the status. |
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
 | `POST /v1/requests/{id}/decline` | Close a pending request: the requester withdraws it, or a human approver declines it. Optional body `{"reason": "..."}` (200 characters at most). It is audited and frees the quota and capacity it reserved. An approved request cannot be declined. |
@@ -247,7 +248,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 302 unit test results (including subtests) and 36 integration tests across
+Current counts: 309 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

@@ -68,6 +68,7 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
 	mux.HandleFunc("GET /v1/requests/{id}/history", a.authed(a.history))
+	mux.HandleFunc("GET /v1/requests/{id}/brief", a.authed(a.brief))
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/decline", a.authed(a.decline))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
@@ -237,6 +238,7 @@ type meOut struct {
 	CanViewOps   bool     `json:"can_view_ops"`
 	CanRevoke    bool     `json:"can_revoke_tokens"`
 	Assistant    bool     `json:"assistant"` // the assistant is configured and this person may request resources
+	Summaries    bool     `json:"summaries"` // the assistant is configured and this person may ask for a written brief
 }
 
 // me describes the caller. The capability flags only hint at what a UI should
@@ -246,7 +248,8 @@ func (a *API) me(w http.ResponseWriter, _ *http.Request, p rbac.Principal) {
 		CanReadAudit: rbac.Authorize(p, rbac.ReadAudit, "", "") == nil,
 		CanViewOps:   rbac.Authorize(p, rbac.ViewCapacity, "", "") == nil,
 		CanRevoke:    rbac.Authorize(p, rbac.RevokeTokens, "", "") == nil,
-		Assistant:    a.asst != nil && canAssist(p)}
+		Assistant:    a.asst != nil && canAssist(p),
+		Summaries:    a.asst != nil && p.Kind == rbac.KindHuman}
 	for _, r := range p.Roles {
 		o.Roles = append(o.Roles, string(r))
 	}
@@ -347,6 +350,51 @@ func (a *API) history(w http.ResponseWriter, r *http.Request, p rbac.Principal) 
 	out := make([]historyView, 0, len(es))
 	for _, e := range es {
 		out = append(out, historyView{e.ID, e.TS, e.Actor, e.Action, e.Outcome, e.Detail})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// briefOut is the platform's brief, plus, only when asked for and available, a model's plain-words
+// write-up of exactly that brief. The write-up never replaces the facts.
+type briefOut struct {
+	*service.Brief
+	Summary     string `json:"summary,omitempty"`
+	SummaryNote string `json:"summary_note,omitempty"`
+}
+
+// brief is what an approver reads before deciding: always the platform's own facts and flags;
+// with ?summary=1 also a short model-written summary of them (humans only, off without a key).
+func (a *API) brief(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	b, err := a.svc.Brief(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out := briefOut{Brief: b}
+	if r.URL.Query().Get("summary") == "1" {
+		switch {
+		case a.asst == nil:
+			out.SummaryNote = "The assistant is not set up on this server, so there is no written summary. The facts above are complete."
+		case p.Kind != rbac.KindHuman:
+			out.SummaryNote = "Written summaries are for people."
+		default:
+			if ok, err := a.asstRL.Allow(r.Context(), "assistant:"+p.Subject, 1); err != nil || !ok {
+				out.SummaryNote = "Too many assistant requests just now; try again in a few seconds."
+				break
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(65 * time.Second))
+			ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+			defer cancel()
+			text, nerr := a.asst.Narrate(ctx, b)
+			switch {
+			case errors.Is(nerr, assistant.ErrBudget):
+				out.SummaryNote = "The assistant has reached its daily limit. The facts above are complete."
+			case nerr != nil || text == "":
+				out.SummaryNote = "The assistant could not write a summary just now. The facts above are complete."
+			default:
+				out.Summary = text
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

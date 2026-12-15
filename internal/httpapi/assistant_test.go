@@ -149,3 +149,55 @@ func TestTheDailyLimitAnswers429AndABadConversationReadsPlainly(t *testing.T) {
 		t.Fatalf("the message should read plainly: %q", m)
 	}
 }
+
+func TestTheBriefIsAlwaysFactsAndASummaryOnlyWhenAskedFor(t *testing.T) {
+	const written = `{"stop_reason":"end_turn","content":[{"type":"text","text":"A small dev Redis cache for acme. It fits the team quota."}]}`
+	e, calls := withAssistant(t, written)
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pat := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	bot := e.token("bot", rbac.KindAgent, "acme", rbac.TenantDeveloper)
+	eve := e.token("eve", rbac.KindHuman, "globex", rbac.TenantDeveloper)
+	spec := map[string]any{"type": "redis_namespace", "tenant": "acme", "env": "dev", "name": "acme:cache", "max_memory_gb": 1, "eviction_policy": "allkeys-lru"}
+	code, req := e.do("POST", "/v1/requests", dana, spec)
+	if code != 201 && code != 200 {
+		t.Fatalf("submit: %d %v", code, req)
+	}
+	id, _ := req["id"].(string)
+
+	code, b := e.do("GET", "/v1/requests/"+id+"/brief", pat, nil)
+	if code != 200 || b["headline"] == nil || len(b["facts"].([]any)) == 0 || b["summary"] != nil {
+		t.Fatalf("facts without a summary: %d %v", code, b)
+	}
+	if *calls != 0 {
+		t.Fatal("the facts must cost no model call")
+	}
+	code, b = e.do("GET", "/v1/requests/"+id+"/brief?summary=1", pat, nil)
+	if code != 200 || b["summary"] != "A small dev Redis cache for acme. It fits the team quota." || len(b["facts"].([]any)) == 0 || *calls != 1 {
+		t.Fatalf("a summary next to the facts: %d %v (model calls %d)", code, b, *calls)
+	}
+	// an agent gets the facts but no model call; another team's person gets nothing
+	code, b = e.do("GET", "/v1/requests/"+id+"/brief?summary=1", bot, nil)
+	if code != 200 || b["summary"] != nil || b["summary_note"] == nil || *calls != 1 {
+		t.Fatalf("an agent: %d %v (model calls %d)", code, b, *calls)
+	}
+	if code, _ = e.do("GET", "/v1/requests/"+id+"/brief", eve, nil); code != 404 {
+		t.Fatalf("another team: %d", code)
+	}
+	if _, me := e.do("GET", "/v1/me", pat, nil); me["summaries"] != true {
+		t.Fatalf("an approver should be offered summaries: %v", me)
+	}
+	if _, me := e.do("GET", "/v1/me", bot, nil); me["summaries"] != false {
+		t.Fatalf("an agent should not: %v", me)
+	}
+}
+
+func TestWithoutAKeyTheBriefStillHasEveryFact(t *testing.T) {
+	e := newEnv(t, nil)
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pat := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	_, req := e.do("POST", "/v1/requests", dana, map[string]any{"type": "redis_namespace", "tenant": "acme", "env": "dev", "name": "acme:cache", "max_memory_gb": 1, "eviction_policy": "allkeys-lru"})
+	code, b := e.do("GET", "/v1/requests/"+req["id"].(string)+"/brief?summary=1", pat, nil)
+	if code != 200 || b["summary"] != nil || !strings.Contains(b["summary_note"].(string), "not set up") || len(b["facts"].([]any)) == 0 {
+		t.Fatalf("%d %v", code, b)
+	}
+}

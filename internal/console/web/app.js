@@ -120,6 +120,7 @@
 
   function signOut(note) {
     token = null; me = null; clearInterval(timer);
+    briefCache.clear(); briefBusy.clear(); briefLive = null;
     chat = []; proposals = []; prefill = null; // the next person on this tab must not see this person's conversation
     document.body.classList.remove('shell');
     $('nav').hidden = true; $('who').hidden = true;
@@ -340,6 +341,7 @@
   function renderDetail(r, into, reload, keep) {
     const prior = keep ? into.querySelector('[data-msg]') : null;
     const histWasOpen = keep && !!into.querySelector('[data-hist][open]'); // polling redraws this panel; keep History open
+    const briefWasOpen = keep && !!into.querySelector('[data-brief][open]');
     clear(into);
     if (!r) { into.append(h('div', { class: 'panel' }, emptyState('Select a request', 'Its approval trail and actions show here.'))); return; }
     const msg = prior || h('div', { 'data-msg': '' });
@@ -381,6 +383,7 @@
       h('div', { class: 'page-head' }, h('div', {}, h('h2', { text: r.spec.name }), h('div', { class: 'id mono', text: r.id })), chip(r.status)),
       h('div', {}, quorum(r, true), h('span', { class: 'quorum-label', text: have + ' of ' + r.approvals_needed + ' human approvals' })),
       trail,
+      briefPanel(r, briefWasOpen),
       hist,
       h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
       r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
@@ -391,6 +394,43 @@
       r.status === 'pending_approval' && r.requester === me.subject ? h('p', { class: 'help', text: 'You requested this, so someone else must approve it.' }) : null,
       r.status === 'pending_approval' && me.kind !== 'human' ? h('p', { class: 'help', text: 'Only humans can approve. Agents may propose.' }) : null,
       msg)));
+  }
+
+  // What an approver needs in front of them. The facts and flags are computed by the platform and
+  // always shown; a written summary is optional, comes from the assistant, and is labelled as such.
+  // The panel is redrawn every 15 seconds while the list refreshes, and a written summary can take
+  // half a minute, so what was fetched and what is still in flight live outside the panel.
+  const briefCache = new Map(), briefBusy = new Set();
+  let briefLive = null;
+  function briefPanel(r, wasOpen) {
+    if (r.status !== 'pending_approval') return null;
+    const key = r.id + ':' + r.status + ':' + (r.approvers || []).length;
+    const body = h('div', { class: 'stack' });
+    briefLive = { key, draw: null };
+    const det = h('details', { 'data-brief': '' }, h('summary', { text: 'Brief for the approver' }), body);
+    const draw = (b) => {
+      clear(body);
+      body.append(...[
+        h('p', { text: b.headline }),
+        h('ul', { class: 'facts' }, ...(b.facts || []).map((f) => h('li', { text: f }))),
+        ...(b.flags || []).map((f) => h('div', { class: 'viol' }, h('b', { text: 'Look twice' }), h('div', { text: f }))),
+        b.summary ? h('div', { class: 'summary' }, h('p', { text: b.summary }), h('p', { class: 'help', text: 'Written by the assistant from the facts above. Trust the facts, not this text.' })) : null,
+        b.summary_note ? h('p', { class: 'help', text: b.summary_note }) : null,
+        me.summaries && !b.summary ? h('button', { text: briefBusy.has(key) ? 'Writing…' : 'Write a plain-English summary', disabled: briefBusy.has(key), onclick: () => load(true) }) : null,
+      ].filter(Boolean)); // append() would print a missing piece as the word "null"
+    };
+    const load = async (summary) => {
+      if (summary) { briefBusy.add(key); if (briefLive && briefLive.key === key) briefLive.draw(briefCache.get(key)); }
+      const res = await api('/v1/requests/' + encodeURIComponent(r.id) + '/brief' + (summary ? '?summary=1' : ''));
+      briefBusy.delete(key);
+      if (!res.ok) { if (briefLive && briefLive.key === key) { clear(briefLive.body); briefLive.body.append(h('div', { class: 'msg bad', role: 'alert', text: errText(res) })); } return; }
+      briefCache.set(key, res.body);
+      if (briefLive && briefLive.key === key) briefLive.draw(res.body);
+    };
+    briefLive.draw = draw; briefLive.body = body;
+    det.addEventListener('toggle', () => { if (!det.open) return; if (briefCache.has(key)) draw(briefCache.get(key)); else load(false); });
+    if (wasOpen) det.open = true;
+    return det;
   }
 
   // First click arms the button for five seconds; the second performs the action.

@@ -258,3 +258,8 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
 .turn p { margin-top: var(--space-3xs); white-space: pre-wrap; }
 .ask { min-height: 5rem; font-family: inherit; font-size: 1rem; }
 .spec { margin: 0; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-pill); overflow-x: auto; font-family: var(--font-outlier); font-size: 0.8125rem; line-height: 1.6; }
+
+/* the approver's brief */
+.facts { margin: 0; padding-left: var(--space-lg); color: var(--color-ink-2); }
+.facts li + li { margin-top: var(--space-3xs); }
+.summary { padding: var(--space-xs) var(--space-md); border-left: 2px solid var(--color-rule); }
