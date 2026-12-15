@@ -21,17 +21,8 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 		return nil, err
 	}
 	tiers := newTierCache(a.s.store)
-	retiring := map[string]bool{} // approved for deletion: no longer desired, or this pass could recreate it
-	for _, r := range rs {
-		if r.Status == Approved && r.RetireOf != "" {
-			retiring[r.RetireOf] = true
-		}
-	}
 	var out []reconciler.Desired
-	for _, r := range rs {
-		if r.Status != Approved || r.oneShot() || retiring[r.ID] { // repairs and retirements are actions, not desired state
-			continue
-		}
+	for _, r := range desiredOf(rs) { // repairs and retirements are actions, not desired state
 		spec := r.Spec
 		if tier, ok, err := tiers.of(ctx, r.Tenant); err != nil {
 			return nil, err

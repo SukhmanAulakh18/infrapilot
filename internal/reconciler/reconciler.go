@@ -118,6 +118,28 @@ type Drifted struct {
 	Diffs []string
 }
 
+// What a pass saw of one approved resource on the platform itself.
+const (
+	InSync       = "in_sync" // exists and matches what was approved
+	DriftedState = "drifted" // exists but its live settings differ
+	Missing      = "missing" // approved but not on the platform (and could not be created this pass)
+	Unknown      = "unknown" // the check itself failed, so nothing is known
+)
+
+// Observation is the live state of one approved resource at the end of a pass.
+type Observation struct {
+	ID    string
+	State string
+	Diffs []string
+}
+
+// ViewSink records what passes observed so people can see it. prune is true on a
+// full pass: every approved resource was looked at, so any record not in obs is
+// stale (retired, dead-lettered) and must go.
+type ViewSink interface {
+	Record(ctx context.Context, obs []Observation, prune bool) error
+}
+
 type Result struct {
 	Applied  []string
 	Existing int
@@ -131,6 +153,8 @@ type Result struct {
 	Dead   []Dead
 	Fenced bool // this instance was superseded and stopped
 	Full   bool // every resource was checked this pass, so Drifted is the complete list
+	// Observed is what this pass saw of each resource it touched. A full pass touches all of them.
+	Observed []Observation
 }
 
 type Reconciler struct {
@@ -140,6 +164,7 @@ type Reconciler struct {
 	MaxAttempts int
 	Repairs     RepairSource // optional: approved repairs to execute
 	Retires     RetireSource // optional: approved retirements to execute
+	View        ViewSink     // optional: where to record what each pass saw on the platform
 	// Tiers is the tier table the policy re-check uses. It must be the one the API
 	// approved requests under; nil means the built-in tiers.
 	Tiers map[string]policy.Tier
@@ -189,20 +214,25 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		has, err := r.Be.Has(ctx, d)
 		if err != nil {
 			res.Failed = append(res.Failed, d.ID)
+			res.Observed = append(res.Observed, Observation{ID: d.ID, State: Unknown})
 			continue
 		}
 		if has {
 			r.known[d.ID] = true
 			res.Existing++
+			ob := Observation{ID: d.ID, State: InSync}
 			if dd, ok := r.Be.(DriftDetector); ok {
 				diffs, err := dd.Drift(ctx, d)
 				switch {
 				case err != nil: // not "no drift": the check itself is broken, and that must show
 					res.Failed = append(res.Failed, d.ID)
+					ob.State = Unknown
 				case len(diffs) > 0:
 					res.Drifted = append(res.Drifted, Drifted{ID: d.ID, Diffs: diffs})
+					ob.State, ob.Diffs = DriftedState, diffs
 				}
 			}
+			res.Observed = append(res.Observed, ob)
 			continue
 		}
 		if dec := r.evaluate(d.Spec); !dec.Allowed {
@@ -212,6 +242,7 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		switch err := r.Be.Apply(ctx, r.Token, d); {
 		case err == nil:
 			res.Applied = append(res.Applied, d.ID)
+			res.Observed = append(res.Observed, Observation{ID: d.ID, State: InSync})
 			r.known[d.ID] = true
 			delete(r.attempts, d.ID)
 		case errors.Is(err, ErrStaleToken):
@@ -219,9 +250,16 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			return res, nil // a newer instance owns this; do nothing more
 		default:
 			res.Failed = append(res.Failed, d.ID)
+			res.Observed = append(res.Observed, Observation{ID: d.ID, State: Missing})
 			if r.attempts[d.ID]++; r.attempts[d.ID] >= r.MaxAttempts {
 				r.kill(ctx, &res, d.ID, fmt.Sprintf("gave up after %d attempts: %v", r.MaxAttempts, err))
 			}
+		}
+	}
+	if r.View != nil && !res.Fenced && (full || len(res.Observed) > 0) {
+		// Before repairs and retirements, so what is shown is what this pass found.
+		if err := r.View.Record(ctx, res.Observed, full); err != nil {
+			res.Failed = append(res.Failed, "backend view: "+err.Error())
 		}
 	}
 	if r.Repairs != nil && !res.Fenced {

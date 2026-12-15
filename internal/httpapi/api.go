@@ -64,6 +64,7 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
 	mux.HandleFunc("GET /v1/me", a.authed(a.me))
 	mux.HandleFunc("GET /v1/quota", a.authed(a.quota))
+	mux.HandleFunc("GET /v1/backend", a.authed(a.backend))
 	mux.HandleFunc("GET /v1/requests", a.authed(a.list))
 	mux.HandleFunc("POST /v1/requests", a.authed(a.submit))
 	mux.HandleFunc("GET /v1/requests/{id}", a.authed(a.status))
@@ -321,6 +322,16 @@ func (a *API) quota(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusOK, q)
+}
+
+// backend sets what was approved against what the reconciler last found on the platforms.
+func (a *API) backend(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	v, err := a.svc.BackendView(r.Context(), p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // ops is the operator's at-a-glance view: queue and pool health.

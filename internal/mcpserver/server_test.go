@@ -13,6 +13,7 @@ import (
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -64,7 +65,7 @@ func topic(rf int, name string) map[string]any {
 
 var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 
-// The tool surface is exactly these eleven read/propose tools. No approve,
+// The tool surface is exactly these twelve read/propose tools. No approve,
 // apply or delete, ever.
 func TestToolSurfaceIsPinned(t *testing.T) {
 	cs := connect(t, newSvc(), agent)
@@ -300,5 +301,35 @@ func TestAnAgentCanPlanAndProposeARetirementButNeverDecideOrCarryItOut(t *testin
 	// still there, still approved: proposing deleted nothing
 	if st, _ := svc.Status(ctx, approver, r.ID); st.Status != service.Approved {
 		t.Errorf("proposing a retirement must not change the resource: %s", st.Status)
+	}
+}
+
+// An agent can see which of its team's resources drifted on the platform, and only that team's.
+func TestAnAgentSeesDriftOnItsOwnTeamsResourcesOnly(t *testing.T) {
+	ctx := context.Background()
+	svc := newSvc()
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.PlatformApprover}}
+	mk := func(team, name string) string {
+		p := rbac.Principal{Subject: team + "-human", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: team}
+		r, err := svc.Submit(ctx, p, policy.Request{Type: policy.Redis, Tenant: team, Env: policy.Dev, Name: name, MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Approve(ctx, approver, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	mine, theirs := mk("acme", "acme:cache"), mk("globex", "globex:cache")
+	if err := svc.ViewSource().(service.ViewSource).Record(ctx, []reconciler.Observation{
+		{ID: mine, State: reconciler.DriftedState, Diffs: []string{"max memory: approved 1 GB, live 4 GB"}},
+		{ID: theirs, State: reconciler.DriftedState, Diffs: []string{"secret"}},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+	out, isErr := call(t, connect(t, svc, agent), "check_backend", map[string]any{})
+	lines, _ := out["resources"].([]any)
+	if isErr || len(lines) != 1 || lines[0].(map[string]any)["state"] != "drifted" || strings.Contains(fmt.Sprint(out), "globex") {
+		t.Fatalf("%v %v", out, isErr)
 	}
 }

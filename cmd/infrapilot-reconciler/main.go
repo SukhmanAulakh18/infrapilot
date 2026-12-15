@@ -162,6 +162,7 @@ func run(log *slog.Logger) error {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
 		r.Retires = svc.RetireSource()
+		r.View = svc.ViewSource()
 		r.Tiers = svc.Limits().PolicyTiers()
 		r.FullEvery = fullEvery
 		return r

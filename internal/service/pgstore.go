@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS revocations (
   at      timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS revocations_expires_idx ON revocations(expires);
+CREATE TABLE IF NOT EXISTS backend_state (
+  request_id text PRIMARY KEY,
+  state      text NOT NULL,
+  diffs      text[] NOT NULL DEFAULT '{}',
+  checked    timestamptz NOT NULL
+);
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS repair_of text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS retire_of text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';

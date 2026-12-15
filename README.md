@@ -156,6 +156,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
 | `POST /v1/assistant` | The console assistant (off unless the server has `ANTHROPIC_API_KEY`): plain words in, a policy-checked draft out. It cannot submit or approve. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
 | `GET /v1/quota` | The caller's team: reserved storage in each pool against its tier's quota, with a level (ok, warning over 80%, critical over 90%, over). Empty for a caller without a team. |
+| `GET /v1/backend` | What was approved set against what the reconciler last found on Kafka, Elasticsearch and Redis, per resource: matches, drifted (with what differs), missing, could not check, or not checked yet. A team sees its own; a platform role sees all. Read only. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /v1/ops` | Operations summary (platform operator role, and agents, which may view capacity): queue, oldest pending request, pool use, and whether the limits are only illustrative. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /healthz` | Liveness. |
 | `GET /readyz` | Readiness, no token needed: 200 when the database answers, 503 when it does not (the answer is reused for one second). |
@@ -172,8 +173,8 @@ code builds the page with `textContent` only. The look uses IBM's open-source Ca
 request live in the URL, so a link opens the same view. Approve and repair are two-step buttons, and retiring a resource shows what it deletes and asks for its name to be typed; the server
 enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
-The MCP server (`cmd/infrapilot-mcp`) exposes eleven tools to an agent acting for one identity:
-`list_my_resources`, `check_quota`, `plan_request`, `explain_denial`, `forecast_capacity`,
+The MCP server (`cmd/infrapilot-mcp`) exposes twelve tools to an agent acting for one identity:
+`list_my_resources`, `check_quota`, `check_backend`, `plan_request`, `explain_denial`, `forecast_capacity`,
 `submit_request`, `request_repair`, `plan_retire`, `request_retire`, `request_status`, `request_history`. There is no approve, apply or
 delete tool: `request_retire` only proposes, naming the resource twice (id and exact name), and a person still approves it. A test pins
 the tool list. Set `DATABASE_URL` (and `LIMITS_FILE`) to the same values as the API and the agent sees the real platform; without
@@ -252,7 +253,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 330 unit test results (including subtests) and 36 integration tests across
+Current counts: 339 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

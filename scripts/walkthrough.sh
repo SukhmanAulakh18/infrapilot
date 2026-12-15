@@ -151,6 +151,17 @@ if [ -n "$RC" ]; then
 fi
 st=$(body "$(call "$DANA" GET "/v1/requests/$ID")" | jget status); [ "$st" = retired ] && ok "the original request is now: $st" || bad "original status is $st, wanted retired"
 
+step "13. On the platforms: what was approved, set against what the reconciler found"
+r=$(call "$DANA" GET /v1/backend); [ "$(code "$r")" = 200 ] && ok "the team's view loads: $(body "$r" | head -c 160)" || bad "backend view $r"
+if [ -n "${K:-}" ] && [ -n "${E:-}" ]; then
+  seen=""
+  for _ in $(seq 1 12); do
+    v=$(body "$(call "$DANA" GET /v1/backend)")
+    echo "$v" | grep -q "\"request_id\":\"$K\"[^}]*\"state\":\"in_sync\"" && echo "$v" | grep -q "\"request_id\":\"$E\"[^}]*\"state\":\"in_sync\"" && { seen=1; break; }
+    sleep 5; done
+  [ -n "$seen" ] && ok "the Kafka topic and the Elasticsearch index both read: matches what was approved" || bad "the live view never showed $K and $E as in_sync"
+fi
+
 printf '\n'
 if [ "$fails" = 0 ]; then printf '\033[32mAll checks passed.\033[0m Open %s/console/ and look at %s.\n' "$BASE" "$ID"
 else printf '\033[31m%s check(s) failed.\033[0m\n' "$fails"; exit 1; fi

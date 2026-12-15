@@ -18,6 +18,19 @@ Platform operators see an **Operations** page in the console (`GET /v1/ops`): re
 of the oldest, approved requests held in place, the capacity watermark, and each shared pool's used and reserved space.
 Tenant users do not see it, and the API refuses them.
 
+## On the platforms: approved against live
+
+The **On the platforms** page (`GET /v1/backend`, and the `check_backend` tool for agents) sets each approved resource against what
+the reconciler last found on Kafka, Elasticsearch or Redis: *matches*, *drifted* (with what differs, such as retention 7 days
+approved and 30 live), *missing*, *could not check* (the platform did not answer) or *not checked yet*. Drifted ones lead the list and
+link to the request, where a person proposes a repair. A team sees its own resources; a platform role sees every team's.
+
+How it works: the reconciler records what each pass saw in the `backend_state` table. New resources are recorded the pass they are
+created; every full sweep (`FULL_SWEEP_EVERY`, 20 passes by default) re-checks all of them and removes records for resources that
+are gone. If the newest record is older than 15 minutes the page says the reconciler may not be reporting, so a dead reconciler
+cannot leave a green picture up for ever. Limits: it lists only approved resources, so something created by hand on the platform
+is not shown, and a Redis resource "matches" when its record exists (see docs/STATUS.md).
+
 ## Quota alerts
 
 Teams see their own quotas on the Requests page. A bar turns amber at 80%, red at 90%, and "over quota" above 100%,

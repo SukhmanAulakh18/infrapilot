@@ -18,6 +18,7 @@ import (
 	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/ratelimit"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
+	"github.com/SukhmanAulakh18/infrapilot/internal/reconciler"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
 
@@ -46,6 +47,10 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 		if _, err := svc.Approve(t.Context(), rbac.Principal{Subject: a, Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}, "req-0001"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := svc.ViewSource().(service.ViewSource).Record(t.Context(), []reconciler.Observation{{ID: "req-0001", State: reconciler.DriftedState,
+		Diffs: []string{"retention: approved 7 days, live 30 days"}}}, true); err != nil {
+		t.Fatal(err)
 	}
 	v, err := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
 	if err != nil {
@@ -76,7 +81,7 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 		}
 		return out
 	}
-	danaFix := fetch(auth.Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/quota")
+	danaFix := fetch(auth.Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/quota", "/v1/backend")
 	detailFix := fetch(auth.Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/quota", "/v1/requests/req-0001", "/v1/requests/req-0002")
 	patFix := fetch(auth.Claims{Sub: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/requests/req-0001", "/v1/requests/req-0002")
 	olgaFix := fetch(auth.Claims{Sub: "olga", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformOperator}, Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/ops")
@@ -120,6 +125,16 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 	if text, _ = run(patFix, "requests?id=req-0001"); strings.Contains(text, "Retire this resource") {
 		t.Errorf("an approver is not on the team and is not offered Retire:\n%s", text)
 	}
+	// The live view: what was approved set against what the reconciler found there, trouble counted.
+	text, nav := run(danaFix, "live")
+	for _, want := range []string{"On the platforms", "acme.orders.events", "Kafka topic", "Drifted", "retention: approved 7 days, live 30 days", "Open to repair", "1need a person", "Anything created on the platform by hand"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("live page lacks %q:\n%s", want, text)
+		}
+	}
+	if !strings.Contains(nav, "On the platforms") {
+		t.Errorf("the live view must be in the navigation: %q", nav)
+	}
 	text, _ = run(danaFix, "help")
 	for _, want := range []string{"What “applied” means", "only registered", "does not create credentials for any resource"} {
 		if !strings.Contains(text, want) {
@@ -127,7 +142,7 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 		}
 	}
 	// The tour offers each person only what their role can do, and prints no stray "null".
-	text, nav := run(danaFix, "tour")
+	text, nav = run(danaFix, "tour")
 	for _, want := range []string{"Take the tour", "Check a request before you send it", "Try a Redis sample", "Follow a request"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("developer tour lacks %q:\n%s", want, text)

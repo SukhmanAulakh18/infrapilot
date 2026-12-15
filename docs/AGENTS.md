@@ -10,6 +10,7 @@ there is no such tool, a test pins the list, and agent tokens cannot hold those 
 |---|---|
 | `list_my_resources` | See your team's requests and resources |
 | `check_quota` | See your tier's limits and how much is used |
+| `check_backend` | See which of your team's approved resources match, drifted from, or are missing on the platform |
 | `plan_request` | Dry run: would policy allow this, and how many approvals would it need |
 | `explain_denial` | Turn a refusal into concrete fixes |
 | `forecast_capacity` | Time to run out of room (platform operators only) |

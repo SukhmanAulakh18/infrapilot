@@ -202,7 +202,7 @@
     const nav = clear($('nav')); nav.hidden = false;
     document.body.classList.add('shell');
     const item = (id, text) => h('button', { 'data-v': id, text, onclick: () => go(id) });
-    put(nav, h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'), me.assistant ? item('assistant', 'Assistant') : null);
+    put(nav, h('span', { class: 'group', text: 'Work' }), item('requests', 'Requests'), item('new', 'New request'), item('live', 'On the platforms'), me.assistant ? item('assistant', 'Assistant') : null);
     if (me.can_view_ops || me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }));
     if (me.can_view_ops) nav.append(item('ops', 'Operations'));
     if (me.can_read_audit) nav.append(item('audit', 'Audit'));
@@ -223,13 +223,13 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'assistant', 'ops', 'audit', 'tour', 'help'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'live', 'assistant', 'ops', 'audit', 'tour', 'help'].includes(path) ? path : 'requests';
     if (v === 'assistant' && !me.assistant) return go('requests');
     if (v === 'audit' && !me.can_read_audit) return go('requests');
     if (v === 'ops' && !me.can_view_ops) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', tour: 'Tour', help: 'How it works' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, assistant: viewAssistant, ops: viewOps, audit: viewAudit, tour: viewTour, help: viewHelp })[v]();
+    document.title = { requests: 'Requests', new: 'New request', live: 'On the platforms', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', tour: 'Tour', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, live: viewLive, assistant: viewAssistant, ops: viewOps, audit: viewAudit, tour: viewTour, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -667,6 +667,50 @@
     }
     if (c && !c.within_quota) stack.append(h('p', { class: 'msg bad', text: 'Tenant quota of ' + c.tenant_quota_gb + ' GB would be exceeded.' }));
     for (const n of p.notes || []) stack.append(h('p', { class: 'help', text: 'Note: ' + n }));
+  }
+
+
+  // ---------- on the platforms: what was approved, set against what the reconciler found there ----------
+  const liveState = {
+    in_sync: ['ok', 'Matches', 'Found on the platform, and its settings match the approval.'],
+    drifted: ['bad', 'Drifted', 'Found, but its live settings differ from the approval.'],
+    missing: ['bad', 'Missing', 'Approved, but not on the platform, and the reconciler could not create it.'],
+    unknown: ['wait', 'Could not check', 'The platform did not answer, so nothing is known about this one.'],
+    not_checked: ['wait', 'Not checked yet', 'The reconciler has not looked at this one yet.'],
+  };
+  const typeName = { kafka_topic: 'Kafka topic', es_index: 'Elasticsearch index', redis_namespace: 'Redis namespace' };
+  async function viewLive() {
+    const body = h('div');
+    const load = async () => {
+      const r = await api('/v1/backend');
+      if (!r.ok) { clear(body).append(errorState(r, load)); return; }
+      const v = r.body, lines = v.resources || [], c = v.counts || {};
+      const teams = new Set(lines.map((l) => l.tenant)).size > 1;
+      const trouble = (c.drifted || 0) + (c.missing || 0);
+      const stat = (big, unit, text) => h('section', { class: 'card' }, h('div', { class: 'big' }, h('strong', { text: String(big) }), h('span', { text: unit })), h('p', { class: 'sub', text }));
+      const row = (l) => {
+        const [cls, word, why] = liveState[l.state] || ['', label(l.state), ''];
+        return h('tr', {}, h('td', { class: 'mono', text: l.name }), teams ? h('td', { text: l.tenant }) : null, h('td', { text: typeName[l.type] || label(l.type) }),
+          h('td', {}, h('span', { class: 'chip ' + cls, title: why, text: word })),
+          h('td', { class: 'sub' }, (l.diffs || []).length ? h('ul', { class: 'plain' }, l.diffs.map((d) => h('li', { text: d }))) : (l.state === 'in_sync' ? '' : why)),
+          h('td', {}, l.checked_at ? when(l.checked_at) : 'never'),
+          h('td', {}, h('button', { class: 'quiet', text: l.state === 'drifted' ? 'Open to repair' : 'Open', onclick: () => go('requests?id=' + encodeURIComponent(l.request_id)) })));
+      };
+      put(clear(body),
+        v.stale && lines.length ? h('div', { class: 'msg warn', role: 'status', text: 'The reconciler has not reported for a while, so this may be out of date. Check that it is running (docs/OPERATIONS.md).' }) : null,
+        h('div', { class: 'overview' },
+          stat(c.in_sync || 0, 'match what was approved', 'Found on the platform with the approved settings.'),
+          stat(trouble, 'need a person', trouble ? 'Drifted or missing. Open one to propose a repair.' : 'Nothing has drifted or gone missing.')),
+        lines.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Approved resources against the platform, worst first' }),
+          h('thead', {}, h('tr', {}, ['Resource', teams ? 'Team' : null, 'Kind', 'On the platform', 'What differs', 'Checked', ''].filter((t) => t !== null).map((t) => h('th', { scope: 'col', text: t })))),
+          h('tbody', {}, lines.map(row))))
+          : emptyState('Nothing approved yet', 'Once a request is approved, it shows here with what the reconciler found on Kafka, Elasticsearch or Redis.'),
+        h('p', { class: 'sub', text: 'Looks only at resources someone approved. Anything created on the platform by hand, outside InfraPilot, is not listed.' }));
+    };
+    clear($('main')).append(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'On the platforms' }), h('p', { class: 'sub', text: 'What was approved, set against what the reconciler last found. Updates every 15 seconds.' })), h('button', { class: 'secondary', onclick: load, text: 'Refresh' })), body);
+    body.append(skeleton(3));
+    timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
+    await load();
   }
 
   // ---------- operations (platform operators): queue and shared-pool health ----------

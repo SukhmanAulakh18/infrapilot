@@ -43,6 +43,11 @@ what would be deleted, what is left behind (Elasticsearch indices are not delete
 typed. Asking deletes nothing; people approve it like any request. The sandbox has no reconciler, so it stops at approved:
 the delete itself is shown in the Compose stack and in `docs/OPERATIONS.md`.
 
+Open **On the platforms** to see approved set against live. The sandbox has no reconciler, so every resource reads *Not checked
+yet* with a note that nothing is reporting, which is the true state; against the Compose stack each one reads *Matches*, and a
+setting changed by hand on the platform turns it *Drifted*, with what differs, a link to the repair, and the same view for an agent
+through `check_backend`.
+
 The seed data also contains a request an **AI agent proposed**. It is waiting for a person:
 agents can propose and plan, and only people approve.
 

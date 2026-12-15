@@ -63,6 +63,7 @@ type MemStore struct {
 	next  int
 	audit []AuditEntry
 	revs  []revoke.Entry
+	seen  map[string]Observed
 }
 
 func NewMemStore(tenantTiers map[string]string) *MemStore {

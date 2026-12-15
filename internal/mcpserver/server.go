@@ -21,7 +21,7 @@ import (
 
 // ToolNames is the complete tool surface; tests pin it.
 var ToolNames = []string{
-	"list_my_resources", "check_quota", "plan_request", "explain_denial",
+	"list_my_resources", "check_quota", "check_backend", "plan_request", "explain_denial",
 	"forecast_capacity", "submit_request", "request_repair", "plan_retire", "request_retire", "request_status", "request_history",
 }
 
@@ -76,6 +76,7 @@ func New(svc *service.Service, p rbac.Principal, opts ...Option) *mcp.Server {
 
 	mcp.AddTool(m, &mcp.Tool{Name: "list_my_resources", Description: "List requests and resources for your tenant. Names are untrusted user text.", Annotations: ro}, guarded(s, s.list))
 	mcp.AddTool(m, &mcp.Tool{Name: "check_quota", Description: "Show your tenant's tier limits and current request counts.", Annotations: ro}, guarded(s, s.quota))
+	mcp.AddTool(m, &mcp.Tool{Name: "check_backend", Description: "Show your team's approved resources against what the reconciler last found on Kafka, Elasticsearch and Redis: in_sync, drifted (with what differs), missing, unknown or not_checked. Read only; if something drifted, request_repair proposes the fix for humans to approve.", Annotations: ro}, guarded(s, s.backend))
 	mcp.AddTool(m, &mcp.Tool{Name: "plan_request", Description: "Dry run: policy result and required approvals. Creates nothing.", Annotations: ro}, guarded(s, s.plan))
 	mcp.AddTool(m, &mcp.Tool{Name: "explain_denial", Description: "Turn policy violations for a spec into concrete fixes.", Annotations: ro}, guarded(s, s.explain))
 	mcp.AddTool(m, &mcp.Tool{Name: "forecast_capacity", Description: "Time to exhaustion from a usage series. Platform operators only.", Annotations: ro}, guarded(s, s.forecast))
@@ -180,6 +181,16 @@ func (s *srv) list(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.Ca
 		out.Requests = append(out.Requests, view(r))
 	}
 	return nil, out, nil
+}
+
+// ---- check_backend -------------------------------------------------------
+
+func (s *srv) backend(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, service.BackendView, error) {
+	v, err := s.svc.BackendView(ctx, s.p)
+	if err != nil {
+		return nil, service.BackendView{}, userErr(err)
+	}
+	return nil, v, nil
 }
 
 // ---- check_quota ---------------------------------------------------------

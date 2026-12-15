@@ -467,3 +467,28 @@ func TestRetireOverHTTPIsPlannedProposedByAnAgentAndDecidedByHumans(t *testing.T
 		t.Fatalf("%d %v", code, body)
 	}
 }
+
+func TestBackendViewOverHTTPIsScopedAndNeedsALogin(t *testing.T) {
+	e := newEnv(t, nil)
+	dev := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	other := e.token("olga", rbac.KindHuman, "globex", rbac.TenantAdmin)
+	pa1 := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	pa2 := e.token("paul", rbac.KindHuman, "", rbac.PlatformApprover)
+
+	_, body := e.do("POST", "/v1/requests", dev, topic(3))
+	id := body["id"].(string)
+	for _, a := range []string{pa1, pa2} {
+		e.do("POST", "/v1/requests/"+id+"/approve", a, nil)
+	}
+	if code, _ := e.do("GET", "/v1/backend", "", nil); code != 401 {
+		t.Fatalf("no login: want 401, got %d", code)
+	}
+	code, v := e.do("GET", "/v1/backend", dev, nil)
+	lines, _ := v["resources"].([]any)
+	if code != 200 || len(lines) != 1 || lines[0].(map[string]any)["state"] != "not_checked" {
+		t.Fatalf("an approved resource nobody has checked yet: %d %v", code, v)
+	}
+	if code, v = e.do("GET", "/v1/backend", other, nil); code != 200 || len(v["resources"].([]any)) != 0 {
+		t.Fatalf("another team sees nothing of it: %d %v", code, v)
+	}
+}
