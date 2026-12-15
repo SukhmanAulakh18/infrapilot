@@ -62,7 +62,7 @@ type Persona struct {
 // Personas lists them in the order a first visit should meet them.
 func Personas() []Persona {
 	return []Persona{
-		{ID: "dana", Name: "Dana", Role: "Developer, team acme", Blurb: "Asks for Kafka, Elasticsearch and Redis for her team.", Try: "Check a request, submit it, then watch it wait for approval.",
+		{ID: "dana", Name: "Dana", Role: "Developer, team acme", Blurb: "Asks for Kafka, Elasticsearch and Redis for her team.", Try: "Check a request, submit it, then watch it wait for approval. On an approved one, open Retire this resource.",
 			roles: []rbac.Role{rbac.TenantDeveloper}, tenant: "acme", kind: rbac.KindHuman},
 		{ID: "pat", Name: "Pat", Role: "Approver", Blurb: "Decides requests. Production needs two different people.", Try: "Open the waiting request, read its brief, approve it. Then switch to Paul.",
 			roles: []rbac.Role{rbac.PlatformApprover}, kind: rbac.KindHuman},

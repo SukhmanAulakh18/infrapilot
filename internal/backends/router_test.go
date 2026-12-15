@@ -36,3 +36,54 @@ func TestRoutesByTypeAndRefusesUnconfigured(t *testing.T) {
 		t.Fatal("unknown type must be an error")
 	}
 }
+
+// The reconciler looks for drift detection, repair and retirement on the backend it was
+// given. Before the router forwarded them, in the real reconciler drift was never
+// detected and every repair failed, with every unit test still green, because the unit
+// tests used the backends directly. This runs a real pass through the router.
+type capable struct {
+	rec
+	drift    []string
+	repaired int
+	retired  int
+}
+
+func (c *capable) Has(context.Context, reconciler.Desired) (bool, error) { return true, nil }
+func (c *capable) Drift(context.Context, reconciler.Desired) ([]string, error) {
+	return c.drift, nil
+}
+func (c *capable) Repair(context.Context, uint64, reconciler.Desired) error { c.repaired++; return nil }
+func (c *capable) Retire(context.Context, uint64, reconciler.Desired) error { c.retired++; return nil }
+
+func TestARealPassThroughTheRouterSeesDriftAndCanRepairAndRetire(t *testing.T) {
+	k := &capable{drift: []string{"partitions: approved 6, live 3"}}
+	r := Router{Kafka: k}
+	d := reconciler.Desired{ID: "req-1", Spec: policy.Request{Type: policy.Kafka, Tenant: "acme", Tier: "B", Env: policy.Dev, Name: "acme.a.events",
+		Partitions: 6, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7, CleanupPolicy: "delete"}}
+	rc := reconciler.New(reconciler.SourceFunc(func(context.Context) ([]reconciler.Desired, error) { return []reconciler.Desired{d}, nil }), r, 1, 3)
+	res, err := rc.Pass(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Drifted) != 1 || res.Drifted[0].ID != "req-1" {
+		t.Fatalf("drift on a Kafka topic must reach the reconciler through the router: %+v", res)
+	}
+	if err := r.Repair(context.Background(), 1, d); err != nil || k.repaired != 1 {
+		t.Errorf("repair must be forwarded: %v %d", err, k.repaired)
+	}
+	if err := r.Retire(context.Background(), 1, d); err != nil || k.retired != 1 {
+		t.Errorf("retire must be forwarded: %v %d", err, k.retired)
+	}
+	// a backend with no such capability is an error for repair and retire, and "no drift" for drift
+	plain := Router{ES: &rec{}}
+	es := reconciler.Desired{Spec: policy.Request{Type: policy.ES}}
+	if err := plain.Retire(context.Background(), 1, es); err == nil {
+		t.Error("a backend that cannot retire must say so, not pretend")
+	}
+	if err := plain.Repair(context.Background(), 1, es); err == nil {
+		t.Error("a backend that cannot repair must say so")
+	}
+	if diffs, err := plain.Drift(context.Background(), es); err != nil || diffs != nil {
+		t.Errorf("no drift check means none reported: %v %v", diffs, err)
+	}
+}

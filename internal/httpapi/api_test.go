@@ -417,3 +417,53 @@ func TestDeclineEndpoint(t *testing.T) {
 		t.Fatalf("declining twice: %d", code)
 	}
 }
+
+func TestRetireOverHTTPIsPlannedProposedByAnAgentAndDecidedByHumans(t *testing.T) {
+	e := newEnv(t, nil)
+	bot := e.token("dana-agent", rbac.KindAgent, "acme", rbac.TenantDeveloper)
+	dev := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pa1 := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	pa2 := e.token("paul", rbac.KindHuman, "", rbac.PlatformApprover)
+	globex := e.token("olga", rbac.KindHuman, "globex", rbac.TenantAdmin)
+
+	spec := topic(3)
+	_, body := e.do("POST", "/v1/requests", dev, spec)
+	id, name := body["id"].(string), spec["name"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/retire", dev, map[string]any{"confirm_name": name}); code != 409 {
+		t.Fatalf("retiring something not yet approved: want 409, got %d", code)
+	}
+	for _, a := range []string{pa1, pa2} {
+		e.do("POST", "/v1/requests/"+id+"/approve", a, nil)
+	}
+	code, pl := e.do("GET", "/v1/requests/"+id+"/retire-plan", dev, nil)
+	if code != 200 || pl["irreversible"] != true || pl["required_approvals"] != float64(2) || pl["blocked"] != nil {
+		t.Fatalf("plan: %d %v", code, pl)
+	}
+	if code, _ := e.do("GET", "/v1/requests/"+id+"/retire-plan", globex, nil); code != 404 {
+		t.Fatalf("another team's plan: want 404, got %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/retire", globex, map[string]any{"confirm_name": name}); code != 404 {
+		t.Fatalf("another team: want 404, got %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/retire", bot, map[string]any{"confirm_name": "acme.something.else"}); code != 409 {
+		t.Fatalf("a wrong confirmation: want 409, got %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/retire", bot, map[string]any{"confirm_name": name, "spec": "x"}); code != 400 {
+		t.Fatalf("unknown fields are refused: want 400, got %d", code)
+	}
+	code, ret := e.do("POST", "/v1/requests/"+id+"/retire", bot, map[string]any{"confirm_name": name})
+	if code != 201 || ret["retire_of"] != id || ret["status"] != "pending_approval" || ret["approvals_needed"] != float64(2) {
+		t.Fatalf("%d %v", code, ret)
+	}
+	rid := ret["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+rid+"/approve", bot, nil); code != 403 && code != 404 {
+		t.Fatalf("an agent approved a retirement: %d", code)
+	}
+	if code, b := e.do("GET", "/v1/requests/"+rid+"/brief", pa1, nil); code != 200 || !strings.Contains(fmt.Sprint(b["headline"]), "RETIRE") {
+		t.Fatalf("the approver's brief must say it is a retirement: %d %v", code, b)
+	}
+	e.do("POST", "/v1/requests/"+rid+"/approve", pa1, nil)
+	if code, body := e.do("POST", "/v1/requests/"+rid+"/approve", pa2, nil); code != 200 || body["status"] != "approved" {
+		t.Fatalf("%d %v", code, body)
+	}
+}

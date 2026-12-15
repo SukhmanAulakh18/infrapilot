@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/SukhmanAulakh18/infrapilot/internal/policy"
 	"github.com/SukhmanAulakh18/infrapilot/internal/rbac"
 	"github.com/SukhmanAulakh18/infrapilot/internal/service"
 )
@@ -62,7 +64,7 @@ func topic(rf int, name string) map[string]any {
 
 var agent = rbac.Principal{Subject: "dana-agent", Kind: rbac.KindAgent, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
 
-// The tool surface is exactly these nine read/propose tools. No approve,
+// The tool surface is exactly these eleven read/propose tools. No approve,
 // apply or delete, ever.
 func TestToolSurfaceIsPinned(t *testing.T) {
 	cs := connect(t, newSvc(), agent)
@@ -266,5 +268,37 @@ func TestRequestHistoryToolReturnsTheStoryAsUntrustedText(t *testing.T) {
 	}
 	if _, isErr := call(t, cs, "request_history", map[string]any{"id": "req-9999"}); !isErr {
 		t.Error("unknown id must be an error")
+	}
+}
+
+// An agent may look at what a retirement would do and propose one, but it names the resource
+// twice (id and exact name) and cannot approve, delete or carry anything out.
+func TestAnAgentCanPlanAndProposeARetirementButNeverDecideOrCarryItOut(t *testing.T) {
+	ctx := context.Background()
+	svc := newSvc()
+	human := rbac.Principal{Subject: "dana", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.TenantDeveloper}, TenantID: "acme"}
+	approver := rbac.Principal{Subject: "pat", Kind: rbac.KindHuman, Envs: rbac.AllEnvs, Roles: []rbac.Role{rbac.PlatformApprover}}
+	r, err := svc.Submit(ctx, human, policy.Request{Type: policy.Redis, Tenant: "acme", Env: policy.Dev, Name: "acme:cache", MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Approve(ctx, approver, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, svc, agent)
+	pl, isErr := call(t, cs, "plan_retire", map[string]any{"id": r.ID})
+	if isErr || pl["name"] != "acme:cache" || fmt.Sprint(pl["required_approvals"]) != "1" {
+		t.Fatalf("plan: %v %v", pl, isErr)
+	}
+	if _, isErr := call(t, cs, "request_retire", map[string]any{"id": r.ID, "confirm_name": "acme:wrong"}); !isErr {
+		t.Error("a wrong confirmation must be an error")
+	}
+	out, isErr := call(t, cs, "request_retire", map[string]any{"id": r.ID, "confirm_name": "acme:cache"})
+	if isErr || out["status"] != "pending_approval" || !strings.Contains(out["next_action"].(string), "DELETE") || out["retire_of"] != r.ID {
+		t.Fatalf("propose: %v %v", out, isErr)
+	}
+	// still there, still approved: proposing deleted nothing
+	if st, _ := svc.Status(ctx, approver, r.ID); st.Status != service.Approved {
+		t.Errorf("proposing a retirement must not change the resource: %s", st.Status)
 	}
 }

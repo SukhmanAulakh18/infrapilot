@@ -93,7 +93,7 @@ func (s *Service) assess(ctx context.Context, spec policy.Request, skipID string
 		if r.ID == skipID { // a request being reviewed is judged as if it were not yet counted
 			continue
 		}
-		if r.RepairOf != "" || (r.Status != PendingApproval && r.Status != Approved) {
+		if r.oneShot() || (r.Status != PendingApproval && r.Status != Approved) {
 			continue
 		}
 		k, g, _ := footprint(r.Spec)
@@ -224,7 +224,7 @@ func (s *Service) QuotaUsage(ctx context.Context, p rbac.Principal) ([]QuotaLine
 	}
 	used := map[resKind]float64{}
 	for _, r := range all {
-		if r.Tenant != p.TenantID || r.RepairOf != "" || (r.Status != PendingApproval && r.Status != Approved) {
+		if r.Tenant != p.TenantID || r.oneShot() || (r.Status != PendingApproval && r.Status != Approved) {
 			continue
 		}
 		if k, g, _ := footprint(r.Spec); k != "" {

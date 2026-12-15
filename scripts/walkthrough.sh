@@ -7,8 +7,8 @@
 #   KUBE_CONTEXT=kind-infrapilot-test BASE=http://127.0.0.1:18080 scripts/walkthrough.sh
 #       the same walk against a Kubernetes install: Redis lives in deploy/k8s's `data` namespace
 #       (Deployment "redis" whose password is in $RP), so the apply check reads it there.
-# Approved requests are never released (there is no retire step yet), so each run keeps a little
-# of the demo team's quota for ever: it asks for 0.05 GB of Redis each time to make that last.
+# Step 12 retires what the walk made in Redis, so the demo team's quota is given back. The Kafka topic
+# and Elasticsearch template it makes are kept, so each run still holds a little of those pools.
 # It creates real requests (a Redis namespace record, and with BACKENDS=1 a Kafka topic
 # and an Elasticsearch index template) on that stack. The exit code
 # is non-zero when a step does not behave the way the design says it must.
@@ -136,6 +136,20 @@ if [ -n "$KC" ] && [ -n "$EC" ]; then
 else
   say "Kafka and Elasticsearch are not running here: start them with BACKENDS=1 deploy/compose/init.sh to see this step"
 fi
+
+step "12. Retire: deleting is governed too, and gives the quota back"
+r=$(call "$DANA" POST "/v1/requests/$ID/retire" '{"confirm_name":"wrong"}'); [ "$(code "$r")" = 409 ] && ok "a wrong confirmation name is refused (409)" || bad "wrong name got $(code "$r")"
+r=$(call "$DANA" POST "/v1/requests/$ID/retire" "{\"confirm_name\":\"acme:demo$STAMP\"}"); RID=$(body "$r" | jget id)
+[ -n "$RID" ] && ok "retirement $RID proposed: $(body "$r" | jget status), nothing deleted yet" || bad "retire: $r"
+r=$(call "$AGENT" POST "/v1/requests/$RID/approve"); [ "$(code "$r")" = 403 ] && ok "an AI agent cannot approve a deletion either (403)" || bad "agent approve of retire got $(code "$r")"
+r=$(call "$PAT" POST "/v1/requests/$RID/approve"); [ "$(code "$r")" = 200 ] && ok "pat approved it: $(body "$r" | jget status)" || bad "approve retire $r"
+if [ -n "$RC" ]; then
+  gone=""
+  for _ in $(seq 1 12); do
+    [ "$(redis_has "ph:ns:acme:acme:demo$STAMP")" = 0 ] && { gone=1; break; }; sleep 5; done
+  [ -n "$gone" ] && ok "the namespace record is gone from Redis" || bad "the approved retirement never deleted the record"
+fi
+st=$(body "$(call "$DANA" GET "/v1/requests/$ID")" | jget status); [ "$st" = retired ] && ok "the original request is now: $st" || bad "original status is $st, wanted retired"
 
 printf '\n'
 if [ "$fails" = 0 ]; then printf '\033[32mAll checks passed.\033[0m Open %s/console/ and look at %s.\n' "$BASE" "$ID"

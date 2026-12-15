@@ -31,7 +31,7 @@
   const put = (n, ...kids) => { n.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false)); return n; };
   const say = (t) => { $('live').textContent = t; };
   const label = (s) => String(s).replaceAll('_', ' ');
-  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', apply_failed: 'bad', repair_failed: 'bad' };
+  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', apply_failed: 'bad', repair_failed: 'bad', retired: 'ok', retire_failed: 'bad' };
   const chip = (s) => h('span', { class: 'chip ' + (statusClass[s] || ''), text: label(s) });
   const rel = (iso) => {
     const d = (new Date(iso) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -303,7 +303,7 @@
   }
 
   // ---------- overview cards (counts come from the list the page already loaded) ----------
-  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'apply_failed', 'expired', 'declined'];
+  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'];
   function stackBar(items) {
     const parts = items.filter(([, n]) => n > 0);
     if (!parts.length) return [h('div', { class: 'stackbar empty', 'aria-hidden': 'true' }), null];
@@ -356,7 +356,7 @@
   // ---------- requests ----------
   async function viewRequests() {
     const { q } = route();
-    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'apply_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
+    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
     const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
@@ -379,7 +379,7 @@
       list.append(h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Requests, newest first' }),
         h('thead', {}, h('tr', {}, ['Resource', 'Env', 'Status', 'Approvals', 'Requester', 'Created'].map((t) => h('th', { scope: 'col', text: t })))),
         h('tbody', {}, vis.map((r) => h('tr', { 'data-row': '', tabindex: '0', 'aria-selected': String(selected === r.id), onclick: () => pick(r.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(r.id); } } },
-          h('td', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + (r.repair_of ? ', repair' : '') })),
+          h('td', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + (r.repair_of ? ', repair' : r.retire_of ? ', retirement' : '') })),
           h('td', {}, h('span', { class: 'chip ' + (r.spec.env === 'prod' ? 'prod' : ''), text: r.spec.env })),
           h('td', {}, chip(r.status)),
           h('td', {}, quorum(r)),
@@ -424,7 +424,7 @@
     const post = (suffix) => api('/v1/requests/' + encodeURIComponent(r.id) + suffix, { method: 'POST' });
     const canApprove = r.status === 'pending_approval' && me.kind === 'human' && r.requester !== me.subject && !(r.approvers || []).includes(me.subject);
     const canDecline = r.status === 'pending_approval' && (r.requester === me.subject || canApprove);
-    const canRepair = ['approved', 'repaired', 'repair_failed'].includes(r.status) && !r.repair_of;
+    const canRepair = ['approved', 'repaired', 'repair_failed'].includes(r.status) && !r.repair_of && !r.retire_of;
     const have = (r.approvers || []).length;
     const spec = Object.entries(r.spec).filter(([, v]) => v !== '' && v !== 0 && v !== null && !(Array.isArray(v) && !v.length));
     const trail = h('ol', { class: 'trail' },
@@ -457,6 +457,8 @@
       hist,
       h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
       r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
+      r.retire_of ? h('div', { class: 'viol' }, h('b', { text: 'This asks to delete a resource' }), h('div', { text: 'It retires the resource approved in ' + r.retire_of + '. Nothing is deleted until the approvals are in and the reconciler runs.' })) : null,
+      retirePanel(r, reload),
       h('div', { class: 'actions' },
         canApprove ? run('Approve', 'primary', () => post('/approve')) : null,
         canDecline ? run(r.requester === me.subject ? 'Withdraw' : 'Decline', '', () => post('/decline')) : null,
@@ -464,6 +466,46 @@
       r.status === 'pending_approval' && r.requester === me.subject ? h('p', { class: 'help', text: 'You requested this, so someone else must approve it.' }) : null,
       r.status === 'pending_approval' && me.kind !== 'human' ? h('p', { class: 'help', text: 'Only humans can approve. Agents may propose.' }) : null,
       msg)));
+  }
+
+
+  // Retiring is the reverse of asking, and as serious: the panel shows what it deletes and what it
+  // leaves behind (from the server's dry run), and the person must type the resource's name.
+  function retirePanel(r, reload) {
+    const mine = me.tenant && me.tenant === r.tenant && (me.roles || []).some((x) => x === 'tenant-developer' || x === 'tenant-admin' || x === 'admin');
+    if (r.status !== 'approved' || r.repair_of || r.retire_of || !mine) return null;
+    const body = h('div', { class: 'stack' });
+    const det = h('details', { 'data-retire': '' }, h('summary', { text: 'Retire this resource' }), body);
+    let loaded = false;
+    const load = async () => {
+      if (!det.open || loaded) return;
+      loaded = true; clear(body).append(skeleton(3));
+      let res; try { res = await api('/v1/requests/' + encodeURIComponent(r.id) + '/retire-plan'); } catch (_) { return; }
+      clear(body);
+      if (!res.ok) { loaded = false; body.append(errorState(res, load)); return; }
+      const pl = res.body;
+      const confirm = h('input', { id: 'retire-confirm', type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'retire-help' });
+      const out = h('div', { 'aria-live': 'polite' });
+      const go_ = h('button', { class: 'danger', text: 'Ask to retire', disabled: true, onclick: async () => {
+        go_.disabled = true;
+        const rr = await api('/v1/requests/' + encodeURIComponent(r.id) + '/retire', { method: 'POST', body: JSON.stringify({ confirm_name: confirm.value }) });
+        if (!rr.ok) { clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: errText(rr) })); go_.disabled = confirm.value !== pl.name; return; }
+        location.hash = '#/requests?id=' + encodeURIComponent(rr.body.id);
+        await reload(true);
+      } });
+      confirm.addEventListener('input', () => { go_.disabled = confirm.value !== pl.name || !!pl.blocked; });
+      put(body,
+        h('p', {}, h('strong', { text: pl.effect })),
+        pl.leaves_behind ? h('p', { class: 'help', text: 'Left behind: ' + pl.leaves_behind }) : null,
+        pl.irreversible ? h('div', { class: 'viol' }, h('b', { text: 'This cannot be undone' }), h('div', { text: 'The data in it is deleted, and anything still using it will start to fail.' })) : null,
+        h('p', { class: 'help', text: 'Frees ' + pl.frees_gb + ' GB of ' + (pl.frees_pool || 'shared') + ' capacity, about $' + pl.saves_monthly_showback.toFixed(2) + ' a month in showback. It needs ' + pl.required_approvals + ' human approval' + (pl.required_approvals === 1 ? '' : 's') + (pl.env === 'prod' ? ', and the requester cannot be one of them.' : '.') }),
+        pl.blocked ? h('div', { class: 'msg warn', role: 'alert', text: 'Not now: ' + pl.blocked }) : h('div', {},
+          h('label', { for: 'retire-confirm', text: 'Type ' + pl.name + ' to confirm' }), confirm,
+          h('p', { id: 'retire-help', class: 'help', text: 'Asking deletes nothing. People still have to approve it.' }),
+          h('div', { class: 'actions' }, go_)), out);
+    };
+    det.addEventListener('toggle', load);
+    return det;
   }
 
   // What an approver needs in front of them. The facts and flags are computed by the platform and

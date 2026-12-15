@@ -50,4 +50,49 @@ func (r Router) Apply(ctx context.Context, tok uint64, d reconciler.Desired) err
 	return b.Apply(ctx, tok, d)
 }
 
-var _ reconciler.Backend = Router{}
+// The optional capabilities are forwarded, or the reconciler (which looks for them on
+// whatever backend it was given) would never see them: without these, drift was never
+// detected and repairs always failed in the real reconciler.
+
+// Drift forwards to the backend's drift check; a backend without one reports none.
+func (r Router) Drift(ctx context.Context, d reconciler.Desired) ([]string, error) {
+	b, err := r.pick(d.Spec.Type)
+	if err != nil {
+		return nil, err
+	}
+	if dd, ok := b.(reconciler.DriftDetector); ok {
+		return dd.Drift(ctx, d)
+	}
+	return nil, nil
+}
+
+// Repair forwards to the backend's repair, which must exist to repair anything.
+func (r Router) Repair(ctx context.Context, tok uint64, d reconciler.Desired) error {
+	b, err := r.pick(d.Spec.Type)
+	if err != nil {
+		return err
+	}
+	if rp, ok := b.(reconciler.Repairer); ok {
+		return rp.Repair(ctx, tok, d)
+	}
+	return fmt.Errorf("the %s backend cannot repair", d.Spec.Type)
+}
+
+// Retire forwards to the backend's retire, which must exist to delete anything.
+func (r Router) Retire(ctx context.Context, tok uint64, d reconciler.Desired) error {
+	b, err := r.pick(d.Spec.Type)
+	if err != nil {
+		return err
+	}
+	if rt, ok := b.(reconciler.Retirer); ok {
+		return rt.Retire(ctx, tok, d)
+	}
+	return fmt.Errorf("the %s backend cannot retire", d.Spec.Type)
+}
+
+var (
+	_ reconciler.Backend       = Router{}
+	_ reconciler.DriftDetector = Router{}
+	_ reconciler.Repairer      = Router{}
+	_ reconciler.Retirer       = Router{}
+)

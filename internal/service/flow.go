@@ -78,6 +78,20 @@ func RequestFlow(r Request) []Stage {
 			st("approvals", "Approvals", StageDone, quorum),
 			st("approved", "Approved", StageDone, ""),
 			st("reconciler", "Reconciler", StageBlocked, "repair failed; the reason is in the audit log"))
+	case Retired:
+		detail := "deleted from the platform; its quota is free"
+		if r.RetireOf == "" {
+			detail = "retired: deleted from the platform, quota freed"
+		}
+		out = append(out,
+			st("approvals", "Approvals", StageDone, quorum),
+			st("approved", "Approved", StageDone, ""),
+			st("reconciler", "Reconciler", StageDone, detail))
+	case RetireFailed:
+		out = append(out,
+			st("approvals", "Approvals", StageDone, quorum),
+			st("approved", "Approved", StageDone, ""),
+			st("reconciler", "Reconciler", StageBlocked, "could not delete it; the resource is still approved and in place. Read the history, then ask again"))
 	default:
 		out = append(out,
 			st("approvals", "Approvals", StageTodo, quorum),

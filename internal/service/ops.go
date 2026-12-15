@@ -88,6 +88,7 @@ func (s *Service) OpsSnapshot(ctx context.Context) (Ops, error) {
 		if r.RepairOf != "" {
 			continue
 		}
+		retiring := r.RetireOf != "" // a person still has to decide it, but it reserves nothing
 		switch r.Status {
 		case PendingApproval:
 			o.Pending++
@@ -97,6 +98,9 @@ func (s *Service) OpsSnapshot(ctx context.Context) (Ops, error) {
 		case Approved:
 			o.Approved++
 		default:
+			continue
+		}
+		if retiring {
 			continue
 		}
 		if k, g, _ := footprint(r.Spec); k != "" { // the same rule PlanRequest uses

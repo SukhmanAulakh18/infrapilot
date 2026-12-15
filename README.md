@@ -150,6 +150,8 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/decline` | Close a pending request: the requester withdraws it, or a human approver declines it. Optional body `{"reason": "..."}` (200 characters at most). It is audited and frees the quota and capacity it reserved. An approved request cannot be declined. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
+| `GET /v1/requests/{id}/retire-plan` | Dry run of retiring an approved resource: what is deleted, what is left behind, what it frees, how many approvals. Changes nothing. Same team access as the status. |
+| `POST /v1/requests/{id}/retire` | Propose deleting an approved resource. Body `{"confirm_name": "<the exact resource name>"}`. Needs the same approvals as the original (two people in production); the requester cannot approve. Nothing is deleted until they have, and the quota is freed only when the reconciler has really deleted it. |
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
 | `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
 | `POST /v1/assistant` | The console assistant (off unless the server has `ANTHROPIC_API_KEY`): plain words in, a policy-checked draft out. It cannot submit or approve. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
@@ -167,12 +169,13 @@ fill a Redis, Kafka or Elasticsearch sample for your team), and an approver's br
 nothing loaded from another origin. You paste a bearer token; it lives in that tab's memory and is never
 stored, so a reload signs you out. A strict Content-Security-Policy forbids inline script and style, and the
 code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Every request shows its journey (submitted, checks, approvals, approved, reconciler) and every plan shows which check it stopped at. The server derives these stages (`flow` on `/v1/plan`, `/v1/requests`, `/v1/requests/{id}`); an approved request is never shown as applied, because the record cannot prove it. Set `CONSOLE=off` to stop serving it. Filters and the selected
-request live in the URL, so a link opens the same view. Approve and repair are two-step buttons; the server
+request live in the URL, so a link opens the same view. Approve and repair are two-step buttons, and retiring a resource shows what it deletes and asks for its name to be typed; the server
 enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
-The MCP server (`cmd/infrapilot-mcp`) exposes nine tools to an agent acting for one identity:
+The MCP server (`cmd/infrapilot-mcp`) exposes eleven tools to an agent acting for one identity:
 `list_my_resources`, `check_quota`, `plan_request`, `explain_denial`, `forecast_capacity`,
-`submit_request`, `request_repair`, `request_status`, `request_history`. There is no approve, apply or delete tool, and a test pins
+`submit_request`, `request_repair`, `plan_retire`, `request_retire`, `request_status`, `request_history`. There is no approve, apply or
+delete tool: `request_retire` only proposes, naming the resource twice (id and exact name), and a person still approves it. A test pins
 the tool list. Set `DATABASE_URL` (and `LIMITS_FILE`) to the same values as the API and the agent sees the real platform; without
 `DATABASE_URL` it runs on an empty in-memory demo and says so on standard error. The agent's token is checked again before every call, so it
 stops working when it expires or is revoked.
@@ -249,7 +252,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 313 unit test results (including subtests) and 36 integration tests across
+Current counts: 330 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

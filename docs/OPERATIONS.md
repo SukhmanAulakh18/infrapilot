@@ -61,9 +61,28 @@ value on the API and the MCP server). After that it expires and the requester ha
 
 A pending request can be closed early: the requester withdraws it, or a human approver declines it
 (`POST /v1/requests/{id}/decline`, or the Withdraw and Decline buttons in the console). Either is audited with who and
-why, and the quota and capacity it reserved are free at once. **An approved request cannot be declined**, and there is
-no retire step yet: its quota stays reserved. Retiring means deleting a topic, index template or namespace, which is
-destructive and is not built; until it is, a platform admin has to free that quota by hand.
+why, and the quota and capacity it reserved are free at once. **An approved request cannot be declined.** To remove an approved resource, retire it.
+
+## Retiring a resource
+
+Retiring deletes what an approved request made, frees its quota and lets the name be requested again. It is the reverse of
+asking and goes the same way: the team asks (`POST /v1/requests/{id}/retire`, or *Retire this resource* in the console, which
+shows the dry run and wants the resource's exact name typed), people approve (one in dev and staging, two different people in
+production, never the requester), and only then does the reconciler delete it. `GET /v1/requests/{id}/retire-plan` shows what
+it would do without changing anything.
+
+What each backend deletes:
+
+| Backend | Deleted | Left alone |
+|---|---|---|
+| Kafka topic | The topic **and every message in it**. This cannot be undone. | Nothing else. Names that are empty, start with `_`, or hold `*` or `?` are refused. |
+| Elasticsearch | The index template only. | **The indices and their data are not deleted**; delete them yourself once you are sure. |
+| Redis | The namespace's registration record. | No keys and no user exist to remove. |
+
+The quota is freed when the delete has happened, not when it is approved, so a failed delete never frees quota for storage that
+still exists. A deleted-already resource counts as success, so a retried pass is safe. If the delete fails after the attempt
+limit, the retirement ends as `retire_failed`, the resource stays approved (and is kept in place again), and the team can ask
+again. Every step is in the audit log. The reconciler exports `infrapilot_reconciler_retired_total`.
 
 ## Database schema at start
 

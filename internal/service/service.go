@@ -37,6 +37,12 @@ const (
 	// resource, RepairFailed if it could not (the reason is in the audit log).
 	Repaired     Status = "repaired"
 	RepairFailed Status = "repair_failed"
+	// Retired: the resource was deleted from the platform and its quota freed. On the
+	// original request it is the end of its life; on a retirement request it is the outcome.
+	// RetireFailed (retirement requests only): the reconciler could not delete it, so the
+	// original stays approved and a person must ask again.
+	Retired      Status = "retired"
+	RetireFailed Status = "retire_failed"
 )
 
 type Request struct {
@@ -53,6 +59,9 @@ type Request struct {
 	// resource's live settings back to what was approved. The spec is copied
 	// server-side from that request; a client can never supply it.
 	RepairOf string `json:"repair_of,omitempty"`
+	// RetireOf is set when this request asks to delete an already approved resource. As with
+	// RepairOf, the spec is copied server-side from that request.
+	RetireOf string `json:"retire_of,omitempty"`
 }
 
 type AuditEntry struct {

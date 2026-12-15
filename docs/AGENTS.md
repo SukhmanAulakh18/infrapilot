@@ -15,6 +15,8 @@ there is no such tool, a test pins the list, and agent tokens cannot hold those 
 | `forecast_capacity` | Time to run out of room (platform operators only) |
 | `submit_request` | Queue a request. A person still has to approve it |
 | `request_repair` | Propose putting a drifted resource back to its approved settings |
+| `plan_retire` | Dry run of deleting an approved resource: what goes, what stays, what it frees |
+| `request_retire` | Propose deleting it (id plus its exact name). A person still has to approve it |
 | `request_status` | Where a request is and who has to act next |
 | `request_history` | What happened to a request, in order |
 

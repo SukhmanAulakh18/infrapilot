@@ -61,6 +61,33 @@ for i = 2, #ARGV, 2 do redis.call('HSET', KEYS[2], ARGV[i], ARGV[i+1]) end
 return 1
 `
 
+// retireScript fences, then removes the namespace record. KEYS[1]=fence, KEYS[2]=record.
+// It deletes exactly one key (no pattern), and a record that is already gone is fine.
+const retireScript = `
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local tok = tonumber(ARGV[1])
+if tok < cur then return -1 end
+redis.call('SET', KEYS[1], tok)
+redis.call('DEL', KEYS[2])
+return 1
+`
+
+// Retire removes the namespace's registration. As the type's doc says this is a record
+// only, so nothing else (no user, no keys under the prefix) exists to remove.
+func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired) error {
+	if d.Spec.Type != policy.Redis {
+		return fmt.Errorf("redis backend cannot retire %q", d.Spec.Type)
+	}
+	res, err := b.C.Eval(ctx, retireScript, []string{fenceKey, key(d)}, token).Int64()
+	if err != nil {
+		return err
+	}
+	if res == -1 {
+		return reconciler.ErrStaleToken
+	}
+	return nil
+}
+
 // Repair restores the approved limits on an existing namespace.
 func (b *Backend) Repair(ctx context.Context, token uint64, d reconciler.Desired) error {
 	if d.Spec.Type != policy.Redis {
@@ -135,6 +162,7 @@ var (
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
 	_ reconciler.Repairer      = (*Backend)(nil)
+	_ reconciler.Retirer       = (*Backend)(nil)
 )
 
 // Fence is the shared, atomic fencing store used by every backend.

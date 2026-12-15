@@ -72,6 +72,8 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/decline", a.authed(a.decline))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
+	mux.HandleFunc("GET /v1/requests/{id}/retire-plan", a.authed(a.retirePlan))
+	mux.HandleFunc("POST /v1/requests/{id}/retire", a.authed(a.retire))
 	mux.HandleFunc("POST /v1/tokens/revoke", a.authed(a.revoke))
 	mux.HandleFunc("GET /v1/audit", a.authed(a.audit))
 	mux.HandleFunc("GET /v1/audit/verify", a.authed(a.auditVerify))
@@ -463,6 +465,34 @@ func (a *API) revoke(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 // body is ignored: the spec comes from the original request.
 func (a *API) repair(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	req, err := a.svc.RequestRepair(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, req)
+}
+
+// retirePlan is the dry run of retiring an approved resource: what it deletes, what it
+// frees and what it leaves behind. It changes nothing.
+func (a *API) retirePlan(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	pl, err := a.svc.PlanRetire(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pl)
+}
+
+// retire opens an approval-gated request to delete an approved resource. The caller must
+// type the resource's exact name; the spec itself comes from the original request.
+func (a *API) retire(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	var b struct {
+		ConfirmName string `json:"confirm_name"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	req, err := a.svc.RequestRetire(r.Context(), p, r.PathValue("id"), b.ConfirmName)
 	if err != nil {
 		fail(w, err)
 		return

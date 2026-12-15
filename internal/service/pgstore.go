@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS revocations (
 );
 CREATE INDEX IF NOT EXISTS revocations_expires_idx ON revocations(expires);
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS repair_of text NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS retire_of text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS hash text NOT NULL DEFAULT '';
 CREATE OR REPLACE FUNCTION audit_append_only() RETURNS trigger AS $$
@@ -209,7 +210,7 @@ func (s *PGStore) TierOf(ctx context.Context, tenant string) (string, bool, erro
 	return tier, err == nil, err
 }
 
-const cols = `id, tenant, requester, spec, status, approvers, needed, created, expires, repair_of`
+const cols = `id, tenant, requester, spec, status, approvers, needed, created, expires, repair_of, retire_of`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -217,7 +218,7 @@ func scan(row scanner) (Request, error) {
 	var r Request
 	var spec []byte
 	var status string
-	if err := row.Scan(&r.ID, &r.Tenant, &r.Requester, &spec, &status, &r.Approvers, &r.Needed, &r.Created, &r.Expires, &r.RepairOf); err != nil {
+	if err := row.Scan(&r.ID, &r.Tenant, &r.Requester, &spec, &status, &r.Approvers, &r.Needed, &r.Created, &r.Expires, &r.RepairOf, &r.RetireOf); err != nil {
 		return Request{}, err
 	}
 	r.Status = Status(status)
@@ -248,8 +249,8 @@ func (s *PGStore) CreateRequest(ctx context.Context, r *Request, audit func(Requ
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
-	if _, err = tx.Exec(ctx, `INSERT INTO requests(`+cols+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		r.ID, r.Tenant, r.Requester, spec, string(r.Status), r.Approvers, r.Needed, r.Created, r.Expires, r.RepairOf); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO requests(`+cols+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		r.ID, r.Tenant, r.Requester, spec, string(r.Status), r.Approvers, r.Needed, r.Created, r.Expires, r.RepairOf, r.RetireOf); err != nil {
 		return err
 	}
 	if audit != nil {

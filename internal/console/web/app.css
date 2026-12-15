@@ -281,3 +281,8 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
 .persona { display: grid; gap: 2px; justify-items: start; text-align: left; width: 100%; height: auto; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card); white-space: normal; }
 .persona .role { font-size: 0.8125rem; }
 .persona:hover, .persona:focus-visible { border-color: var(--color-accent); }
+
+/* retiring */
+button.danger { background: transparent; border-color: var(--color-bad); color: var(--color-bad); }
+button.danger:hover:not([disabled]) { background: var(--color-bad); color: var(--color-paper); }
+button.danger[disabled] { opacity: 0.45; cursor: not-allowed; }

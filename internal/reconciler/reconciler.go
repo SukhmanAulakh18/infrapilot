@@ -55,6 +55,19 @@ type RepairSource interface {
 	Complete(ctx context.Context, id string, ok bool, detail string) error
 }
 
+// Retirer is an optional Backend capability: delete a resource whose retirement
+// humans approved. It must be idempotent (a resource that is already gone counts
+// as retired), fenced like Apply, and touch only the one resource the request names.
+type Retirer interface {
+	Retire(ctx context.Context, token uint64, d Desired) error
+}
+
+// RetireSource lists approved retirements and closes them once executed.
+type RetireSource interface {
+	Retirements(ctx context.Context) ([]Desired, error)
+	Complete(ctx context.Context, id string, ok bool, detail string) error
+}
+
 // DeadLetterRecorder is an optional capability of a Source: durably record that
 // a request was given up on (policy re-check failed, or retries ran out).
 type DeadLetterRecorder interface {
@@ -110,6 +123,7 @@ type Result struct {
 	Existing int
 	Drifted  []Drifted
 	Repaired []string
+	Retired  []string
 	// Failed names the requests this pass could not check, apply or repair (backend
 	// unreachable, a broken drift check). The runner logs them and the reconciler
 	// exports their count; nothing here is fatal to the pass.
@@ -125,6 +139,7 @@ type Reconciler struct {
 	Token       uint64 // fencing token of this instance (from the lock)
 	MaxAttempts int
 	Repairs     RepairSource // optional: approved repairs to execute
+	Retires     RetireSource // optional: approved retirements to execute
 	// Tiers is the tier table the policy re-check uses. It must be the one the API
 	// approved requests under; nil means the built-in tiers.
 	Tiers map[string]policy.Tier
@@ -212,7 +227,58 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 	if r.Repairs != nil && !res.Fenced {
 		r.repairs(ctx, &res)
 	}
+	if r.Retires != nil && !res.Fenced {
+		r.retirements(ctx, &res)
+	}
 	return res, nil
+}
+
+// retirements deletes approved-for-retirement resources. It runs last, after the
+// create and repair work, and the source has already taken these resources out of
+// the desired state, so this pass cannot recreate one it is about to delete. Each
+// retirement is closed when done and closed as failed when the backend cannot do
+// it or keeps failing; a human must then ask again.
+func (r *Reconciler) retirements(ctx context.Context, res *Result) {
+	list, err := r.Retires.Retirements(ctx)
+	if err != nil {
+		res.Failed = append(res.Failed, "retirements: "+err.Error())
+		return
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	for _, d := range list {
+		if ctx.Err() != nil || res.Fenced {
+			return
+		}
+		finish := func(ok bool, detail string) {
+			if err := r.Retires.Complete(ctx, d.ID, ok, detail); err != nil {
+				res.Failed = append(res.Failed, d.ID)
+				return
+			}
+			if ok {
+				res.Retired = append(res.Retired, d.ID)
+			} else {
+				res.Dead = append(res.Dead, Dead{ID: d.ID, Reason: detail})
+			}
+		}
+		rt, ok := r.Be.(Retirer)
+		if !ok {
+			finish(false, "backend cannot retire this resource type")
+			continue
+		}
+		switch err := rt.Retire(ctx, r.Token, d); {
+		case err == nil:
+			delete(r.attempts, d.ID)
+			delete(r.known, d.ID)
+			finish(true, "deleted from the platform")
+		case errors.Is(err, ErrStaleToken):
+			res.Fenced = true
+		default:
+			res.Failed = append(res.Failed, d.ID)
+			if r.attempts[d.ID]++; r.attempts[d.ID] >= r.MaxAttempts {
+				finish(false, fmt.Sprintf("gave up after %d attempts: %v", r.MaxAttempts, err))
+			}
+		}
+	}
 }
 
 // repairs executes approved repairs. Each runs at most once to completion: it

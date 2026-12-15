@@ -16,9 +16,10 @@ import (
 var ctx = context.Background()
 
 type fakeAdmin struct {
-	topics map[string]created
-	calls  int
-	fail   error
+	topics  map[string]created
+	calls   int
+	fail    error
+	deleted []string
 }
 type created struct {
 	p   int32
@@ -41,6 +42,12 @@ func (f *fakeAdmin) CreateTopic(_ context.Context, p int32, rf int16, cfg map[st
 	f.topics[t] = created{p, rf, m}
 	return nil
 }
+func (f *fakeAdmin) DeleteTopic(_ context.Context, t string) error {
+	f.deleted = append(f.deleted, t)
+	delete(f.topics, t)
+	return nil
+}
+
 func (f *fakeAdmin) TopicExists(_ context.Context, t string) (bool, error) {
 	_, ok := f.topics[t]
 	return ok, nil
@@ -251,5 +258,41 @@ func TestRepairIsFencedAndTypeChecked(t *testing.T) {
 	d.Spec.Type = policy.Redis
 	if err := b.Repair(context.Background(), 20, d); err == nil {
 		t.Fatal("wrong type accepted")
+	}
+}
+
+func TestRetireDeletesExactlyTheApprovedTopicAndIsRepeatable(t *testing.T) {
+	b, a, f := setup()
+	d := reconciler.Desired{ID: "req-9", Spec: policy.Request{Type: policy.Kafka, Name: "acme.orders.events", Partitions: 3, ReplicationFactor: 3, MinISR: 2, RetentionDays: 7}}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Retire(ctx, 2, d); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.deleted) != 1 || a.deleted[0] != "acme.orders.events" {
+		t.Fatalf("must delete exactly the approved topic, got %v", a.deleted)
+	}
+	if ok, _ := b.Has(ctx, d); ok {
+		t.Error("the topic should be gone")
+	}
+	if err := b.Retire(ctx, 2, d); err != nil { // a second run (a retried pass) is fine
+		t.Errorf("retiring twice must be a no-op, got %v", err)
+	}
+	if f.max < 2 {
+		t.Errorf("a retire must go through the fence: highest token %d", f.max)
+	}
+}
+
+func TestRetireRefusesNamesThatCouldMatchMoreThanOneTopicOrAnInternalOne(t *testing.T) {
+	b, a, _ := setup()
+	for _, name := range []string{"", "_schemas", "__consumer_offsets", "acme.*", "acme.orders.?"} {
+		d := reconciler.Desired{Spec: policy.Request{Type: policy.Kafka, Name: name}}
+		if err := b.Retire(ctx, 1, d); err == nil {
+			t.Errorf("%q must be refused", name)
+		}
+	}
+	if len(a.deleted) != 0 {
+		t.Errorf("nothing may be deleted for those names, got %v", a.deleted)
 	}
 }

@@ -34,6 +34,28 @@ func (s *Service) Brief(ctx context.Context, p rbac.Principal, id string) (*Brie
 	spec := r.Spec
 	b.Headline = fmt.Sprintf("%s %s %q for team %s, requested by %s", spec.Env, kindName(spec.Type), spec.Name, r.Tenant, r.Requester)
 	b.Facts = append(b.Facts, fmt.Sprintf("Approvals: %d of %d so far; the approval window closes %s.", len(r.Approvers), r.Needed, r.Expires.UTC().Format("2006-01-02 15:04 UTC")))
+	if r.RetireOf != "" {
+		b.Headline = fmt.Sprintf("RETIRE the %s %s %q for team %s, requested by %s", spec.Env, kindName(spec.Type), spec.Name, r.Tenant, r.Requester)
+		eff, leaves, irr := retireEffect(spec)
+		b.Facts = append(b.Facts, eff)
+		if leaves != "" {
+			b.Facts = append(b.Facts, leaves)
+		}
+		if kind, gb, _ := footprint(spec); kind != "" {
+			b.Facts = append(b.Facts, fmt.Sprintf("Frees %.1f GB of the team's %s quota and %.1f GB of the shared pool; showback saving $%.2f a month.", gb, poolName(string(kind)), gb, costFor(spec, kind, gb, s.lim.CostPrices()).Total))
+		}
+		if r.Status == PendingApproval {
+			if irr {
+				b.Flags = append(b.Flags, "This cannot be undone: the data in the resource is deleted.")
+			}
+			if spec.Env == policy.Prod {
+				b.Flags = append(b.Flags, "Production: two different people must approve, and neither can be the requester.")
+			}
+		} else {
+			b.Facts = append(b.Facts, fmt.Sprintf("Status is %s, so nothing is waiting on an approver.", r.Status))
+		}
+		return b, nil
+	}
 	if r.Status != PendingApproval {
 		b.Facts = append(b.Facts, fmt.Sprintf("Status is %s, so nothing is waiting on an approver.", r.Status))
 		return b, nil

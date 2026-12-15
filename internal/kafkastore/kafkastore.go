@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -34,6 +35,8 @@ type Admin interface {
 	// SetPartitions grows the topic to total partitions. It must not be called
 	// with a smaller number: Kafka cannot shrink a topic.
 	SetPartitions(ctx context.Context, topic string, total int32) error
+	// DeleteTopic removes the topic and its data. A topic that is already gone is success.
+	DeleteTopic(ctx context.Context, topic string) error
 }
 
 // TopicState is the live shape of a topic.
@@ -143,7 +146,24 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	return b.Adm.CreateTopic(ctx, int32(d.Spec.Partitions), int16(d.Spec.ReplicationFactor), Configs(d.Spec), d.Spec.Name)
 }
 
+// Retire deletes the approved topic and ALL of its data; it cannot be undone. It
+// is only ever called for a retirement that humans approved, names exactly one
+// topic (never a pattern), and treats a topic that is already gone as done.
+func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired) error {
+	if d.Spec.Type != policy.Kafka {
+		return fmt.Errorf("kafka backend cannot retire %q", d.Spec.Type)
+	}
+	if d.Spec.Name == "" || strings.HasPrefix(d.Spec.Name, "_") || strings.ContainsAny(d.Spec.Name, "*?") {
+		return fmt.Errorf("refusing to delete topic %q: not a plain topic name", d.Spec.Name)
+	}
+	if err := b.Fence.Advance(ctx, token); err != nil {
+		return err
+	}
+	return b.Adm.DeleteTopic(ctx, d.Spec.Name)
+}
+
 var (
+	_ reconciler.Retirer       = (*Backend)(nil)
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
 	_ reconciler.Repairer      = (*Backend)(nil)
@@ -160,6 +180,16 @@ func (f FranzAdmin) CreateTopic(ctx context.Context, p int32, rf int16, cfg map[
 	for _, e := range []error{err, resp.Err} {
 		if e != nil && !IsAlreadyExists(e) {
 			return fmt.Errorf("create topic %q: %w", topic, e)
+		}
+	}
+	return nil
+}
+
+func (f FranzAdmin) DeleteTopic(ctx context.Context, topic string) error {
+	rs, err := f.C.DeleteTopics(ctx, topic)
+	for _, e := range []error{err, rs[topic].Err} {
+		if e != nil && !errors.Is(e, kerr.UnknownTopicOrPartition) {
+			return fmt.Errorf("delete topic %q: %w", topic, e)
 		}
 	}
 	return nil

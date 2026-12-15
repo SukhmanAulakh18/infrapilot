@@ -41,6 +41,12 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// req-0001 is fully approved; req-0002 is still waiting
+	for _, a := range []string{"pat", "paul"} {
+		if _, err := svc.Approve(t.Context(), rbac.Principal{Subject: a, Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}, "req-0001"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	v, err := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +77,8 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 		return out
 	}
 	danaFix := fetch(auth.Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/quota")
+	detailFix := fetch(auth.Claims{Sub: "dana", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.TenantDeveloper}, Tenant: "acme", Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/quota", "/v1/requests/req-0001", "/v1/requests/req-0002")
+	patFix := fetch(auth.Claims{Sub: "pat", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformApprover}, Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/requests/req-0001", "/v1/requests/req-0002")
 	olgaFix := fetch(auth.Claims{Sub: "olga", Kind: rbac.KindHuman, Roles: []rbac.Role{rbac.PlatformOperator}, Envs: rbac.AllEnvs}, "/v1/me", "/v1/requests", "/v1/ops")
 
 	run := func(fix map[string]json.RawMessage, page string) (string, string) {
@@ -101,6 +109,17 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 			t.Errorf("requests page lacks %q:\n%s", want, text)
 		}
 	}
+	// Retiring is offered to the team on an approved resource only: not on one still waiting, and
+	// not to an approver, who is not on that team.
+	if text, _ = run(detailFix, "requests?id=req-0001"); !strings.Contains(text, "Retire this resource") {
+		t.Errorf("the team should be offered Retire on an approved resource:\n%s", text)
+	}
+	if text, _ = run(detailFix, "requests?id=req-0002"); strings.Contains(text, "Retire this resource") {
+		t.Errorf("a request that is still waiting cannot be retired:\n%s", text)
+	}
+	if text, _ = run(patFix, "requests?id=req-0001"); strings.Contains(text, "Retire this resource") {
+		t.Errorf("an approver is not on the team and is not offered Retire:\n%s", text)
+	}
 	text, _ = run(danaFix, "help")
 	for _, want := range []string{"What “applied” means", "only registered", "does not create credentials for any resource"} {
 		if !strings.Contains(text, want) {
@@ -130,7 +149,7 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 	if !strings.Contains(nav, "Operations") {
 		t.Errorf("an operator must see the Operations link: %q", nav)
 	}
-	for _, want := range []string{"2waiting for approval", "0approved, open", "85%watermark", "Shared pools", "GB (", "example numbers, not measurements"} {
+	for _, want := range []string{"1waiting for approval", "1approved, open", "85%watermark", "Shared pools", "GB (", "example numbers, not measurements"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("ops page lacks %q:\n%s", want, text)
 		}

@@ -138,6 +138,28 @@ func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired)
 	return nil
 }
 
+// Retire removes the index template InfraPilot created. It deliberately does NOT
+// delete any index: indices that already exist hold the team's data, and a wildcard
+// delete is exactly the kind of command that must never be automatic. The data stays,
+// owned by the team, and no new index follows the template. A template that is
+// already gone counts as retired.
+func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired) error {
+	if d.Spec.Type != policy.ES {
+		return fmt.Errorf("elasticsearch backend cannot retire %q", d.Spec.Type)
+	}
+	if err := b.Fence.Advance(ctx, token); err != nil {
+		return err
+	}
+	code, body, err := b.do(ctx, http.MethodDelete, "/_index_template/"+url.PathEscape(TemplateName(d.Spec.Name)), nil)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK && code != http.StatusNotFound {
+		return fmt.Errorf("elasticsearch DELETE template: status %d: %.200s", code, body)
+	}
+	return nil
+}
+
 // Repair rewrites the template from the approved spec. PUT replaces it whole, so
 // this also removes any out-of-band change to the template. Indices that already
 // exist keep the settings they were created with; only new indices follow it.
@@ -232,4 +254,5 @@ var (
 	_ reconciler.Backend       = (*Backend)(nil)
 	_ reconciler.DriftDetector = (*Backend)(nil)
 	_ reconciler.Repairer      = (*Backend)(nil)
+	_ reconciler.Retirer       = (*Backend)(nil)
 )

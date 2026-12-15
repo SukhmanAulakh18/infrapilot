@@ -161,6 +161,7 @@ func run(log *slog.Logger) error {
 	runner.RunWithHeartbeat(ctx, l, func(token uint64) *reconciler.Reconciler {
 		r := reconciler.New(svc.ApprovedSource(), router, token, 5)
 		r.Repairs = svc.RepairSource()
+		r.Retires = svc.RetireSource()
 		r.Tiers = svc.Limits().PolicyTiers()
 		r.FullEvery = fullEvery
 		return r
@@ -186,6 +187,7 @@ func recordPass(reg *metrics.Registry, r reconciler.Result, err error) {
 	reg.SetGauge("infrapilot_reconciler_failed_requests", float64(len(r.Failed)))
 	reg.Add("infrapilot_reconciler_applied_total", uint64(len(r.Applied)))
 	reg.Add("infrapilot_reconciler_repaired_total", uint64(len(r.Repaired)))
+	reg.Add("infrapilot_reconciler_retired_total", uint64(len(r.Retired)))
 	reg.Add("infrapilot_reconciler_dead_letters_total", uint64(len(r.Dead)))
 	if r.Fenced {
 		reg.Add("infrapilot_reconciler_fenced_total", 1)

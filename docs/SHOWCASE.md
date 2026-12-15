@@ -38,6 +38,11 @@ The page has a person switcher at the top, and each person has a "Try:" hint.
 | 8 | Ada (auditor) | **Audit**, **Verify chain** | "Every step is in a log where each entry commits to the one before. Editing, deleting or reordering a row is detectable." |
 | 9 | Olga (operator) | **Operations** | "Queue health and shared-pool fullness, with alerts defined in `deploy/prometheus/alerts.yml`." |
 
+Retiring is the same story in reverse. As Dana, open an approved request and expand **Retire this resource**: it shows
+what would be deleted, what is left behind (Elasticsearch indices are not deleted), what it frees, and wants the exact name
+typed. Asking deletes nothing; people approve it like any request. The sandbox has no reconciler, so it stops at approved:
+the delete itself is shown in the Compose stack and in `docs/OPERATIONS.md`.
+
 The seed data also contains a request an **AI agent proposed**. It is waiting for a person:
 agents can propose and plan, and only people approve.
 

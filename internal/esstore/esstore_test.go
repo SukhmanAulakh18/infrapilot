@@ -34,6 +34,7 @@ type fakeES struct {
 	writes    int
 	auth      string
 	failPut   bool
+	paths     []string // every method and path the backend was sent, to prove what it never touches
 }
 
 func (f *fakeES) handler() http.Handler {
@@ -42,7 +43,15 @@ func (f *fakeES) handler() http.Handler {
 		defer f.mu.Unlock()
 		f.auth = r.Header.Get("Authorization")
 		name := strings.TrimPrefix(r.URL.Path, "/_index_template/")
+		f.paths = append(f.paths, r.Method+" "+r.URL.Path)
 		switch r.Method {
+		case "DELETE":
+			if _, ok := f.templates[name]; !ok {
+				w.WriteHeader(404)
+				return
+			}
+			delete(f.templates, name)
+			w.Write([]byte(`{"acknowledged":true}`))
 		case "GET":
 			if _, ok := f.templates[name]; !ok {
 				w.WriteHeader(404)
@@ -261,5 +270,37 @@ func TestTemplateCoversRolloverIndicesAndLongerNamesWin(t *testing.T) {
 	}
 	if f.templates["ip-acme-logs"]["priority"] == f.templates["ip-acme-logs-eu"]["priority"] {
 		t.Fatal("overlapping templates need different priorities")
+	}
+}
+
+func TestRetireRemovesOnlyTheTemplateNeverAnIndexAndIsRepeatable(t *testing.T) {
+	b, f, fn := setup(t)
+	d := reconciler.Desired{ID: "req-7", Spec: esSpec("acme-logs")}
+	_ = b.Apply(ctx, 1, d)
+	f.paths = nil
+	if err := b.Retire(ctx, 2, d); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := b.Has(ctx, d); has {
+		t.Fatal("the template should be gone")
+	}
+	if err := b.Retire(ctx, 2, d); err != nil { // already gone: still success
+		t.Fatalf("a second retire must be a no-op: %v", err)
+	}
+	for _, p := range f.paths {
+		if p != "DELETE /_index_template/ip-acme-logs" && !strings.HasPrefix(p, "GET ") {
+			t.Errorf("a retire may only delete the one template, it sent %q", p)
+		}
+	}
+	fn.max = 50
+	_ = b.Apply(ctx, 50, d)
+	if err := b.Retire(ctx, 3, d); err == nil {
+		t.Fatal("a stale token retired a template")
+	}
+	if has, _ := b.Has(ctx, d); !has {
+		t.Fatal("a stale writer deleted the template")
+	}
+	if err := b.Retire(ctx, 60, reconciler.Desired{Spec: policy.Request{Type: policy.Kafka, Name: "x"}}); err == nil {
+		t.Fatal("the wrong type must be refused")
 	}
 }

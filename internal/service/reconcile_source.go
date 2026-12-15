@@ -21,9 +21,15 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 		return nil, err
 	}
 	tiers := newTierCache(a.s.store)
+	retiring := map[string]bool{} // approved for deletion: no longer desired, or this pass could recreate it
+	for _, r := range rs {
+		if r.Status == Approved && r.RetireOf != "" {
+			retiring[r.RetireOf] = true
+		}
+	}
 	var out []reconciler.Desired
 	for _, r := range rs {
-		if r.Status != Approved || r.RepairOf != "" { // repairs are one-shot actions, not desired state
+		if r.Status != Approved || r.oneShot() || retiring[r.ID] { // repairs and retirements are actions, not desired state
 			continue
 		}
 		spec := r.Spec
@@ -46,7 +52,7 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 func (a ApprovedSource) DeadLetter(ctx context.Context, id, reason string) error {
 	moved := false
 	_, err := a.s.store.UpdateRequest(ctx, id, func(w *Request) error {
-		if w.Status == Approved && w.RepairOf == "" {
+		if w.Status == Approved && !w.oneShot() {
 			w.Status, moved = ApplyFailed, true
 		}
 		return nil
