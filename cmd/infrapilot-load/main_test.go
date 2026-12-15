@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,11 +80,16 @@ func TestTheSummaryCountsEveryStatusAndSeparatesRateLimits(t *testing.T) {
 }
 
 func TestSubmitSendsAUniqueNamePerCallAndAFailedRequestIsCounted(t *testing.T) {
-	names := make(chan string, 4096)
+	// A slice behind a lock, not a fixed-size channel: on a fast machine three workers can send more
+	// than any channel size in 200ms, a full channel blocks the handler, and srv.Close() then waits for ever.
+	var mu sync.Mutex
+	var names []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := new(bytes.Buffer)
 		_, _ = b.ReadFrom(r.Body)
-		names <- b.String()
+		mu.Lock()
+		names = append(names, b.String())
+		mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 	}))
 	var out, errb bytes.Buffer
@@ -91,9 +97,8 @@ func TestSubmitSendsAUniqueNamePerCallAndAFailedRequestIsCounted(t *testing.T) {
 		t.Fatal(errb.String())
 	}
 	srv.Close()
-	close(names)
 	seen := map[string]bool{}
-	for b := range names {
+	for _, b := range names {
 		if seen[b] {
 			t.Fatalf("a body was sent twice, so a submit would be refused as a duplicate:\n%s", b)
 		}
