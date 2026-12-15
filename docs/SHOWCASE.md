@@ -9,10 +9,10 @@ sandbox, what to click and say, the design decisions behind it, and what is not 
 scripts/sandbox.sh        # needs Go; open http://127.0.0.1:8080/console/
 ```
 
-Or with Docker, no Go needed (the image is the signed v0.3.29 release):
+Or with Docker, no Go needed (the image is the signed v0.3.30 release):
 
 ```bash
-docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:0ac5480c7b275f00c2f72123dba3f5bbdcd4facdaf788a5c47c8841564849828
+docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:1e6b43b5767a3ff8f6fa111afd0f74a7187a3b29695cf829a17f63f8b285b0c0
 ```
 
 The sandbox (`DEMO_MODE=1`) makes its own throwaway signing key, fills an in-memory store with a
