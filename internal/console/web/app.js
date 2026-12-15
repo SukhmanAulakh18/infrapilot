@@ -166,7 +166,7 @@
     if (me.can_view_ops || me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }));
     if (me.can_view_ops) nav.append(item('ops', 'Operations'));
     if (me.can_read_audit) nav.append(item('audit', 'Audit'));
-    nav.append(h('span', { class: 'group', text: 'Learn' }), item('help', 'How it works'));
+    nav.append(h('span', { class: 'group', text: 'Learn' }), item('tour', 'Take the tour'), item('help', 'How it works'));
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
       h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
@@ -182,13 +182,13 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'assistant', 'ops', 'audit', 'help'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'assistant', 'ops', 'audit', 'tour', 'help'].includes(path) ? path : 'requests';
     if (v === 'assistant' && !me.assistant) return go('requests');
     if (v === 'audit' && !me.can_read_audit) return go('requests');
     if (v === 'ops' && !me.can_view_ops) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', help: 'How it works' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, assistant: viewAssistant, ops: viewOps, audit: viewAudit, help: viewHelp })[v]();
+    document.title = { requests: 'Requests', new: 'New request', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', tour: 'Tour', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, assistant: viewAssistant, ops: viewOps, audit: viewAudit, tour: viewTour, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -230,6 +230,35 @@
       h('section', { class: 'card' }, h('h2', { text: 'What “applied” means' }),
         h('p', { class: 'sub', text: 'A Kafka topic and an Elasticsearch index template are created for real. A Redis namespace is only registered: InfraPilot does not create a Redis user, password or limit yet. It does not create credentials for any resource, so ask your platform team for access once a request is applied. Details: docs/APPLIED.md.' })),
       h('p', { class: 'help', text: 'You are ' + me.subject + '. ' + roleHint() })));
+  }
+
+
+  // ---------- a two-minute guided tour: every step is a button that does the real thing, nothing is faked ----------
+  function viewTour() {
+    const isHuman = me.kind === 'human';
+    const roles = me.roles || [];
+    const canAsk = !!me.tenant && (roles.includes('tenant-developer') || roles.includes('tenant-admin') || roles.includes('admin'));
+    const canDecide = isHuman && (roles.includes('platform-approver') || roles.includes('tenant-admin') || roles.includes('admin'));
+    const sample = (type) => { prefill = { text: JSON.stringify({ type, tenant: me.tenant, ...JSON.parse(JSON.stringify(templates[type]).replaceAll('{t}', me.tenant)) }, null, 2), type }; go('new'); };
+    let n = 0; // steps are numbered in the order they are built, so a role that skips one still counts 1, 2, 3
+    const step = (title, body, ...actions) => h('li', { class: 'card tour-step' }, h('span', { class: 'tour-n', 'aria-hidden': 'true', text: String(++n) }),
+      h('div', {}, h('h2', { text: title }), h('p', { class: 'sub', text: body }), actions.length ? h('div', { class: 'actions' }, ...actions) : null));
+    const steps = [
+      step('Who you are here', roleHint()),
+      canAsk ? step('Check a request before you send it', 'Pick a sample, change anything you like, then press Check plan. It runs the real rules, your team’s quota, the shared cluster’s room and the cost, and creates nothing.',
+        h('button', { class: 'primary', text: 'Try a Redis sample', onclick: () => sample('redis_namespace') }),
+        h('button', { text: 'A Kafka topic', onclick: () => sample('kafka_topic') }),
+        h('button', { text: 'An Elasticsearch index', onclick: () => sample('es_index') })) : null,
+      me.assistant ? step('Or just say what you need', 'Describe it in plain words. The assistant drafts a request and the platform checks it. It cannot submit or approve anything.', h('button', { text: 'Open the assistant', onclick: () => go('assistant') })) : null,
+      step('Follow a request', 'Open any request to see where it stands, who has approved, and its history. Waiting requests have a brief for the approver with the facts that matter.', h('button', { text: 'Go to requests', onclick: () => go('requests') })),
+      canDecide ? step('Decide', 'Production needs two different people, and you can never approve your own request. Read the brief, then approve or decline.', h('button', { text: 'See what is waiting', onclick: () => go('requests') })) : null,
+      me.can_view_ops ? step('Watch the platform', 'Queue health and how full each shared pool is.', h('button', { text: 'Open operations', onclick: () => go('ops') })) : null,
+      me.can_read_audit ? step('Check the record', 'Every step is in a log that shows if anyone changes it afterwards. Verify it here.', h('button', { text: 'Open the audit log', onclick: () => go('audit') })) : null,
+    ].filter(Boolean);
+    clear($('main')).append(h('section', { class: 'help-page' }, h('h1', { text: 'Take the tour' }),
+      h('p', { class: 'lead', text: 'The shortest way to see what InfraPilot does. Each step opens the real thing for your role.' }),
+      h('ol', { class: 'tour' }, ...steps),
+      h('p', { class: 'help', text: 'Nothing here creates anything until you press Submit yourself.' })));
   }
 
   // ---------- overview cards (counts come from the list the page already loaded) ----------
@@ -303,7 +332,7 @@
       const vis = rows.filter((r) => (status.value === 'all' || r.status === status.value) && (!n || [r.id, r.tenant, r.requester, r.spec.name].join(' ').toLowerCase().includes(n)));
       if (!vis.length) {
         list.append(rows.length ? emptyState('Nothing matches', 'Try a different status or search.', h('button', { text: 'Clear filters', onclick: () => { status.value = 'all'; search.value = ''; sync(); draw(); } }))
-          : emptyState('No requests yet', 'Requests appear here once someone submits one.', h('button', { class: 'primary', text: 'Create the first request', onclick: () => go('new') })));
+          : emptyState('No requests yet', 'Requests appear here once someone submits one.', h('div', { class: 'actions' }, h('button', { class: 'primary', text: 'Create the first request', onclick: () => go('new') }), h('button', { text: 'Take the tour', onclick: () => go('tour') }))));
         return;
       }
       list.append(h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Requests, newest first' }),

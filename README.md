@@ -162,7 +162,8 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 
 `/console/` serves a browser UI from the same binary: requests with their approval **quorum** (one seat per
 required human, filled as each signs), a per-request approval trail, plan-before-submit with policy, cost and
-capacity, and the audit log with chain verification. It is static files embedded in the binary: no build step,
+capacity, the audit log with chain verification, a role-aware **Take the tour** page whose every step opens the real thing (it can
+fill a Redis, Kafka or Elasticsearch sample for your team), and an approver's brief on each waiting request. It is static files embedded in the binary: no build step,
 nothing loaded from another origin. You paste a bearer token; it lives in that tab's memory and is never
 stored, so a reload signs you out. A strict Content-Security-Policy forbids inline script and style, and the
 code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Every request shows its journey (submitted, checks, approvals, approved, reconciler) and every plan shows which check it stopped at. The server derives these stages (`flow` on `/v1/plan`, `/v1/requests`, `/v1/requests/{id}`); an approved request is never shown as applied, because the record cannot prove it. Set `CONSOLE=off` to stop serving it. Filters and the selected

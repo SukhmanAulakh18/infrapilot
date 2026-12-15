@@ -107,7 +107,26 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 			t.Errorf("help page lacks %q:\n%s", want, text)
 		}
 	}
-	text, nav := run(olgaFix, "ops")
+	// The tour offers each person only what their role can do, and prints no stray "null".
+	text, nav := run(danaFix, "tour")
+	for _, want := range []string{"Take the tour", "Check a request before you send it", "Try a Redis sample", "Follow a request"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("developer tour lacks %q:\n%s", want, text)
+		}
+	}
+	for _, not := range []string{"Watch the platform", "Check the record", "Decide"} {
+		if strings.Contains(text, not) {
+			t.Errorf("a developer's tour must not offer %q:\n%s", not, text)
+		}
+	}
+	if !strings.Contains(nav, "Take the tour") {
+		t.Errorf("the tour must be in the navigation: %q", nav)
+	}
+	text, _ = run(olgaFix, "tour")
+	if !strings.Contains(text, "Watch the platform") || strings.Contains(text, "Try a Redis sample") {
+		t.Errorf("an operator's tour:\n%s", text)
+	}
+	text, nav = run(olgaFix, "ops")
 	if !strings.Contains(nav, "Operations") {
 		t.Errorf("an operator must see the Operations link: %q", nav)
 	}
