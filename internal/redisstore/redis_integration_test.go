@@ -228,7 +228,7 @@ func TestDriftIsReportedForEditedNamespaceAndNotRepaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := strings.Join(diffs, "|")
-	for _, w := range []string{"max_memory_gb", "eviction", "env"} {
+	for _, w := range []string{"memory limit", "eviction policy", "environment"} {
 		if !strings.Contains(j, w) {
 			t.Errorf("missing %q in %v", w, diffs)
 		}
