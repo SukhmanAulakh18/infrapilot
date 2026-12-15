@@ -115,7 +115,9 @@ type reqView struct {
 	NextAction    string    `json:"next_action"`
 }
 
-func view(r service.Request) reqView {
+// NextAction says in plain words what has to happen to a request next, from its state alone.
+// The assistant's explain_request tool uses it too, so a person and an agent are told the same thing.
+func NextAction(r service.Request) string {
 	next := "none"
 	switch r.Status {
 	case service.PendingApproval:
@@ -137,6 +139,11 @@ func view(r service.Request) reqView {
 	case service.RepairFailed:
 		next = "the repair could not be applied; read request_history, then request a new repair"
 	}
+	return next
+}
+
+func view(r service.Request) reqView {
+	next := NextAction(r)
 	return reqView{r.ID, r.Tenant, string(r.Spec.Type), string(r.Spec.Env), string(r.Status),
 		Sanitize(r.Spec.Name), len(r.Approvers), r.Needed, next}
 }
