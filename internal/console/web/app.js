@@ -7,6 +7,7 @@
   const $ = (id) => document.getElementById(id);
   let token = null; // memory only: reload signs you out
   let me = null;
+  let demo = null; // the made-up people, when the server is a sandbox (DEMO_MODE=1); null on a real deployment
   let timer = null;
   let prefill = null; // a spec the assistant proposed, waiting to be reviewed on the New request page (memory only)
   let chat = []; // the assistant conversation (memory only, gone on reload)
@@ -118,10 +119,44 @@
   }
   applyTheme();
 
-  function signOut(note) {
-    token = null; me = null; clearInterval(timer);
+  function forgetPerson() {
     briefCache.clear(); briefBusy.clear(); briefLive = null;
     chat = []; proposals = []; prefill = null; // the next person on this tab must not see this person's conversation
+  }
+
+  // Sandbox only: sign in as a made-up person with no token. The server mints a short-lived one.
+  async function enter(id, out) {
+    let res;
+    try { res = await fetch('/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ persona: id }), cache: 'no-store' }); } catch (_) { res = null; }
+    if (!res || !res.ok) {
+      const m = res && res.status === 429 ? 'Lots of people are trying this at once. Wait a few seconds and try again.' : 'The sandbox could not sign you in.';
+      if (out) clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: m })); else $('live').textContent = m;
+      return;
+    }
+    forgetPerson(); clearInterval(timer);
+    token = (await res.json()).token;
+    const r = await api('/v1/me');
+    if (!r.ok) { token = null; return; }
+    me = r.body; start();
+  }
+
+  function demoBar() {
+    const bar = $('demobar');
+    if (!demo || !me) { bar.hidden = true; return; }
+    const cur = demo.find((p) => p.id === me.subject);
+    const pick = h('select', { id: 'demo-who', 'aria-label': 'Switch to another person' }, ...demo.map((p) => h('option', { value: p.id, text: p.name + ', ' + p.role })));
+    pick.value = cur ? cur.id : demo[0].id;
+    pick.addEventListener('change', () => enter(pick.value));
+    put(clear(bar), h('strong', { text: 'Demo sandbox' }), h('span', { text: ' Nothing here reaches a real cluster, and it resets when the server restarts.' }),
+      cur ? h('span', { class: 'try', text: ' You are ' + cur.name + '. Try: ' + cur.try }) : null,
+      h('span', { class: 'switch' }, h('label', { for: 'demo-who', text: 'Switch person' }), pick));
+    bar.hidden = false;
+  }
+
+  function signOut(note) {
+    token = null; me = null; clearInterval(timer);
+    forgetPerson();
+    $('demobar').hidden = true;
     document.body.classList.remove('shell');
     $('nav').hidden = true; $('who').hidden = true;
     renderSignIn(note);
@@ -146,7 +181,12 @@
         h('p', { class: 'lead', text: 'InfraPilot lets teams and AI agents request Kafka topics, Elasticsearch indexes and Redis namespaces. Every request is checked, approved by a person and recorded.' }),
         explainer()),
       h('section', { class: 'signin panel', 'aria-label': 'Sign in' }, h('div', { class: 'pad' },
-        h('h2', { text: 'Sign in' }),
+        demo ? h('div', { class: 'stack personas' },
+          h('h2', { text: 'Try it as someone' }),
+          h('p', { class: 'sub', text: 'No token needed. This is a sandbox with sample requests; pick a person. You can switch at any time, which is how you see one person ask and two others approve.' }),
+          ...demo.map((p) => h('button', { class: 'persona', onclick: () => enter(p.id, out) }, h('strong', { text: p.name }), h('span', { class: 'role', text: p.role }), h('span', { class: 'help', text: p.blurb }))),
+          h('p', { class: 'help', text: 'Or paste a token below.' })) : null,
+        h('h2', { text: demo ? 'Have a token?' : 'Sign in' }),
         h('p', { class: 'sub', text: 'Paste your token. It stays in this tab’s memory and is never saved; reloading signs you out.' }),
         note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null,
         h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'tok', text: 'Token' }), input, h('p', { id: 'tokhelp', class: 'help', text: 'It is a long string of letters and numbers with two dots in it.' }))),
@@ -170,6 +210,7 @@
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
       h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
+    demoBar();
     if (!location.hash) location.hash = '#/requests';
     render();
   }
@@ -516,7 +557,7 @@
 
   // ---------- new request ----------
   const templates = {
-    kafka_topic: { type: 'kafka_topic', env: 'dev', name: '{t}.orders.events', partitions: 6, replication_factor: 3, min_isr: 2, retention_days: 7, cleanup_policy: 'delete', expected_mbps: 0.5 },
+    kafka_topic: { type: 'kafka_topic', env: 'dev', name: '{t}.orders.events', partitions: 6, replication_factor: 3, min_isr: 2, retention_days: 7, cleanup_policy: 'delete', expected_mbps: 0.2 },
     es_index: { type: 'es_index', env: 'dev', name: '{t}-audit', shard_size_gb: 30, replicas: 1, ilm_policy: 'audit-90d', expected_storage_gb: 100, access_roles: ['{t}-*'] },
     redis_namespace: { type: 'redis_namespace', env: 'dev', name: '{t}:*', max_memory_gb: 2, eviction_policy: 'allkeys-lru', commands: ['+get', '+set'] },
   };
@@ -665,4 +706,8 @@
   }
 
   renderSignIn();
+  (async () => { // a sandbox offers made-up people; anywhere else this is a 404 and nothing changes
+    try { const r = await fetch('/demo/personas', { cache: 'no-store' }); if (r.ok) demo = await r.json(); } catch (_) { return; }
+    if (demo && !token) renderSignIn();
+  })();
 })();

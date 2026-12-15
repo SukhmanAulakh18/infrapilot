@@ -7,6 +7,8 @@
 //	INFRAPILOT_JWKS        path or URL of a JWKS of Ed25519 keys; re-read every INFRAPILOT_JWKS_REFRESH (default 1m, min 10s)
 //	INFRAPILOT_PUBLIC_KEY  base64 Ed25519 public key: EdDSA tokens, server cannot mint (recommended)
 //	INFRAPILOT_SECRET      HS256 shared secret, at least 32 bytes (dev); set exactly one of the three
+//	DEMO_MODE=1         a token-free sandbox: throwaway keys, sample data, sign in as made-up people (refuses to start next to a real DATABASE_URL, REDIS_ADDR or key)
+//	DEMO_MAX_AGE        with DEMO_MODE: exit cleanly after this long (e.g. 6h) so a restart policy hands out a fresh sandbox
 //	DATABASE_URL        Postgres DSN; if unset, an in-memory store is used (dev only)
 //	REDIS_ADDR          shared rate limiter across replicas; if unset, per-process (optional)
 //	LISTEN_ADDR         API listen address (default 127.0.0.1:8080)
@@ -28,6 +30,7 @@ import (
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/auth"
 	"github.com/SukhmanAulakh18/infrapilot/internal/console"
+	"github.com/SukhmanAulakh18/infrapilot/internal/demo"
 	"github.com/SukhmanAulakh18/infrapilot/internal/httpapi"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/metrics"
@@ -140,9 +143,26 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	v, err := auth.FromEnv(os.Getenv, "infrapilot", "infrapilot-api")
+	sandbox := demo.Enabled(os.Getenv)
+	var v *auth.Verifier
+	var err error
+	if sandbox {
+		if err = demo.Guard(os.Getenv); err != nil {
+			return err
+		}
+		v, err = demo.NewIssuer("infrapilot", "infrapilot-api")
+	} else {
+		v, err = auth.FromEnv(os.Getenv, "infrapilot", "infrapilot-api")
+	}
 	if err != nil {
 		return errors.New("auth: " + err.Error())
+	}
+	if sandbox { // optional: exit cleanly after this long so a restart policy gives the next visitor a fresh sandbox
+		if d, e := time.ParseDuration(os.Getenv("DEMO_MAX_AGE")); e == nil && d >= time.Minute {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, d)
+			defer cancel()
+		}
 	}
 	src := os.Getenv("INFRAPILOT_JWKS")
 	if src == "" {
@@ -173,7 +193,18 @@ func run(log *slog.Logger) error {
 		log.Warn("store", "kind", "memory", "note", "state is lost on restart; set DATABASE_URL")
 	}
 
-	if path := os.Getenv("LIMITS_FILE"); path != "" {
+	if sandbox {
+		lc, err := demo.Limits()
+		if err != nil {
+			return err
+		}
+		svc.WithLimits(lc)
+		if err := demo.Seed(ctx, svc); err != nil {
+			return errors.New("demo seed: " + err.Error())
+		}
+		log.Warn("DEMO MODE", "note", "a sandbox: throwaway keys, sample data, anyone can sign in as a made-up person; nothing reaches Kafka, Elasticsearch or Redis")
+	}
+	if path := os.Getenv("LIMITS_FILE"); path != "" && !sandbox {
 		lc, err := limits.Load(path)
 		if err != nil {
 			return err // a limits file we cannot trust must not fall back to defaults
@@ -186,7 +217,7 @@ func run(log *slog.Logger) error {
 		for _, w := range lc.Warnings() {
 			log.Warn("limits", "warning", w)
 		}
-	} else {
+	} else if !sandbox {
 		log.Warn("limits", "note", "LIMITS_FILE not set: using built-in illustrative tiers, no cluster capacity checks, illustrative prices")
 	}
 
@@ -226,6 +257,9 @@ func run(log *slog.Logger) error {
 		log.Info("assistant enabled", "model", asst.UsedModel(), "sends_to", asst.Host(), "note", "questions and request text go to that host")
 	}
 	root.Handle("/", httpapi.NewFull(svc, v, rl, revs, asst))
+	if sandbox {
+		root.Handle("/demo/", demo.Handler(v))
+	}
 	if os.Getenv("CONSOLE") != "off" {
 		root.Handle("/console/", console.Handler())
 		log.Info("web console enabled", "path", "/console/")

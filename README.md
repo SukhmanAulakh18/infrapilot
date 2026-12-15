@@ -15,7 +15,7 @@ reconciler that applies it. What "applied" means for each resource, including th
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
-**Try it in a minute:** `scripts/demo.sh` starts InfraPilot with sample requests and prints a sign-in token for a developer, two approvers and an auditor. The page you open explains what you are looking at. See also the [project page](docs/index.html) and [how an AI agent uses it](docs/AGENTS.md).
+**Try it in a minute, no token:** `scripts/sandbox.sh` starts a sandbox where you pick a made-up person on the sign-in page and switch between them (see [showing it to someone](docs/SHOWCASE.md)). `scripts/demo.sh` starts InfraPilot with sample requests and prints a sign-in token for a developer, two approvers and an auditor. The page you open explains what you are looking at. See also the [project page](docs/index.html) and [how an AI agent uses it](docs/AGENTS.md).
 
 **Prove it works:** with the Compose stack running (`deploy/compose/init.sh`), `scripts/walkthrough.sh` pushes one request through the real system and checks more than twenty rules as it goes (with `BACKENDS=1 deploy/compose/init.sh`, also that the approved Kafka topic and Elasticsearch index template really exist on a real broker and node): forged tokens refused, policy denials with fixes, tenant isolation, nobody (and no AI agent) approving their own request, two different humans for production, withdraw and decline, the reconciler applying it, and the audit hash chain verifying. It exits non-zero if any rule fails.
 
@@ -249,7 +249,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 309 unit test results (including subtests) and 36 integration tests across
+Current counts: 313 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -317,6 +317,7 @@ docs/                      DESIGN.md (decisions), STATUS.md (progress and findin
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
+- [docs/SHOWCASE.md](docs/SHOWCASE.md): how to show it to someone with no token: the sandbox, a five-minute script, the design decisions and what is not real yet.
 - [docs/LOAD.md](docs/LOAD.md): measured throughput and latency, and how to re-run it.
 - [docs/DEPLOY.md](docs/DEPLOY.md): packaging and hosting: Docker Compose now, Kubernetes, then a cloud.
 - [docs/AUTH.md](docs/AUTH.md): sign in with your company identity provider (Okta, Entra ID, Keycloak, and similar).
