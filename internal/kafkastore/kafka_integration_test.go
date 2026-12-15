@@ -96,7 +96,7 @@ func TestRealBrokerCreatesTopicWithApprovedConfig(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "retention.ms") {
+	if err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "retention: approved") {
 		t.Fatalf("expected exactly the retention drift, got %v (%v)", diffs, err)
 	}
 

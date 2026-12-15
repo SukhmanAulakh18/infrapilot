@@ -76,10 +76,10 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	}
 	var out []string
 	if st.Partitions != int32(d.Spec.Partitions) {
-		out = append(out, fmt.Sprintf("partitions: approved %d, live %d", d.Spec.Partitions, st.Partitions))
+		out = append(out, reconciler.Differs("partitions", fmt.Sprint(d.Spec.Partitions), fmt.Sprint(st.Partitions)))
 	}
 	if st.RF != int16(d.Spec.ReplicationFactor) {
-		out = append(out, fmt.Sprintf("replication_factor: approved %d, live %d", d.Spec.ReplicationFactor, st.RF))
+		out = append(out, reconciler.Differs("replication factor", fmt.Sprint(d.Spec.ReplicationFactor), fmt.Sprint(st.RF)))
 	}
 	want := Configs(d.Spec)
 	keys := make([]string, 0, len(want))
@@ -89,10 +89,46 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	sort.Strings(keys)
 	for _, k := range keys {
 		if live, ok := st.Configs[k]; !ok || live != *want[k] {
-			out = append(out, fmt.Sprintf("%s: approved %s, live %q", k, *want[k], live))
+			out = append(out, reconciler.Differs(configLabel(k), configValue(k, *want[k]), configValue(k, live)))
 		}
 	}
 	return out, nil
+}
+
+// configLabel and configValue put a broker setting in the words a team uses: retention in days
+// rather than milliseconds.
+func configLabel(k string) string {
+	switch k {
+	case "retention.ms":
+		return "retention"
+	case "min.insync.replicas":
+		return "minimum in-sync replicas"
+	case "cleanup.policy":
+		return "cleanup policy"
+	}
+	return k
+}
+
+func configValue(k, v string) string {
+	if k != "retention.ms" || v == "" {
+		return v
+	}
+	ms, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return v
+	}
+	const day = int64(24 * 60 * 60 * 1000)
+	switch {
+	case ms >= day && ms%day == 0:
+		n := ms / day
+		if n == 1 {
+			return "1 day"
+		}
+		return fmt.Sprintf("%d days", n)
+	case ms < 0:
+		return "forever"
+	}
+	return v + " ms"
 }
 
 // Repair brings a live topic back to the approved spec. It is all-or-nothing: if

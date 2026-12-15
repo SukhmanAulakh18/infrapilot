@@ -169,7 +169,7 @@ func TestDriftIsReportedPerSettingAndCleanTopicReportsNone(t *testing.T) {
 	a.topics[d.Spec.Name] = c
 	diffs, _ := b.Drift(context.Background(), d)
 	joined := strings.Join(diffs, "|")
-	for _, want := range []string{"partitions: approved 12, live 6", "min.insync.replicas", "retention.ms"} {
+	for _, want := range []string{"partitions: approved 12, live 6", "minimum in-sync replicas: approved 2, live 1", "retention: approved 7 days, live 1 ms"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %v", want, diffs)
 		}
@@ -294,5 +294,20 @@ func TestRetireRefusesNamesThatCouldMatchMoreThanOneTopicOrAnInternalOne(t *test
 	}
 	if len(a.deleted) != 0 {
 		t.Errorf("nothing may be deleted for those names, got %v", a.deleted)
+	}
+}
+
+// Retention is told in days, the unit a team thinks in, and an unset or odd value is still shown honestly.
+func TestDriftWordsRetentionInDaysAndSaysWhenASettingIsNotSet(t *testing.T) {
+	for in, want := range map[string]string{"86400000": "1 day", "2592000000": "30 days", "90000000": "90000000 ms", "-1": "forever", "": "", "abc": "abc"} {
+		if got := configValue("retention.ms", in); got != want {
+			t.Errorf("retention.ms %q: got %q, want %q", in, got, want)
+		}
+	}
+	if got := configValue("cleanup.policy", "compact"); got != "compact" {
+		t.Errorf("other settings are shown as they are: %q", got)
+	}
+	if got := reconciler.Differs("retention", "1 day", ""); got != "retention: approved 1 day, live not set" {
+		t.Errorf("%q", got)
 	}
 }

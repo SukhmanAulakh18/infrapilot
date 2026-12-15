@@ -112,6 +112,15 @@ type DriftDetector interface {
 	Drift(ctx context.Context, d Desired) ([]string, error)
 }
 
+// Differs words one drifted setting the same way for every backend: what was approved
+// and what is live, with an empty live value read as "not set".
+func Differs(setting, approved, live string) string {
+	if live == "" {
+		live = "not set"
+	}
+	return setting + ": approved " + approved + ", live " + live
+}
+
 // Drifted names an approved resource whose live settings differ from approval.
 type Drifted struct {
 	ID    string

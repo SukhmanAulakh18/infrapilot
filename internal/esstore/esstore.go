@@ -195,14 +195,14 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	live := flatten("", doc.Templates[0].T.Template.Settings)
 	var out []string
 	if got, want := strings.Join(doc.Templates[0].T.Patterns, ","), strings.Join(Patterns(d.Spec.Name), ","); got != want {
-		out = append(out, fmt.Sprintf("index_patterns: approved %q, live %q", want, got))
+		out = append(out, reconciler.Differs("index patterns", fmt.Sprint(want), fmt.Sprint(got)))
 	}
 	if got := doc.Templates[0].T.Priority; got == nil || *got != Priority(d.Spec.Name) {
-		out = append(out, fmt.Sprintf("priority: approved %d, live %v", Priority(d.Spec.Name), got))
+		out = append(out, reconciler.Differs("priority", fmt.Sprint(Priority(d.Spec.Name)), fmt.Sprint(got)))
 	}
 	for k, w := range map[string]string{"request_id": d.ID, "tenant": d.Spec.Tenant} {
 		if got, _ := doc.Templates[0].T.Meta[k].(string); got != w {
-			out = append(out, fmt.Sprintf("_meta.%s: approved %q, live %q", k, w, got))
+			out = append(out, reconciler.Differs("tag "+k, fmt.Sprint(w), fmt.Sprint(got)))
 		}
 	}
 	want := map[string]string{
@@ -218,10 +218,16 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 			continue
 		}
 		if l := live[k]; l != w {
-			out = append(out, fmt.Sprintf("%s: approved %s, live %q", strings.TrimPrefix(k, "index."), w, l))
+			out = append(out, reconciler.Differs(settingLabel[k], w, l))
 		}
 	}
 	return out, nil
+}
+
+var settingLabel = map[string]string{
+	"index.lifecycle.name":     "lifecycle policy",
+	"index.number_of_replicas": "replicas",
+	"index.number_of_shards":   "shards",
 }
 
 // flatten turns ES's nested or dotted settings into one "index.x.y" -> string

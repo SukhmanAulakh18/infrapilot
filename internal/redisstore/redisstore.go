@@ -142,20 +142,27 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 		return nil, err
 	}
 	var out []string
-	check := func(field, want string) {
+	check := func(field, label, want string) {
 		if got, ok := live[field]; !ok || got != want {
-			out = append(out, fmt.Sprintf("%s: approved %q, live %q", field, want, got))
+			out = append(out, reconciler.Differs(label, want, got))
 		}
 	}
-	check("tenant", d.Spec.Tenant)
-	check("env", string(d.Spec.Env))
-	check("eviction", d.Spec.EvictionPolicy)
+	check("tenant", "team", d.Spec.Tenant)
+	check("env", "environment", string(d.Spec.Env))
+	check("eviction", "eviction policy", d.Spec.EvictionPolicy)
 	// memory is compared numerically: "4" and "4.0" are the same limit
 	got, perr := strconv.ParseFloat(live["max_memory_gb"], 64)
 	if perr != nil || got != d.Spec.MaxMemoryGB {
-		out = append(out, fmt.Sprintf("max_memory_gb: approved %v, live %q", d.Spec.MaxMemoryGB, live["max_memory_gb"]))
+		out = append(out, reconciler.Differs("memory limit", fmt.Sprintf("%v GB", d.Spec.MaxMemoryGB), withGB(live["max_memory_gb"])))
 	}
 	return out, nil
+}
+
+func withGB(v string) string {
+	if v == "" {
+		return ""
+	}
+	return v + " GB"
 }
 
 var (

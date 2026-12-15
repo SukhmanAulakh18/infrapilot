@@ -55,7 +55,7 @@ func TestRealElasticsearchTemplateAppliesToNewIndices(t *testing.T) {
 	}
 	d2 := d
 	d2.Spec.Replicas = 2 // pretend the approval said 2 while the cluster has 1
-	if diffs, err := b.Drift(ctx, d2); err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "number_of_replicas") {
+	if diffs, err := b.Drift(ctx, d2); err != nil || len(diffs) != 1 || !strings.Contains(diffs[0], "replicas: approved") {
 		t.Fatalf("expected one replicas drift, got %v (%v)", diffs, err)
 	}
 }

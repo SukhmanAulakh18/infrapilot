@@ -181,7 +181,7 @@ func TestDriftNoneWhenFreshThenReportedPerSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := strings.Join(diffs, "|")
-	for _, w := range []string{"index_patterns", "number_of_replicas: approved 1", "lifecycle.name: approved logs-30d"} {
+	for _, w := range []string{"index patterns", "replicas: approved 1, live 0", "lifecycle policy: approved logs-30d, live keep-forever"} {
 		if !strings.Contains(j, w) {
 			t.Errorf("missing %q in %v", w, diffs)
 		}
@@ -212,7 +212,7 @@ func TestDriftReportsATemplateHandedToAnotherRequestOrTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j := strings.Join(diffs, "|"); !strings.Contains(j, "_meta.request_id") || !strings.Contains(j, "_meta.tenant") || len(diffs) != 2 {
+	if j := strings.Join(diffs, "|"); !strings.Contains(j, "tag request_id: approved req-9, live req-1") || !strings.Contains(j, "tag tenant: approved acme, live globex") || len(diffs) != 2 {
 		t.Fatalf("want request_id and tenant drift, got %v", diffs)
 	}
 }

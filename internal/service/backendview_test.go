@@ -31,7 +31,7 @@ func TestTheBackendViewSetsApprovedAgainstWhatWasFoundAndShowsTroubleFirst(t *te
 
 	if err := s.ViewSource().(ViewSource).Record(ctx, []reconciler.Observation{
 		{ID: a.ID, State: reconciler.InSync},
-		{ID: b.ID, State: reconciler.DriftedState, Diffs: []string{"retention: approved 7 days, live 30"}},
+		{ID: b.ID, State: reconciler.DriftedState, Diffs: []string{"retention: approved 7 days, live 30 days"}},
 		{ID: pending.ID, State: reconciler.InSync}, // never shown: a pending request is not approved state
 	}, false); err != nil {
 		t.Fatal(err)
