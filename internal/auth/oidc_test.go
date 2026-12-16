@@ -76,7 +76,8 @@ var rs = map[string]any{"alg": "RS256", "kid": "k1", "typ": "JWT"}
 
 func TestOIDCAcceptsAProviderTokenAndMapsClaims(t *testing.T) {
 	v := oidcVerifier(t)
-	p, meta, err := v.VerifyMeta(mint(t, idpKey, rs, goodClaims()))
+	claims := goodClaims() // one set of claims for both tokens: iat is in seconds and a tick between two calls changed the derived id
+	p, meta, err := v.VerifyMeta(mint(t, idpKey, rs, claims))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestOIDCAcceptsAProviderTokenAndMapsClaims(t *testing.T) {
 	if len(p.Envs) != 2 || meta.Jti == "" {
 		t.Fatalf("default envs and a derived jti expected: %+v %+v", p.Envs, meta)
 	}
-	_, meta2, _ := v.VerifyMeta(mint(t, idpKey, rs, goodClaims()))
+	_, meta2, _ := v.VerifyMeta(mint(t, idpKey, rs, claims))
 	if meta2.Jti != meta.Jti {
 		t.Fatal("a derived jti must be stable for the same token contents")
 	}
