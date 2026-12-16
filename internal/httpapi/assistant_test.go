@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -223,4 +224,58 @@ func TestTriageIsGuardedLikeTheAssistantAndCostsNothingWhenAllIsWell(t *testing.
 	if code, b := off.do("POST", "/v1/assistant/triage", off.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper), nil); code != 503 || b["error"] != "assistant_disabled" {
 		t.Fatalf("off without a key: %d %v", code, b)
 	}
+}
+
+func TestAPasswordForARedisNamespaceIsShownOnceToAPersonOnTheTeam(t *testing.T) {
+	e := newEnv(t, nil)
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	bot := e.token("dana-agent", rbac.KindAgent, "acme", rbac.TenantDeveloper)
+	pat := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	gia := e.token("gia", rbac.KindHuman, "globex", rbac.TenantAdmin)
+	_, req := e.do("POST", "/v1/requests", dana, map[string]any{"type": "redis_namespace", "tenant": "acme", "env": "dev", "name": "acme:sessions", "max_memory_gb": 1, "eviction_policy": "allkeys-lru"})
+	id := req["id"].(string)
+
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/access", dana, nil); code != 409 {
+		t.Fatalf("nothing is approved yet, so there is nothing to access: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/approve", pat, nil); code != 200 {
+		t.Fatalf("approve: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/access", "", nil); code != 401 {
+		t.Fatalf("no login: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/access", bot, nil); code != 403 {
+		t.Fatalf("an agent must never receive a credential: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/access", pat, nil); code != 403 {
+		t.Fatalf("an approver is not on the team: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/access", gia, nil); code != 404 {
+		t.Fatalf("another team learns nothing: %d", code)
+	}
+
+	code, c := e.do("POST", "/v1/requests/"+id+"/access", dana, nil)
+	pw, _ := c["password"].(string)
+	if code != 201 || len(pw) < 40 || c["username"] != "ph-"+id || c["key_pattern"] != "acme:sessions*" {
+		t.Fatalf("%d %v", code, c)
+	}
+	code, info := e.do("GET", "/v1/requests/"+id+"/access", dana, nil)
+	if code != 200 || info["state"] != "pending" || info["issued_by"] != "dana" {
+		t.Fatalf("%d %v", code, info)
+	}
+	if _, leaked := info["password"]; leaked || strings.Contains(toString(info), pw) {
+		t.Fatal("the password is shown once, on issue, and never again")
+	}
+	if code, _ := e.do("GET", "/v1/requests/"+id+"/access", bot, nil); code != 200 {
+		t.Fatalf("an agent may see the state, not the secret: %d", code)
+	}
+}
+
+func toString(m map[string]any) string {
+	var b strings.Builder
+	for k, v := range m {
+		b.WriteString(k)
+		b.WriteString(fmt.Sprint(v))
+	}
+	return b.String()
 }

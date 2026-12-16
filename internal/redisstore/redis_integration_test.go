@@ -4,6 +4,7 @@ package redisstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -283,3 +284,88 @@ func TestRepairRestoresApprovedLimitsAndIsFenced(t *testing.T) {
 		t.Fatal("a stale writer repaired the namespace")
 	}
 }
+
+// A team's password becomes a real Redis user that can reach only its own prefix, and nothing dangerous.
+func TestAnIssuedPasswordIsARealUserLimitedToItsPrefix(t *testing.T) {
+	c := client(t)
+	b := New(c)
+	d := reconciler.Desired{ID: "req-0007", Spec: policy.Request{Type: policy.Redis, Tenant: "acme", Env: policy.Dev, Name: "acme:sessions", MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"}}
+	if err := b.Apply(ctx, 1, d); err != nil {
+		t.Fatal(err)
+	}
+	password := "correct-horse-battery-staple-0123456789"
+	hash := fmt.Sprintf("%x", sha256sum(password))
+	if err := b.Grant(ctx, 2, d, hash); err != nil {
+		t.Fatalf("a user cannot be created with ACL SETUSER inside the fenced transaction: %v", err)
+	}
+
+	team := redis.NewClient(&redis.Options{Addr: os.Getenv("INFRAPILOT_TEST_REDIS_ADDR"), Username: reconciler.AccessUser("req-0007"), Password: password})
+	defer team.Close()
+	if err := team.Set(ctx, "acme:sessions:42", "x", 0).Err(); err != nil {
+		t.Fatalf("the team must reach its own prefix: %v", err)
+	}
+	if v, err := team.Get(ctx, "acme:sessions:42").Result(); err != nil || v != "x" {
+		t.Fatalf("%q %v", v, err)
+	}
+	for name, err := range map[string]error{
+		"another team's key": team.Set(ctx, "globex:sessions:1", "x", 0).Err(),
+		"a key outside":      team.Get(ctx, "ph:ns:acme:acme:sessions").Err(),
+		"FLUSHALL":           team.FlushAll(ctx).Err(),
+		"KEYS":               team.Keys(ctx, "*").Err(),
+		"CONFIG":             team.ConfigGet(ctx, "*").Err(),
+		"PUBLISH":            team.Publish(ctx, "acme:chan", "x").Err(),
+		"ACL":                team.ACLList(ctx).Err(),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "NOPERM") {
+			t.Errorf("%s must be refused with NOPERM, got %v", name, err)
+		}
+	}
+	wrong := redis.NewClient(&redis.Options{Addr: os.Getenv("INFRAPILOT_TEST_REDIS_ADDR"), Username: reconciler.AccessUser("req-0007"), Password: "wrong"})
+	defer wrong.Close()
+	if err := wrong.Ping(ctx).Err(); err == nil {
+		t.Fatal("a wrong password must not log in")
+	}
+
+	// no drift while the user is as issued; changing it by hand is seen and named
+	d.Access = hash
+	if diffs, err := b.Drift(ctx, d); err != nil || len(diffs) != 0 {
+		t.Fatalf("%v %v", diffs, err)
+	}
+	if err := c.ACLSetUser(ctx, reconciler.AccessUser("req-0007"), "allkeys").Err(); err != nil {
+		t.Fatal(err)
+	}
+	diffs, _ := b.Drift(ctx, d)
+	if len(diffs) != 1 || !strings.Contains(diffs[0], "access keys") {
+		t.Fatalf("widening the user's keys must show as drift: %v", diffs)
+	}
+	repair := d
+	repair.ID, repair.Origin = "req-0009", "req-0007" // a repair names the resource it acts on
+	if err := b.Repair(ctx, 3, repair); err != nil {
+		t.Fatal(err)
+	}
+	if diffs, _ := b.Drift(ctx, d); len(diffs) != 0 {
+		t.Fatalf("a repair restores the user: %v", diffs)
+	}
+	if err := team.Get(ctx, "globex:sessions:1").Err(); err == nil || !strings.Contains(err.Error(), "NOPERM") {
+		t.Fatalf("restored to its own prefix again: %v", err)
+	}
+
+	// an instance that was superseded must change nothing
+	if err := b.Grant(ctx, 1, d, strings.Repeat("a", 64)); !errors.Is(err, reconciler.ErrStaleToken) {
+		t.Fatalf("a stale token must be refused: %v", err)
+	}
+	if diffs, _ := b.Drift(ctx, d); len(diffs) != 0 {
+		t.Fatalf("and leave the user alone: %v", diffs)
+	}
+
+	retire := d
+	retire.ID, retire.Origin = "req-0010", "req-0007"
+	if err := b.Retire(ctx, 4, retire); err != nil {
+		t.Fatal(err)
+	}
+	if err := team.Ping(ctx).Err(); err == nil {
+		t.Fatal("a retired namespace's user must be gone")
+	}
+}
+
+func sha256sum(s string) [32]byte { return sha256.Sum256([]byte(s)) }

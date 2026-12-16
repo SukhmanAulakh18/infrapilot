@@ -74,6 +74,8 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/decline", a.authed(a.decline))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
+	mux.HandleFunc("GET /v1/requests/{id}/access", a.authed(a.accessInfo))
+	mux.HandleFunc("POST /v1/requests/{id}/access", a.authed(a.accessIssue))
 	mux.HandleFunc("GET /v1/requests/{id}/retire-plan", a.authed(a.retirePlan))
 	mux.HandleFunc("POST /v1/requests/{id}/retire", a.authed(a.retire))
 	mux.HandleFunc("POST /v1/tokens/revoke", a.authed(a.revoke))
@@ -502,6 +504,28 @@ func (a *API) revoke(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, e)
+}
+
+// accessInfo says whether a Redis namespace has a password and whether it is live. No secret.
+func (a *API) accessInfo(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	info, err := a.svc.AccessInfo(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// accessIssue makes a new password for an approved Redis namespace and returns it, once. It is not
+// kept, so the reply is marked not to be cached and nothing else can read it back.
+func (a *API) accessIssue(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	c, err := a.svc.IssueAccess(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, c)
 }
 
 // repair opens an approval-gated request to restore a drifted resource. The

@@ -288,3 +288,5 @@ summary { cursor: pointer; color: var(--color-muted); padding-block: var(--space
 button.danger { background: transparent; border-color: var(--color-bad); color: var(--color-bad); }
 button.danger:hover:not([disabled]) { background: var(--color-bad); color: var(--color-paper); }
 button.danger[disabled] { opacity: 0.45; cursor: not-allowed; }
+.field-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-sm); align-items: baseline; padding: var(--space-2xs) 0; }
+.field-row code { overflow-wrap: anywhere; user-select: all; }

@@ -47,11 +47,11 @@ func TestAPassReportsWhatItActuallyFoundOnThePlatform(t *testing.T) {
 		}
 		return nil
 	}
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}, {"r2", good("acme.b.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}, {ID: "r2", Spec: good("acme.b.events")}}}
 	v := &sink{}
 	r := New(s, blind{be, "r3"}, 1, 5)
 	r.View = v
-	s.ds = append(s.ds, Desired{"r3", good("acme.c.events")})
+	s.ds = append(s.ds, Desired{ID: "r3", Spec: good("acme.c.events")})
 	if _, err := r.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestAPassReportsWhatItActuallyFoundOnThePlatform(t *testing.T) {
 }
 
 func TestOnlyAFullPassPrunesAndAQuietPassWritesNothing(t *testing.T) {
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}}}
 	v := &sink{}
 	r := New(s, newFake(), 1, 5)
 	r.FullEvery, r.View = 3, v
@@ -78,7 +78,7 @@ func TestOnlyAFullPassPrunesAndAQuietPassWritesNothing(t *testing.T) {
 	if len(v.calls) != 1 || !v.prune[0] {
 		t.Fatalf("quiet passes must not write: calls=%d prune=%v", len(v.calls), v.prune)
 	}
-	s.ds = append(s.ds, Desired{"r2", good("acme.b.events")})
+	s.ds = append(s.ds, Desired{ID: "r2", Spec: good("acme.b.events")})
 	if _, err := r.Pass(ctx); err != nil { // the fourth pass is a full one again
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestOnlyAFullPassPrunesAndAQuietPassWritesNothing(t *testing.T) {
 }
 
 func TestAFencedInstanceRecordsNothingAndASinkFailureIsReportedNotFatal(t *testing.T) {
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}}}
 	be := newFake()
 	be.maxTok = 9
 	v := &sink{}

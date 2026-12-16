@@ -136,7 +136,7 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 		t.Errorf("the live view must be in the navigation: %q", nav)
 	}
 	text, _ = run(danaFix, "help")
-	for _, want := range []string{"What “applied” means", "only registered", "does not create credentials for any resource"} {
+	for _, want := range []string{"What “applied” means", "your team can ask for a password for it", "Kafka and Elasticsearch credentials are not created yet"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("help page lacks %q:\n%s", want, text)
 		}
@@ -181,6 +181,34 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 	me["assistant"] = true
 	asst["/v1/me"], _ = json.Marshal(me)
 	asst["/v1/assistant"] = json.RawMessage(`{"text":"Here is a draft for you.","proposals":[{"spec":{"type":"redis_namespace","tenant":"acme","env":"dev","name":"acme:cache"},"plan":{"decision":{"allowed":true},"required_approvals":1}}]}`)
+	// Access to a Redis namespace is offered to a person on the team, on an approved Redis request only.
+	redisFix := map[string]json.RawMessage{}
+	for k, v := range detailFix {
+		redisFix[k] = v
+	}
+	var rq map[string]any
+	_ = json.Unmarshal(detailFix["/v1/requests/req-0001"], &rq)
+	rq["spec"].(map[string]any)["type"], rq["spec"].(map[string]any)["name"] = "redis_namespace", "acme:sessions"
+	redisFix["/v1/requests/req-0001"], _ = json.Marshal(rq)
+	var list []map[string]any
+	_ = json.Unmarshal(detailFix["/v1/requests"], &list)
+	for _, it := range list {
+		if it["id"] == "req-0001" {
+			it["spec"].(map[string]any)["type"], it["spec"].(map[string]any)["name"] = "redis_namespace", "acme:sessions"
+		}
+	}
+	redisFix["/v1/requests"], _ = json.Marshal(list)
+	redisFix["/v1/requests/req-0001/access"] = json.RawMessage(`{"state":"none","username":"ph-req-0001","key_pattern":"acme:sessions*"}`)
+	if text, _ = run(redisFix, "requests?id=req-0001"); !strings.Contains(text, "Connect to this namespace") {
+		t.Errorf("the team should be offered a password for an approved Redis namespace:\n%s", text)
+	}
+	if text, _ = run(detailFix, "requests?id=req-0001"); strings.Contains(text, "Connect to this namespace") {
+		t.Errorf("a Kafka topic has no password to issue:\n%s", text)
+	}
+	if text, _ = run(patFix, "requests?id=req-0001"); strings.Contains(text, "Connect to this namespace") {
+		t.Errorf("an approver is not on the team and is offered no password:\n%s", text)
+	}
+
 	// "What to do first" is offered only when the assistant is on and something needs a person.
 	if plain, _ := run(danaFix, "live"); strings.Contains(plain, "What to do first") {
 		t.Errorf("without an assistant the live page must not offer triage")

@@ -29,7 +29,7 @@ Kubernetes node (see below).
 ## Docker Compose
 
 Needs Docker with Compose, and Go (only to sign sign-in tokens). Tested on an Apple Silicon Mac: the
-registered Redis namespace appeared in the Redis container (a record only; no user or limit is created, see [APPLIED.md](APPLIED.md)).
+registered Redis namespace appeared in the Redis container (a record; a password user is created only when a person asks for one, see [APPLIED.md](APPLIED.md)).
 
 Port 8080 busy? `PORT=8085 deploy/compose/init.sh`.
 

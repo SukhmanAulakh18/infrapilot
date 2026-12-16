@@ -23,15 +23,20 @@ func (e Evaler) Eval(ctx context.Context, script string, keys []string, args ...
 
 // Backend registers approved Redis namespaces in a shared Redis. Each becomes a
 // hash at ph:ns:<tenant>:<name> holding its approved limits; a fence key rejects
-// writes from stale instances. This is a record only: it creates no ACL user,
-// password, key-prefix restriction or memory cap, so nothing here enforces the
-// limits it stores (see docs/APPLIED.md).
+// writes from stale instances. The record itself enforces nothing; a team's real
+// access is its ACL user (see access.go), created when someone asks for a password.
+// Memory limits are recorded and drift-checked, not enforced (see docs/APPLIED.md).
 type Backend struct {
 	C redis.Scripter
 	R redis.Cmdable
+	// W runs the fenced access change as one transaction (ACL commands cannot run inside a Lua
+	// script). New sets it; without it access cannot be granted.
+	W interface {
+		Watch(ctx context.Context, fn func(*redis.Tx) error, keys ...string) error
+	}
 }
 
-func New(c *redis.Client) *Backend { return &Backend{C: c, R: c} }
+func New(c *redis.Client) *Backend { return &Backend{C: c, R: c, W: c} }
 
 const fenceKey = "ph:fence:redis"
 
@@ -72,8 +77,8 @@ redis.call('DEL', KEYS[2])
 return 1
 `
 
-// Retire removes the namespace's registration. As the type's doc says this is a record
-// only, so nothing else (no user, no keys under the prefix) exists to remove.
+// Retire removes the namespace's registration and its access user. It deletes no keys under the prefix:
+// whatever the team stored is theirs to clear.
 func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired) error {
 	if d.Spec.Type != policy.Redis {
 		return fmt.Errorf("redis backend cannot retire %q", d.Spec.Type)
@@ -85,7 +90,8 @@ func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired
 	if res == -1 {
 		return reconciler.ErrStaleToken
 	}
-	return nil
+	// ACL DELUSER of a user that does not exist is not an error: it reports 0 users deleted.
+	return b.R.ACLDelUser(ctx, reconciler.AccessUser(d.Resource())).Err()
 }
 
 // Repair restores the approved limits on an existing namespace.
@@ -99,6 +105,9 @@ func (b *Backend) Repair(ctx context.Context, token uint64, d reconciler.Desired
 	}
 	if res == -1 {
 		return reconciler.ErrStaleToken
+	}
+	if d.Access != "" { // a password was issued: put its user back as approved too
+		return b.Grant(ctx, token, d, d.Access)
 	}
 	return nil
 }
@@ -154,6 +163,13 @@ func (b *Backend) Drift(ctx context.Context, d reconciler.Desired) ([]string, er
 	got, perr := strconv.ParseFloat(live["max_memory_gb"], 64)
 	if perr != nil || got != d.Spec.MaxMemoryGB {
 		out = append(out, reconciler.Differs("memory limit", fmt.Sprintf("%v GB", d.Spec.MaxMemoryGB), withGB(live["max_memory_gb"])))
+	}
+	if d.Access != "" { // a password was issued and applied: its user is part of what was approved
+		ad, err := b.accessDrift(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ad...)
 	}
 	return out, nil
 }

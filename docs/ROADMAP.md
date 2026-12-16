@@ -17,7 +17,7 @@ What is done, and what is deliberately later. Nothing here is promised by date.
 ## Next (small, no new dependencies)
 
 - A browser redirect login in the console (OIDC authorization code with PKCE), so people do not paste tokens.
-- Redis ACL users for approved namespaces (prefix, commands, generated password handed over through a Secret), so "applied" means usable. See `docs/APPLIED.md`.
+- Credentials for Kafka (ACLs) and Elasticsearch (roles and API keys) in the same show-once way as Redis, and a secret-store option for teams that want one. See `docs/APPLIED.md`.
 - A tenant admin API, so tenants and tiers can be managed without `infrapilot-tenant` and database access.
 - Tracing across API, reconciler and backends (OpenTelemetry), using the request ID already in place.
 - A load test and a fuzz target for the request decoder and the policy engine.

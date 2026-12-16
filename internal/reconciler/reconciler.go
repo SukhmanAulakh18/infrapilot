@@ -26,6 +26,18 @@ import (
 type Desired struct {
 	ID   string
 	Spec policy.Request
+	// Origin is the approved request a repair or retirement acts on; empty for the request itself.
+	Origin string
+	// Access is the hash of the password applied to this resource, empty if none was issued.
+	Access string
+}
+
+// Resource is the request that was approved for this resource: the one a repair or retirement acts on.
+func (d Desired) Resource() string {
+	if d.Origin != "" {
+		return d.Origin
+	}
+	return d.ID
 }
 
 // Source lists requests that are approved and should exist. Implementations
@@ -155,6 +167,7 @@ type Result struct {
 	Drifted  []Drifted
 	Repaired []string
 	Retired  []string
+	Granted  []string // passwords put on the platform this pass
 	// Failed names the requests this pass could not check, apply or repair (backend
 	// unreachable, a broken drift check). The runner logs them and the reconciler
 	// exports their count; nothing here is fatal to the pass.
@@ -174,6 +187,7 @@ type Reconciler struct {
 	Repairs     RepairSource // optional: approved repairs to execute
 	Retires     RetireSource // optional: approved retirements to execute
 	View        ViewSink     // optional: where to record what each pass saw on the platform
+	Access      AccessSource // optional: passwords people asked for, to put on the platform
 	// Tiers is the tier table the policy re-check uses. It must be the one the API
 	// approved requests under; nil means the built-in tiers.
 	Tiers map[string]policy.Tier
@@ -273,6 +287,9 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 	}
 	if r.Repairs != nil && !res.Fenced {
 		r.repairs(ctx, &res)
+	}
+	if r.Access != nil && !res.Fenced {
+		r.grants(ctx, &res)
 	}
 	if r.Retires != nil && !res.Fenced {
 		r.retirements(ctx, &res)

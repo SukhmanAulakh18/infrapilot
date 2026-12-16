@@ -29,7 +29,7 @@ containers in CI, but not yet against production-like clusters.
 | Reconciler | `reconciler`, `runner`, `backends`, `cmd/infrapilot-reconciler` | Done | Property test converges under failures, crashes and stale instances; policy re-checked before apply; dead-letter after repeated failure; drift detection; approved repairs run once, fenced |
 | Console assistant | `assistant`, `POST /v1/assistant`, console Assistant tab | Done, opt-in | Plain words to a policy-checked draft via Claude; read-only and dry-run tools only, a person submits; tested with a stand-in model and in a real browser. Not tested: real Claude's answer quality ([ASSISTANT.md](ASSISTANT.md)) |
 | Fix-first triage | `assistant.Triage`, `POST /v1/assistant/triage`, "What to do first" on On the platforms | Done, opt-in | The platform computes the problems and the allowed action for each; the model only orders them and says why, and cannot add, invent or approve anything. Tried once against a local 7B model (qwen2.5:7b) |
-| Redis backend | `redisstore` | Registry only | Real Redis locally and in CI; atomic fencing script. Records the approved namespace; creates no ACL user, password or limit (docs/APPLIED.md) |
+| Redis backend | `redisstore` | Done for record and access | Real Redis locally and in CI; atomic fencing script. Records the approved namespace, and a team can get a show-once password that becomes a real ACL user limited to its prefix and commands, with drift check, repair and retire. No memory cap: Redis cannot give a user one (docs/APPLIED.md) |
 | Kafka backend | `kafkastore` | Verified in CI | Real broker in CI only; drift detected (not repaired) |
 | Elasticsearch backend | `esstore` | Verified in CI | Real Elasticsearch in CI only; a new index named `<name>-<suffix>` inherits the approved settings |
 | Deployment | `Dockerfile`, `deploy/k8s`, `deploycheck` | Partly verified | Manifests validated and posture tested; image built and Trivy-scanned in CI; API and reconciler images (v0.3.32) published, signed and attested; reconciler manifests added (never run in a cluster) |
@@ -38,7 +38,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 347 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 356 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |

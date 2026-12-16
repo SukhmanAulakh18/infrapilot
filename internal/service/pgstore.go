@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS backend_state (
   diffs      text[] NOT NULL DEFAULT '{}',
   checked    timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS request_access (
+  request_id text PRIMARY KEY,
+  hash       text NOT NULL,
+  issued_by  text NOT NULL,
+  issued     timestamptz NOT NULL,
+  applied    timestamptz
+);
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS repair_of text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS retire_of text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';

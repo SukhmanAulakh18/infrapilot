@@ -11,6 +11,7 @@
   let timer = null;
   let prefill = null; // a spec the assistant proposed, waiting to be reviewed on the New request page (memory only)
   let chat = []; // the assistant conversation (memory only, gone on reload)
+  let secret = null; // a password just issued, {id, c}: memory only, shown until dismissed, never stored or fetched again
   let proposals = []; // the proposals in the assistant's latest reply
 
   // ---------- tiny DOM helper ----------
@@ -121,7 +122,7 @@
 
   function forgetPerson() {
     briefCache.clear(); briefBusy.clear(); briefLive = null;
-    chat = []; proposals = []; prefill = null; // the next person on this tab must not see this person's conversation
+    chat = []; proposals = []; prefill = null; secret = null; // the next person on this tab must not see this person's conversation
   }
 
   // Sandbox only: sign in as a made-up person with no token. The server mints a short-lived one.
@@ -269,7 +270,7 @@
       h('p', { class: 'lead', text: 'InfraPilot is the one place to ask for Kafka, Elasticsearch and Redis. Nothing changes until the right people have said yes.' }),
       explainer(),
       h('section', { class: 'card' }, h('h2', { text: 'What “applied” means' }),
-        h('p', { class: 'sub', text: 'A Kafka topic and an Elasticsearch index template are created for real. A Redis namespace is only registered: InfraPilot does not create a Redis user, password or limit yet. It does not create credentials for any resource, so ask your platform team for access once a request is applied. Details: docs/APPLIED.md.' })),
+        h('p', { class: 'sub', text: 'A Kafka topic and an Elasticsearch index template are created for real. A Redis namespace is registered, and your team can ask for a password for it on its request page: a real Redis user limited to your prefix. Kafka and Elasticsearch credentials are not created yet, so ask your platform team for access. Details: docs/APPLIED.md.' })),
       h('p', { class: 'help', text: 'You are ' + me.subject + '. ' + roleHint() })));
   }
 
@@ -458,6 +459,7 @@
       h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
       r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
       r.retire_of ? h('div', { class: 'viol' }, h('b', { text: 'This asks to delete a resource' }), h('div', { text: 'It retires the resource approved in ' + r.retire_of + '. Nothing is deleted until the approvals are in and the reconciler runs.' })) : null,
+      accessPanel(r),
       retirePanel(r, reload),
       h('div', { class: 'actions' },
         canApprove ? run('Approve', 'primary', () => post('/approve')) : null,
@@ -471,6 +473,46 @@
 
   // Retiring is the reverse of asking, and as serious: the panel shows what it deletes and what it
   // leaves behind (from the server's dry run), and the person must type the resource's name.
+  // Access to a Redis namespace. The password is made by the server when asked, shown here once, and never kept:
+  // only its hash is stored, and the platform turns that into a Redis user limited to the approved prefix.
+  const accessWord = { none: 'No password has been issued.', pending: 'A password was issued. The platform is putting it in place; this takes a moment.', ready: 'A password is in place.' };
+  function accessPanel(r) {
+    const mine = me.kind === 'human' && me.tenant && me.tenant === r.tenant && (me.roles || []).some((x) => x === 'tenant-developer' || x === 'tenant-admin' || x === 'admin');
+    if (r.spec.type !== 'redis_namespace' || r.status !== 'approved' || r.repair_of || r.retire_of || !mine) return null;
+    const body = h('div', { class: 'stack' });
+    const det = h('details', { 'data-access': '' }, h('summary', { text: 'Connect to this namespace' }), body);
+    if (secret && secret.id === r.id) det.open = true;
+    const draw = (info) => {
+      const out = h('div', { 'aria-live': 'polite' });
+      const field = (k, v) => h('div', { class: 'field-row' }, h('span', { class: 'sub', text: k }), h('code', { class: 'mono', text: v }));
+      const issue = h('button', { class: secret ? 'secondary' : 'primary', text: info.state === 'none' ? 'Get a password' : 'Replace the password', onclick: async () => {
+        issue.disabled = true;
+        const res = await api('/v1/requests/' + encodeURIComponent(r.id) + '/access', { method: 'POST' });
+        if (!res.ok) { issue.disabled = false; clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: errText(res) })); return; }
+        secret = { id: r.id, c: res.body };
+        load();
+      } });
+      put(clear(body),
+        h('p', { class: 'sub', text: accessWord[info.state] || '' }),
+        h('p', { class: 'help', text: 'The user can read and write keys that start with ' + info.key_pattern + ' and nothing else. It cannot run dangerous commands. Replacing the password stops the old one working once the platform has applied the new one.' }),
+        secret && secret.id === r.id ? h('div', { class: 'viol' },
+          h('b', { text: 'Copy this password now. It is shown once and not stored.' }),
+          field('User', secret.c.username), field('Password', secret.c.password), field('Keys', secret.c.key_pattern),
+          h('div', { class: 'actions' },
+            h('button', { text: 'Copy password', onclick: async (e) => { try { await navigator.clipboard.writeText(secret.c.password); e.target.textContent = 'Copied'; } catch (_) { e.target.textContent = 'Select and copy it by hand'; } } }),
+            h('button', { class: 'quiet', text: 'I have saved it', onclick: () => { secret = null; load(); } }))) : null,
+        h('div', { class: 'actions' }, issue), out);
+    };
+    const load = async () => {
+      const res = await api('/v1/requests/' + encodeURIComponent(r.id) + '/access');
+      if (!res.ok) { clear(body).append(errorState(res, load)); return; }
+      draw(res.body);
+    };
+    det.addEventListener('toggle', () => { if (det.open && !body.childNodes.length) { body.append(skeleton(2)); load(); } });
+    if (det.open) { body.append(skeleton(2)); load(); }
+    return det;
+  }
+
   function retirePanel(r, reload) {
     const mine = me.tenant && me.tenant === r.tenant && (me.roles || []).some((x) => x === 'tenant-developer' || x === 'tenant-admin' || x === 'admin');
     if (r.status !== 'approved' || r.repair_of || r.retire_of || !mine) return null;

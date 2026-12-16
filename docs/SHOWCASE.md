@@ -91,7 +91,7 @@ security, leader failover, network policies) is in `docs/DEPLOY.md`.
 
 Say these before you are asked.
 
-- A **Redis namespace is only registered**, not created: no Redis user or password is issued yet.
+- A **Redis namespace's real access is a password a person asks for** (shown once, a real ACL user limited to the prefix). Redis cannot give a user a memory cap, so the approved limit is recorded and drift-checked, not enforced. Kafka and Elasticsearch credentials are not issued yet.
   Kafka topics and Elasticsearch index templates are applied for real.
 - Nothing has been **deployed to a public cloud**. The Kubernetes run was on a local kind cluster.
 - The assistant has been exercised with a **small local model** (Ollama, a 7B model). Answers from a hosted

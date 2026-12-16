@@ -36,8 +36,8 @@ type retireSrc struct {
 
 func setupRetire() (*Reconciler, *retireBackend, *retireSrc) {
 	be := &retireBackend{fake: newFake()}
-	want := &src{ds: []Desired{{"keep", good("acme.keep.events")}}}
-	rs := &retireSrc{repairSrc: newRepairSrc(Desired{"ret-1", good("acme.old.events")}), want: want}
+	want := &src{ds: []Desired{{ID: "keep", Spec: good("acme.keep.events")}}}
+	rs := &retireSrc{repairSrc: newRepairSrc(Desired{ID: "ret-1", Spec: good("acme.old.events")}), want: want}
 	r := New(want, be, 5, 3)
 	r.Retires = retireAdapter{rs}
 	return r, be, rs
@@ -105,7 +105,7 @@ func TestAStaleLeaderCannotRetire(t *testing.T) {
 // If the backend has no way to delete, the retirement is closed as failed, not left to loop.
 func TestABackendThatCannotRetireClosesTheRetirementAsFailed(t *testing.T) {
 	be := newFake()
-	rs := &retireSrc{repairSrc: newRepairSrc(Desired{"ret-1", good("acme.old.events")}), want: &src{}}
+	rs := &retireSrc{repairSrc: newRepairSrc(Desired{ID: "ret-1", Spec: good("acme.old.events")}), want: &src{}}
 	r := New(rs.want, be, 5, 3)
 	r.Retires = retireAdapter{rs}
 	r.Pass(ctx) //nolint:errcheck

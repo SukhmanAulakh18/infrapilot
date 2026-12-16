@@ -52,8 +52,8 @@ func retireEffect(sp policy.Request) (effect, leaves string, irreversible bool) 
 		return fmt.Sprintf("Removes the Elasticsearch index template for %q, so no new index follows it.", sp.Name),
 			"Indices that already exist, and the data in them, are NOT deleted. The team must remove them itself.", false
 	case policy.Redis:
-		return fmt.Sprintf("Removes the registration of the Redis namespace %q.", sp.Name),
-			"InfraPilot creates no Redis user or keys for a namespace, so nothing else exists to remove.", false
+		return fmt.Sprintf("Removes the registration of the Redis namespace %q and the team's password user for it.", sp.Name),
+			"Keys the team stored under that prefix are NOT deleted. The team must clear them itself.", false
 	}
 	return "Removes the resource.", "", true
 }
@@ -157,7 +157,7 @@ func (a RetireSource) Retirements(ctx context.Context) ([]reconciler.Desired, er
 	var out []reconciler.Desired
 	for _, r := range rs {
 		if r.Status == Approved && r.RetireOf != "" {
-			out = append(out, reconciler.Desired{ID: r.ID, Spec: r.Spec})
+			out = append(out, reconciler.Desired{ID: r.ID, Spec: r.Spec, Origin: r.RetireOf})
 		}
 	}
 	return out, nil

@@ -150,6 +150,8 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/decline` | Close a pending request: the requester withdraws it, or a human approver declines it. Optional body `{"reason": "..."}` (200 characters at most). It is audited and frees the quota and capacity it reserved. An approved request cannot be declined. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
+| `POST /v1/requests/{id}/access` | A password for an approved Redis namespace, shown once and never stored (only its hash is). A person on the owning team only; agents get 403. The reconciler turns it into a Redis ACL user limited to the namespace's prefix. See [docs/APPLIED.md](docs/APPLIED.md). |
+| `GET /v1/requests/{id}/access` | Whether that password is `none`, `pending` or `ready`. Never the password. |
 | `GET /v1/requests/{id}/retire-plan` | Dry run of retiring an approved resource: what is deleted, what is left behind, what it frees, how many approvals. Changes nothing. Same team access as the status. |
 | `POST /v1/requests/{id}/retire` | Propose deleting an approved resource. Body `{"confirm_name": "<the exact resource name>"}`. Needs the same approvals as the original (two people in production); the requester cannot approve. Nothing is deleted until they have, and the quota is freed only when the reconciler has really deleted it. |
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
@@ -254,7 +256,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 347 unit test results (including subtests) and 36 integration tests across
+Current counts: 356 unit test results (including subtests) and 43 integration test functions (the ones behind the `integration` build tag) across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -274,7 +276,7 @@ already exists" as an error value rather than a response field.
 | Component | State |
 |---|---|
 | Authentication, RBAC, policy, quota, capacity, approvals, audit chain | Implemented. Unit, property and Postgres tested. |
-| Redis rate limiter, leader lock, fencing, namespace backend | Limiter, lock and fencing implemented and tested against real Redis. The namespace backend only registers the approved namespace in Redis: it creates no user, password or limit ([docs/APPLIED.md](docs/APPLIED.md)). |
+| Redis rate limiter, leader lock, fencing, namespace backend | Limiter, lock and fencing implemented and tested against real Redis. The namespace backend registers the approved namespace, and when a person asks it creates a real ACL user limited to the prefix (tested against real Redis, including that other keys and dangerous commands are refused). It enforces no memory limit ([docs/APPLIED.md](docs/APPLIED.md)). |
 | Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
 | Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
 | Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.32) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |

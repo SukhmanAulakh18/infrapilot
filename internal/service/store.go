@@ -57,13 +57,14 @@ type SubmitLocker interface {
 
 // MemStore is the in-memory Store used by tests and single-process dev.
 type MemStore struct {
-	mu    sync.Mutex
-	tiers map[string]string
-	reqs  map[string]*Request
-	next  int
-	audit []AuditEntry
-	revs  []revoke.Entry
-	seen  map[string]Observed
+	mu     sync.Mutex
+	tiers  map[string]string
+	reqs   map[string]*Request
+	next   int
+	audit  []AuditEntry
+	revs   []revoke.Entry
+	seen   map[string]Observed
+	access map[string]Access
 }
 
 func NewMemStore(tenantTiers map[string]string) *MemStore {

@@ -60,7 +60,7 @@ func setupRepair(t *testing.T) (*Reconciler, *repairBackend, *repairSrc) {
 	t.Helper()
 	be := &repairBackend{fake: newFake()}
 	be.res["orig"] = true
-	rs := newRepairSrc(Desired{"rep-1", good("acme.a.events")})
+	rs := newRepairSrc(Desired{ID: "rep-1", Spec: good("acme.a.events")})
 	// rep-1 repairs the resource that exists under id "rep-1"
 	be.res["rep-1"] = true
 	r := New(&src{}, be, 5, 3)
@@ -88,7 +88,7 @@ func TestRepairWithoutRepairerOrWithPolicyViolationIsClosedFailedNotRun(t *testi
 	// backend without the Repairer capability
 	be := newFake()
 	be.res["rep-1"] = true
-	rs := newRepairSrc(Desired{"rep-1", good("acme.a.events")})
+	rs := newRepairSrc(Desired{ID: "rep-1", Spec: good("acme.a.events")})
 	r := New(&src{}, be, 1, 3)
 	r.Repairs = rs
 	res, _ := r.Pass(ctx)
@@ -101,7 +101,7 @@ func TestRepairWithoutRepairerOrWithPolicyViolationIsClosedFailedNotRun(t *testi
 	bad.Env = "prod"
 	rb := &repairBackend{fake: newFake()}
 	rb.res["rep-2"] = true
-	rs2 := newRepairSrc(Desired{"rep-2", bad})
+	rs2 := newRepairSrc(Desired{ID: "rep-2", Spec: bad})
 	r2 := New(&src{}, rb, 1, 3)
 	r2.Repairs = rs2
 	_, _ = r2.Pass(ctx)

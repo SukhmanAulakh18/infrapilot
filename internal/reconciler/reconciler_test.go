@@ -71,7 +71,7 @@ func (f *fake) Apply(_ context.Context, tok uint64, d Desired) error {
 }
 
 func TestAppliesApprovedAndIsIdempotent(t *testing.T) {
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}, {"r2", good("acme.b.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}, {ID: "r2", Spec: good("acme.b.events")}}}
 	be := newFake()
 	r := New(s, be, 1, 3)
 	res, _ := r.Pass(ctx)
@@ -88,14 +88,14 @@ func TestPolicyIsRecheckedBeforeApply(t *testing.T) {
 	bad := good("acme.bad.events")
 	bad.Env, bad.ReplicationFactor, bad.MinISR = policy.Prod, 1, 1 // violates prod policy
 	be := newFake()
-	res, _ := New(&src{ds: []Desired{{"r1", bad}}}, be, 1, 3).Pass(ctx)
+	res, _ := New(&src{ds: []Desired{{ID: "r1", Spec: bad}}}, be, 1, 3).Pass(ctx)
 	if len(res.Dead) != 1 || be.applies != 0 {
 		t.Fatalf("invalid spec reached the backend: %+v applies=%d", res, be.applies)
 	}
 }
 
 func TestFencedInstanceStopsAndWritesNothing(t *testing.T) {
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}}}
 	be := newFake()
 	be.maxTok = 5                        // a newer leader (token 5) has already written
 	res, _ := New(s, be, 3, 3).Pass(ctx) // we are token 3: stale
@@ -105,7 +105,7 @@ func TestFencedInstanceStopsAndWritesNothing(t *testing.T) {
 }
 
 func TestPersistentFailureGoesToDeadLetterAfterMaxAttempts(t *testing.T) {
-	s := &src{ds: []Desired{{"r1", good("acme.a.events")}, {"r2", good("acme.b.events")}}}
+	s := &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}, {ID: "r2", Spec: good("acme.b.events")}}}
 	be := newFake()
 	be.failing = func(id string) error {
 		if id == "r1" {
@@ -139,7 +139,7 @@ func TestConvergesUnderFailuresCrashesAndStaleInstances(t *testing.T) {
 		n := rapid.IntRange(0, 12).Draw(t, "n")
 		s := &src{}
 		for i := 0; i < n; i++ {
-			s.ds = append(s.ds, Desired{fmt.Sprintf("r%02d", i), good(fmt.Sprintf("acme.t%02d.events", i))})
+			s.ds = append(s.ds, Desired{ID: fmt.Sprintf("r%02d", i), Spec: good(fmt.Sprintf("acme.t%02d.events", i))})
 		}
 		be := newFake()
 		flaky := true
@@ -171,7 +171,7 @@ func TestConvergesUnderFailuresCrashesAndStaleInstances(t *testing.T) {
 			case 3: // a request is approved later
 				i := len(s.ds)
 				s.mu.Lock()
-				s.ds = append(s.ds, Desired{fmt.Sprintf("r%02d", i+100), good(fmt.Sprintf("acme.late%02d.events", i))})
+				s.ds = append(s.ds, Desired{ID: fmt.Sprintf("r%02d", i+100), Spec: good(fmt.Sprintf("acme.late%02d.events", i))})
 				s.mu.Unlock()
 			}
 		}
@@ -204,14 +204,14 @@ func TestPolicyRecheckUsesTheOperatorsTiers(t *testing.T) {
 	custom := map[string]policy.Tier{"B": {Name: "B", MaxPartitions: 24, MaxRetentionDays: 30, MaxRedisMemoryGB: 8}}
 
 	be := newFake()
-	r := New(&src{ds: []Desired{{"r1", sp}}}, be, 1, 3)
+	r := New(&src{ds: []Desired{{ID: "r1", Spec: sp}}}, be, 1, 3)
 	r.Tiers = custom
 	if res, _ := r.Pass(ctx); len(res.Applied) != 1 || len(res.Dead) != 0 {
 		t.Fatalf("operator tier ignored: %+v", res)
 	}
 
 	be = newFake()
-	res, _ := New(&src{ds: []Desired{{"r1", sp}}}, be, 1, 3).Pass(ctx) // built-ins still apply when unset
+	res, _ := New(&src{ds: []Desired{{ID: "r1", Spec: sp}}}, be, 1, 3).Pass(ctx) // built-ins still apply when unset
 	if len(res.Dead) != 1 {
 		t.Fatalf("built-in tiers not used by default: %+v", res)
 	}
@@ -270,7 +270,7 @@ func (r *recordingSrc) DeadLetter(_ context.Context, id, reason string) error {
 }
 
 func TestDeadLetterIsRecordedOnceThroughTheSource(t *testing.T) {
-	s := &recordingSrc{src: &src{ds: []Desired{{"r1", good("acme.a.events")}}}}
+	s := &recordingSrc{src: &src{ds: []Desired{{ID: "r1", Spec: good("acme.a.events")}}}}
 	be := newFake()
 	be.failing = func(string) error { return errors.New("broker unreachable") }
 	r := New(s, be, 1, 3)

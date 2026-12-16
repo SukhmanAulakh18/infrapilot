@@ -163,6 +163,7 @@ func run(log *slog.Logger) error {
 		r.Repairs = svc.RepairSource()
 		r.Retires = svc.RetireSource()
 		r.View = svc.ViewSource()
+		r.Access = svc.AccessSource()
 		r.Tiers = svc.Limits().PolicyTiers()
 		r.FullEvery = fullEvery
 		return r

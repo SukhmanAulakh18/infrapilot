@@ -739,3 +739,50 @@ func TestPGDeclineAndApplyFailedFreeTheRequestAndAreAuditedOnce(t *testing.T) {
 		t.Fatalf("an unknown id must not be an error: %v", err)
 	}
 }
+
+// A password hash and its audit entry commit together; asking again replaces the hash and makes it pending
+// again; a late "applied" for an older hash changes nothing.
+func TestPGAccessRoundTripsReplacesAndRollsBackWithItsAudit(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	id := fmt.Sprintf("req-access-%d", time.Now().UnixNano())
+	entry := func(detail string) AuditEntry {
+		return AuditEntry{TS: time.Now(), Actor: "dana", Action: "access.issue", Target: "acme:sessions", Outcome: "allow", RequestID: id, Detail: detail}
+	}
+	if err := st.PutAccess(ctx, Access{RequestID: id, Hash: "h1", IssuedBy: "dana", Issued: time.Now()}, entry("first")); err != nil {
+		t.Fatal(err)
+	}
+	a, ok, err := st.GetAccess(ctx, id)
+	if err != nil || !ok || a.Hash != "h1" || a.Applied != nil || a.IssuedBy != "dana" {
+		t.Fatalf("%+v %v %v", a, ok, err)
+	}
+	if err := st.MarkAccessApplied(ctx, id, "h1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, _ = st.GetAccess(ctx, id); a.Applied == nil {
+		t.Fatal("the matching hash must be marked applied")
+	}
+	if err := st.PutAccess(ctx, Access{RequestID: id, Hash: "h2", IssuedBy: "dana", Issued: time.Now()}, entry("replaces")); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, _ = st.GetAccess(ctx, id); a.Hash != "h2" || a.Applied != nil {
+		t.Fatalf("a new password is pending again: %+v", a)
+	}
+	if err := st.MarkAccessApplied(ctx, id, "h1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, _ = st.GetAccess(ctx, id); a.Applied != nil {
+		t.Fatal("a late applied for the old hash must change nothing")
+	}
+	if all, err := st.ListAccess(ctx); err != nil || all[id].Hash != "h2" {
+		t.Fatalf("%v %v", all, err)
+	}
+	bad := entry("bogus")
+	bad.Outcome = "bogus"
+	if err := st.PutAccess(ctx, Access{RequestID: id, Hash: "h3", IssuedBy: "dana", Issued: time.Now()}, bad); !errors.Is(err, ErrAuditWrite) {
+		t.Fatalf("err=%v", err)
+	}
+	if a, _, _ = st.GetAccess(ctx, id); a.Hash != "h2" {
+		t.Fatalf("a password without its audit entry must not be stored: %+v", a)
+	}
+}
