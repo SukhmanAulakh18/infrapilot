@@ -4,7 +4,9 @@ package redisstore
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -293,7 +295,9 @@ func TestAnIssuedPasswordIsARealUserLimitedToItsPrefix(t *testing.T) {
 	if err := b.Apply(ctx, 1, d); err != nil {
 		t.Fatal(err)
 	}
-	password := "correct-horse-battery-staple-0123456789"
+	raw := make([]byte, 24)
+	_, _ = rand.Read(raw)
+	password := hex.EncodeToString(raw) // made per run, so no secret-looking literal sits in the source
 	hash := fmt.Sprintf("%x", sha256sum(password))
 	if err := b.Grant(ctx, 2, d, hash); err != nil {
 		t.Fatalf("a user cannot be created with ACL SETUSER inside the fenced transaction: %v", err)
