@@ -181,6 +181,16 @@ func TestPagesRenderTheRealAPIReplies(t *testing.T) {
 	me["assistant"] = true
 	asst["/v1/me"], _ = json.Marshal(me)
 	asst["/v1/assistant"] = json.RawMessage(`{"text":"Here is a draft for you.","proposals":[{"spec":{"type":"redis_namespace","tenant":"acme","env":"dev","name":"acme:cache"},"plan":{"decision":{"allowed":true},"required_approvals":1}}]}`)
+	// "What to do first" is offered only when the assistant is on and something needs a person.
+	if plain, _ := run(danaFix, "live"); strings.Contains(plain, "What to do first") {
+		t.Errorf("without an assistant the live page must not offer triage")
+	}
+	liveText, _ := run(asst, "live")
+	for _, want := range []string{"What to do first", "Ask the assistant what to do first", "It does not change anything"} {
+		if !strings.Contains(liveText, want) {
+			t.Errorf("with the assistant on and a drifted resource the live page lacks %q:\n%s", want, liveText)
+		}
+	}
 	f := filepath.Join(t.TempDir(), "fix.json")
 	b, _ := json.Marshal(asst)
 	if err := os.WriteFile(f, b, 0o600); err != nil {

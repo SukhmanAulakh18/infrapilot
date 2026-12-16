@@ -679,8 +679,40 @@
     not_checked: ['wait', 'Not checked yet', 'The reconciler has not looked at this one yet.'],
   };
   const typeName = { kafka_topic: 'Kafka topic', es_index: 'Elasticsearch index', redis_namespace: 'Redis namespace' };
+  // Asks the assistant what to do first. It only recommends: the repair button below is the person's own
+  // request, made as themselves, and people still approve it. The table above is complete without this.
+  const actionWord = { repair: 'Repair', wait: 'Waiting for approval', investigate: 'Look into it', leave: 'Can wait' };
+  function triagePanel() {
+    const out = h('div', { 'aria-live': 'polite' });
+    const ask = h('button', { class: 'secondary', text: 'Ask the assistant what to do first' });
+    const draw = (v) => {
+      const items = v.items || [];
+      put(clear(out), v.note ? h('p', { class: 'sub', text: v.note }) : null,
+        items.length ? h('ol', { class: 'plain triage' }, items.map((it) => h('li', {},
+          h('div', { class: 'qrow' }, h('span', { class: 'mono', text: it.name }), h('span', { class: 'chip ' + (it.action === 'repair' ? 'bad' : 'wait'), text: actionWord[it.action] || it.action })),
+          it.why ? h('p', { text: it.why }) : null,
+          h('p', { class: 'sub', text: it.reason }),
+          h('div', { class: 'actions' },
+            it.action === 'repair' ? h('button', { class: 'primary', text: 'Request repair', onclick: async (e) => {
+              e.target.disabled = true;
+              const r = await api('/v1/requests/' + encodeURIComponent(it.request_id) + '/repair', { method: 'POST' });
+              if (r.ok) go('requests?id=' + encodeURIComponent(r.body.id)); else { e.target.disabled = false; out.append(h('div', { class: 'msg warn', role: 'alert', text: errText(r) })); }
+            } }) : null,
+            h('button', { class: 'quiet', text: 'Open', onclick: () => go('requests?id=' + encodeURIComponent(it.request_id)) }))))) : null,
+        h('p', { class: 'help', text: 'Written by the assistant from the facts in the table. It can only suggest: pressing Request repair opens a request that people must approve.' }));
+    };
+    ask.addEventListener('click', async () => {
+      ask.disabled = true; put(clear(out), skeleton(2));
+      const r = await api('/v1/assistant/triage', { method: 'POST' });
+      ask.disabled = false;
+      if (r.ok) draw(r.body); else put(clear(out), errorState(r, () => ask.click()));
+    });
+    return h('section', { class: 'card' }, h('h2', { text: 'What to do first' }), h('p', { class: 'sub', text: 'The assistant reads what has drifted or gone missing and suggests an order. It does not change anything.' }), ask, out);
+  }
+
   async function viewLive() {
     const body = h('div');
+    const triage = me.assistant ? triagePanel() : null; // built once, so a refresh does not wipe an answer
     const load = async () => {
       const r = await api('/v1/backend');
       if (!r.ok) { clear(body).append(errorState(r, load)); return; }
@@ -701,6 +733,7 @@
         h('div', { class: 'overview' },
           stat(c.in_sync || 0, 'match what was approved', 'Found on the platform with the approved settings.'),
           stat(trouble, 'need a person', trouble ? 'Drifted or missing. Open one to propose a repair.' : 'Nothing has drifted or gone missing.')),
+        triage && trouble ? triage : null,
         lines.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Approved resources against the platform, worst first' }),
           h('thead', {}, h('tr', {}, ['Resource', teams ? 'Team' : null, 'Kind', 'On the platform', 'What differs', 'Checked', ''].filter((t) => t !== null).map((t) => h('th', { scope: 'col', text: t })))),
           h('tbody', {}, lines.map(row))))

@@ -52,7 +52,7 @@ func newAssistant(t *testing.T, f *fakeClaude) *Assistant {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.New(map[string]string{"acme": "B"}, time.Hour).WithLimits(lim)
+	svc := service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour).WithLimits(lim)
 	srv := f.serve(t)
 	t.Cleanup(srv.Close)
 	return &Assistant{Svc: svc, Key: "sk-test-key", BaseURL: srv.URL}
@@ -202,7 +202,7 @@ func TestBadConversationsCostNothing(t *testing.T) {
 func TestModelFailuresAreReportedWithoutLeakingTheKey(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "invalid x-api-key sk-test-key", 401) }))
 	defer srv.Close()
-	a := &Assistant{Svc: service.New(map[string]string{"acme": "B"}, time.Hour), Key: "sk-test-key", BaseURL: srv.URL}
+	a := &Assistant{Svc: service.New(map[string]string{"acme": "B", "globex": "B"}, time.Hour), Key: "sk-test-key", BaseURL: srv.URL}
 	_, err := a.Chat(context.Background(), dana, []Message{{Role: "user", Content: "hi"}})
 	if !errors.Is(err, ErrUpstream) || strings.Contains(err.Error(), "sk-test") {
 		t.Fatalf("%v", err)

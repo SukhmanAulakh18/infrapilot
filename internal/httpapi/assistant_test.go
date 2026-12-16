@@ -201,3 +201,26 @@ func TestWithoutAKeyTheBriefStillHasEveryFact(t *testing.T) {
 		t.Fatalf("%d %v", code, b)
 	}
 }
+
+func TestTriageIsGuardedLikeTheAssistantAndCostsNothingWhenAllIsWell(t *testing.T) {
+	e, calls := withAssistant(t, answer)
+	dana := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	olga := e.token("olga", rbac.KindHuman, "", rbac.PlatformOperator)
+	if code, _ := e.do("POST", "/v1/assistant/triage", "", nil); code != 401 {
+		t.Fatalf("no login: %d", code)
+	}
+	if code, _ := e.do("POST", "/v1/assistant/triage", olga, nil); code != 403 {
+		t.Fatalf("a caller with no team: %d", code)
+	}
+	code, body := e.do("POST", "/v1/assistant/triage", dana, nil)
+	if code != 200 || len(body["items"].([]any)) != 0 || body["note"] == "" {
+		t.Fatalf("nothing is wrong yet: %d %v", code, body)
+	}
+	if *calls != 0 {
+		t.Fatal("with no problems the model must not be called")
+	}
+	off := newEnv(t, nil)
+	if code, b := off.do("POST", "/v1/assistant/triage", off.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper), nil); code != 503 || b["error"] != "assistant_disabled" {
+		t.Fatalf("off without a key: %d %v", code, b)
+	}
+}

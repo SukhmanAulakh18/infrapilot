@@ -60,6 +60,7 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST /v1/assistant", a.authed(a.assist))
+	mux.HandleFunc("POST /v1/assistant/triage", a.authed(a.triage))
 	mux.HandleFunc("GET /v1/ops", a.authed(a.ops))
 	mux.HandleFunc("POST /v1/plan", a.authed(a.plan))
 	mux.HandleFunc("GET /v1/me", a.authed(a.me))
@@ -168,6 +169,37 @@ func (a *API) assist(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 		writeErr(w, http.StatusBadGateway, "assistant_unavailable", "the assistant could not reach its model service; use the New request page meanwhile")
 	default:
 		writeJSON(w, http.StatusOK, reply)
+	}
+}
+
+// triage says what is wrong on the caller's team's platforms and what to do first. It creates
+// nothing: a recommended repair is a button the person presses, as themselves.
+func (a *API) triage(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	if a.asst == nil {
+		writeErr(w, http.StatusServiceUnavailable, "assistant_disabled", "the assistant is not set up on this server")
+		return
+	}
+	if !canAssist(p) {
+		writeErr(w, http.StatusForbidden, "forbidden", "triage looks at a team's resources and needs you to belong to one")
+		return
+	}
+	if ok, err := a.asstRL.Allow(r.Context(), "assistant:"+p.Subject, 1); err != nil || !ok {
+		w.Header().Set("Retry-After", "5")
+		writeErr(w, http.StatusTooManyRequests, "rate_limited", "the assistant is limited to a few questions per minute; try again shortly")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(65 * time.Second))
+	out, err := a.asst.Triage(ctx, p)
+	switch {
+	case errors.Is(err, assistant.ErrBudget):
+		w.Header().Set("Retry-After", "3600")
+		writeErr(w, http.StatusTooManyRequests, "assistant_budget", "the assistant has reached its daily limit; the table above is complete without it")
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "internal", "could not read the team's resources")
+	default:
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

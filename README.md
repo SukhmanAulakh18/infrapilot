@@ -155,6 +155,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `GET /v1/audit` | The newest audit entries, oldest first (auditor role). `?limit=` 1 to 1000, default 200; `X-Truncated: true` when older ones were left out. |
 | `GET /v1/audit/verify` | Walk the whole hash chain in batches (memory stays flat) and report the first inconsistency, if any. |
 | `POST /v1/assistant` | The console assistant (off unless the server has `ANTHROPIC_API_KEY`): plain words in, a policy-checked draft out. It cannot submit or approve. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
+| `POST /v1/assistant/triage` | What to fix first: the team's drifted, missing and failed items, ordered by the assistant, each with one action the platform allows (repair, wait, investigate, leave). Creates nothing. Same switch and limits as the assistant. |
 | `GET /v1/quota` | The caller's team: reserved storage in each pool against its tier's quota, with a level (ok, warning over 80%, critical over 90%, over). Empty for a caller without a team. |
 | `GET /v1/backend` | What was approved set against what the reconciler last found on Kafka, Elasticsearch and Redis, per resource: matches, drifted (with what differs), missing, could not check, or not checked yet. A team sees its own; a platform role sees all. Read only. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /v1/ops` | Operations summary (platform operator role, and agents, which may view capacity): queue, oldest pending request, pool use, and whether the limits are only illustrative. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
@@ -253,7 +254,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 340 unit test results (including subtests) and 36 integration tests across
+Current counts: 347 unit test results (including subtests) and 36 integration tests across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

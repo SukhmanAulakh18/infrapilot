@@ -44,6 +44,15 @@ This is built into the code, not promised in a prompt:
   the facts, never instead of them. It is for people only, uses the same daily cap and rate limit, and without a key the facts are
   still complete. It never recommends approving or declining.
 
+- **What should we fix first?** On "On the platforms", when something has drifted or gone missing, "Ask the assistant what to do first"
+  (`POST /v1/assistant/triage`) lists the team's problems in the order the model chose, each with one recommended action and a
+  sentence of why. The *problems and the allowed actions are computed by the platform*: a drifted or missing resource may be
+  repaired or left; one whose repair is already open can only wait; an unreadable one or a failed request can only be investigated.
+  The model gets one call with no tools and picks from those options; an id it was not offered is dropped, an action that was not
+  allowed becomes the platform's default, and its sentence is cut to one line. Nothing is created: "Request repair" is a button the
+  person presses as themselves, and people approve the repair as always. If the model cannot be reached the list still comes back in
+  the platform's own order with a note, and with nothing wrong no model call is made. Same cap and rate limit as the rest.
+
 ## Turn it on
 
 In Compose the two settings are called `ASSISTANT_API_KEY` and `ASSISTANT_BASE_URL` (the API container still sees them as `ANTHROPIC_API_KEY` and
