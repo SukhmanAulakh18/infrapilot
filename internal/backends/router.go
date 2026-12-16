@@ -90,7 +90,20 @@ func (r Router) Retire(ctx context.Context, tok uint64, d reconciler.Desired) er
 	return fmt.Errorf("the %s backend cannot retire", d.Spec.Type)
 }
 
+// Grant forwards to the backend's access grant, which must exist to give anyone access.
+func (r Router) Grant(ctx context.Context, tok uint64, d reconciler.Desired, hash string) error {
+	b, err := r.pick(d.Spec.Type)
+	if err != nil {
+		return err
+	}
+	if g, ok := b.(reconciler.Granter); ok {
+		return g.Grant(ctx, tok, d, hash)
+	}
+	return fmt.Errorf("the %s backend cannot give access", d.Spec.Type)
+}
+
 var (
+	_ reconciler.Granter       = Router{}
 	_ reconciler.Backend       = Router{}
 	_ reconciler.DriftDetector = Router{}
 	_ reconciler.Repairer      = Router{}

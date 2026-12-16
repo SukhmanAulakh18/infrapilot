@@ -19,7 +19,7 @@ Agents cannot: an agent may propose a request but never receives a credential.
   `request_access` table. The hash is safe to store and to put on Redis because the password is long and random. The audit log records
   who asked and for which user, never the password.
 - The reconciler then runs `ACL SETUSER ph-<request id> reset on #<hash> ~<prefix>* <commands> -@dangerous`: the user can touch only keys that start with the
-  approved prefix (always the team's own, `acme:`), only the approved commands (read and write when none were named), nothing in `@dangerous`
+  approved prefix (always the team's own, `acme:`), only the approved commands (read, write and PING when none were named), nothing in `@dangerous`
   (`FLUSHALL`, `KEYS`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `ACL`...), and no pub/sub channels. The change and the fencing check are one transaction, so a superseded reconciler cannot change it.
 - The request page says "pending" until the reconciler has done it (a pass or two), then "ready". Asking again replaces the
   password; the old one stops working once the new one is applied.

@@ -33,7 +33,7 @@ var reserved = map[string]bool{"nopass": true, "allkeys": true, "allchannels": t
 	"on": true, "off": true, "resetkeys": true, "resetchannels": true, "resetpass": true, "nocommands": true, "clearselectors": true}
 
 // defaultRules are used when the request names no commands.
-var defaultRules = []string{"+@read", "+@write"}
+var defaultRules = []string{"+@read", "+@write", "+ping"}
 
 // aclRules is the rule list for SETUSER, after the user name. It refuses anything that is not a plain
 // hash, key pattern or command word, so no value from a request can add a rule of its own.

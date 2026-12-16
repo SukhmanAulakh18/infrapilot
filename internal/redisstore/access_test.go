@@ -19,7 +19,7 @@ func TestTheUserCanTouchOnlyTheApprovedPrefixWithApprovedCommandsAndNothingDange
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "reset on #" + h + " ~acme:sessions* +@read +@write -@dangerous"
+	want := "reset on #" + h + " ~acme:sessions* +@read +@write +ping -@dangerous"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("\n got %v\nwant %s", got, want)
 	}

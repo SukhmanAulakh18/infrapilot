@@ -87,3 +87,35 @@ func TestARealPassThroughTheRouterSeesDriftAndCanRepairAndRetire(t *testing.T) {
 		t.Errorf("no drift check means none reported: %v %v", diffs, err)
 	}
 }
+
+type grantable struct {
+	rec
+	got map[string]string
+}
+
+func (g *grantable) Grant(_ context.Context, _ uint64, d reconciler.Desired, hash string) error {
+	g.got[d.ID] = hash
+	return nil
+}
+
+type oneGrant struct{ grants []reconciler.Grant }
+
+func (o *oneGrant) Pending(context.Context) ([]reconciler.Grant, error) { return o.grants, nil }
+func (o *oneGrant) Granted(context.Context, string, string) error       { o.grants = nil; return nil }
+
+// Same trap as drift and repair: a real pass looks for the access grant on the backend it was
+// given, which is the router, so the router must forward it or no password is ever applied.
+func TestARealPassThroughTheRouterAppliesAnIssuedPassword(t *testing.T) {
+	red := &grantable{got: map[string]string{}}
+	r := Router{Redis: red, Kafka: &rec{}}
+	d := reconciler.Desired{ID: "req-1", Spec: policy.Request{Type: policy.Redis, Tenant: "acme", Tier: "B", Env: policy.Dev, Name: "acme:s", MaxMemoryGB: 1, EvictionPolicy: "allkeys-lru"}}
+	rc := reconciler.New(reconciler.SourceFunc(func(context.Context) ([]reconciler.Desired, error) { return []reconciler.Desired{d}, nil }), r, 1, 3)
+	rc.Access = &oneGrant{grants: []reconciler.Grant{{Desired: d, Hash: "h"}}}
+	res, err := rc.Pass(context.Background())
+	if err != nil || len(res.Granted) != 1 || red.got["req-1"] != "h" {
+		t.Fatalf("the password must reach the Redis backend through the router: %+v %v %v", res, err, red.got)
+	}
+	if err := (Router{Kafka: &rec{}}).Grant(context.Background(), 1, reconciler.Desired{Spec: policy.Request{Type: policy.Kafka}}, "h"); err == nil {
+		t.Error("a backend that cannot give access must say so")
+	}
+}
