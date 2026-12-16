@@ -3,6 +3,13 @@
 For a person with no token, no cluster and about five minutes. It covers how to start the
 sandbox, what to click and say, the design decisions behind it, and what is not real yet.
 
+## Nothing to install: the recordings
+
+The [project page](https://sukhmanaulakh18.github.io/infrapilot/#watch) replays two real runs, with a Play button: a request
+becoming a real Kafka topic, Elasticsearch index and Redis namespace, and a Redis password that opens one team's keys and nothing
+else. They are the output of `scripts/walkthrough.sh` and a Redis access check against the released images, with long lines
+shortened and the password never printed. A hosted, clickable sandbox needs a cloud account and is not set up yet.
+
 ## Start the sandbox
 
 ```bash

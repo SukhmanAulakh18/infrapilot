@@ -52,6 +52,22 @@ pre { margin:0; padding:20px; background:var(--soft); border:1px solid var(--rul
 footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute); font-size:.9rem; }
 @media (max-width: 860px) { .agent, .cols { grid-template-columns: minmax(0,1fr); } .journey { grid-template-columns: minmax(0,1fr); } .journey li { padding: 0 0 20px 40px; } .journey li::before { top:0; bottom:0; left:11px; right:auto; width:2px; height:auto; } }
 @media (prefers-reduced-motion: reduce) { .journey li::after { animation:none; } }
+
+.player { background:#fffefb; border:1px solid var(--rule); border-radius:16px; padding:16px; }
+.tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.tabs button { font:inherit; font-size:.9rem; padding:8px 14px; background:#fff; color:var(--ink2); border:1px solid var(--rule); border-radius:10px; cursor:pointer; }
+.tabs button[aria-selected="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+.tabs button:focus-visible, .btn.small:focus-visible, .term:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.bar { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+.btn.small { padding:6px 14px; font:inherit; font-size:.88rem; cursor:pointer; }
+.status { color:var(--mute); font-size:.85rem; margin-left:6px; }
+.note { margin:0 0 10px; color:var(--mute); font-size:.9rem; }
+.term { height:min(60vh, 460px); overflow:auto; font-size:.8rem; line-height:1.5; white-space:pre; }
+.term .ln-h { color:var(--ink); font-weight:600; }
+.term .ln-ok::first-line { color:var(--ink2); }
+.term .ok { color:#3b6e2a; } .term .deny { color:#a8321f; } .term .mute { color:var(--mute); }
+.sub.small { font-size:.9rem; margin:16px 0 0; }
+[hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -65,6 +81,115 @@ footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute
   <div class="cmd"><code>git clone https://github.com/SukhmanAulakh18/infrapilot &amp;&amp; cd infrapilot &amp;&amp; scripts/demo.sh</code></div>
   <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/console-request.png" alt="The InfraPilot console: overview cards, a production Kafka topic with two human approvals, its journey and its history"></div></div>
 </header>
+
+<section id="watch">
+  <h2>Watch it work</h2>
+  <p class="sub">Two recordings of real runs against the released v0.3.33 images, with Postgres, Redis, Kafka and Elasticsearch behind them. Nothing here is staged: these are the scripts in the repository, <code>scripts/walkthrough.sh</code> and a Redis access check. Long lines are shortened, and the password is never printed.</p>
+  <div class="player" data-player>
+    <div class="tabs" role="tablist" aria-label="Recordings">
+      <button role="tab" aria-selected="true" aria-controls="rec-walk" data-for="rec-walk">A request becomes real infrastructure</button>
+      <button role="tab" aria-selected="false" aria-controls="rec-access" data-for="rec-access">A password that opens one prefix</button>
+    </div>
+    <div class="bar"><button class="btn small" data-act="play">Play</button><button class="btn small ghost" data-act="all">Show all</button><span class="status" aria-live="polite"></span></div>
+    <div class="rec" id="rec-walk" role="tabpanel">
+      <p class="note">What to look for: a forged token is refused, nobody approves their own request, an agent can never approve, production needs two different people, and the audit chain verifies.</p>
+      <pre class="term" tabindex="0" aria-label="Walkthrough transcript">0. Is it up?
+   OK   /readyz 200: the API can reach its database
+
+1. Identity: a signed token says who you are; the server decides what you may do
+   dana: {&quot;subject&quot;:&quot;dana&quot;,&quot;kind&quot;:&quot;human&quot;,&quot;roles&quot;:[&quot;tenant-developer&quot;],&quot;tenant&quot;:&quot;acme&quot;,&quot;envs&quot;:[&quot;dev&quot;,&quot;prod&quot;],&quot;can_rea…
+   OK   signed token accepted
+   OK   a forged token is refused (401)
+
+2. Policy refuses a bad request and says how to fix it
+   {&quot;decision&quot;:{&quot;allowed&quot;:false,&quot;violations&quot;:[{&quot;code&quot;:&quot;kafka_replication&quot;,&quot;message&quot;:&quot;prod replication factor is 1, mi…
+   OK   denied, with the reason and a fix
+
+3. Tenant isolation: an acme developer cannot act for globex
+   OK   refused (404)
+
+4. Dry run, then submit (nothing is created yet)
+   OK   plan passes policy, quota, capacity and cost
+   OK   submitted as req-0126, status pending_approval
+
+5. Separation of duties: nobody approves their own request, and an AI agent never approves
+   OK   the developer approving: 403
+   OK   an AI agent approving: 403 (agents propose, humans approve)
+
+6. A human approves; the leader-elected reconciler applies it
+   OK   pat approved: approved
+   waiting for the reconciler (every 15s)...
+   OK   the namespace record now exists in Redis
+
+7. History, and the tamper-evident audit chain
+    2026-12-16T08:08:50 dana submit allow
+    2026-12-16T08:08:50 pat approve allow
+   OK   audit chain: {&quot;ok&quot;:true,&quot;count&quot;:22653,&quot;head_hash&quot;:&quot;6783fb6265418fd9ca7e0fab997dc5482a90b1df9310ffc7a4a2ce01df…
+   OK   a developer cannot read the audit log
+
+8. Withdraw and decline
+   OK   requester withdrew req-0127: declined
+   OK   approver declined req-0128: declined
+
+9. Production needs two different humans
+   pat approves: pending_approval
+   OK   pat a second time is not a second person (409)
+   OK   paul is the second human: approved
+
+10. What an operator and a team see
+   OK   operations: {&quot;pending_requests&quot;:0,&quot;approved_requests&quot;:65,&quot;oldest_pending_seconds&quot;:0,&quot;pools&quot;:[{&quot;resource&quot;:&quot;kaf…
+   OK   quota: [{&quot;resource&quot;:&quot;kafka_gb&quot;,&quot;quota_gb&quot;:4000,&quot;used_gb&quot;:0.8,&quot;used_pct&quot;:0,&quot;level&quot;:&quot;ok&quot;},{&quot;resource&quot;:&quot;es_gb&quot;,&quot;…
+
+11. Kafka and Elasticsearch: approved requests become real infrastructure
+   OK   submitted req-0130 (topic acme.walk030849.events) and req-0131 (index acme-walk030849)
+   waiting for the reconciler...
+   OK   Kafka really has the topic: Topic: acme.walk030849.events	TopicId: U7n2hmM2Q_CZbRvbAkawkA	PartitionCount: 3	R…
+   OK   Elasticsearch really has the index template ip-acme-walk030849
+   request req-0130 is approved
+
+12. Retire: deleting is governed too, and gives the quota back
+   OK   a wrong confirmation name is refused (409)
+   OK   retirement req-0132 proposed: pending_approval, nothing deleted yet
+   OK   an AI agent cannot approve a deletion either (403)
+   OK   pat approved it: approved
+   OK   the namespace record is gone from Redis
+   OK   the original request is now: retired
+
+13. On the platforms: what was approved, set against what the reconciler found
+   OK   the team&#x27;s view loads: {&quot;resources&quot;:[{&quot;request_id&quot;:&quot;req-0001&quot;,&quot;tenant&quot;:&quot;acme&quot;,&quot;name&quot;:&quot;acme:sessions&quot;,&quot;type&quot;:&quot;…
+   OK   the Kafka topic and the Elasticsearch index both read: matches what was approved
+
+All checks passed. Open http://127.0.0.1:8085/console/ and look at req-0126.</pre>
+    </div>
+    <div class="rec" id="rec-access" role="tabpanel" hidden>
+      <p class="note">What to look for: the platform issues a password once and stores only its hash, the Redis user can touch only its own keys, and a hand-made change to that user shows up as drift.</p>
+      <pre class="term" tabindex="0" aria-label="Redis access transcript">request req-0133 (acme:acc030937)
+before approval, issue -&gt; 409 (want 409)
+agent issue -&gt; 403 (want 403)
+dana issue -&gt; 201 (want 201)
+user=ph-req-0133 password length=43
+state right away: pending
+state after waiting: ready
+ACL on Redis: user ph-req-0133 on sanitize-payload #&lt;hash&gt; ~acme:acc030937* resetchannels -@all +@read +@write +ping…
+--- as the team&#x27;s user
+SET own prefix:   OK
+GET own prefix:   v
+SET other team:   NOPERM No permissions to access a key
+KEYS *:           NOPERM User ph-req-0133 has no permissions to run the &#x27;keys&#x27; command
+FLUSHALL:         NOPERM User ph-req-0133 has no permissions to run the &#x27;flushall&#x27; command
+wrong password:   AUTH failed: WRONGPASS invalid username-password pair or user is disabled.
+--- audit never holds the password
+history has password? 0 ; entries mentioning access:        1
+--- replace the password
+state: ready
+old password now: AUTH failed: WRONGPASS invalid username-password pair or user is disabled.
+new password:     PONG
+--- widen the user by hand: drift must show
+view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live *&#x27;])]</pre>
+    </div>
+  </div>
+  <p class="sub small">Run it yourself with no account: <code>scripts/sandbox.sh</code> starts an in-memory copy with sample data and a sign-in token. It has no reconciler, so it stops at approved.</p>
+</section>
 
 <section>
   <h2>How a request travels</h2>
@@ -110,5 +235,47 @@ footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute
   Open source, MIT licence. Backends are tested against real services in CI and have not yet run in a production cluster: see <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/STATUS.md">STATUS</a> for what is and is not verified.
 </footer>
 </div>
+
+<script>
+(function(){
+  var root=document.querySelector('[data-player]'); if(!root) return;
+  var tabs=root.querySelectorAll('[role=tab]'), recs=root.querySelectorAll('.rec'), status=root.querySelector('.status');
+  var playBtn=root.querySelector('[data-act=play]'), allBtn=root.querySelector('[data-act=all]');
+  var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches, timer=null, cur=null;
+  var orig=new Map();
+  recs.forEach(function(r){ var p=r.querySelector('pre'); orig.set(p, p.textContent); });
+  function paint(pre, lines){
+    pre.textContent='';
+    lines.forEach(function(l,i){
+      var s=document.createElement('span');
+      if(/^\d+\. /.test(l)||/^---/.test(l)) s.className='ln-h';
+      else if(/^\s+OK /.test(l)) s.className='ok';
+      else if(/NOPERM|WRONGPASS/.test(l)) s.className='deny';
+      else if(/\(want \d+\)/.test(l)) s.className='ok';
+      else if(/waiting/.test(l)) s.className='mute';
+      s.textContent=l+(i<lines.length-1?'\n':''); pre.appendChild(s);
+    });
+  }
+  function active(){ return root.querySelector('.rec:not([hidden]) pre'); }
+  function stop(){ if(timer){ clearTimeout(timer); timer=null; } playBtn.textContent='Play'; }
+  function showAll(){ stop(); var p=active(); paint(p, orig.get(p).split('\n')); status.textContent=''; }
+  function play(){
+    stop(); var p=active(), lines=orig.get(p).split('\n'), i=0; playBtn.textContent='Pause'; paint(p,[]);
+    (function step(){
+      i++; paint(p, lines.slice(0,i)); p.scrollTop=p.scrollHeight; status.textContent='line '+i+' of '+lines.length;
+      if(i>=lines.length){ stop(); playBtn.textContent='Replay'; status.textContent='done'; return; }
+      var l=lines[i-1]; timer=setTimeout(step, /^\d+\. |^---/.test(l)?700:(/waiting/.test(l)?900:140));
+    })();
+  }
+  recs.forEach(function(r){ var p=r.querySelector('pre'); paint(p, orig.get(p).split('\n')); });
+  playBtn.addEventListener('click', function(){ if(timer){ stop(); playBtn.textContent='Play'; } else play(); });
+  allBtn.addEventListener('click', showAll);
+  tabs.forEach(function(t){ t.addEventListener('click', function(){
+    stop(); tabs.forEach(function(x){ x.setAttribute('aria-selected', x===t); });
+    recs.forEach(function(r){ r.hidden = r.id!==t.dataset.for; }); showAll(); playBtn.textContent='Play';
+  }); });
+  if(!reduce){ /* start paused on the full text; the person presses Play */ }
+})();
+</script>
 </body>
 </html>
