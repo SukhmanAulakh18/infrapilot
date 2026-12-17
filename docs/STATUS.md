@@ -90,8 +90,8 @@ run (test data lacked a tier), replayed green, and was removed.
   automatic approval.
 - A token that lists no environments can use none (deny by default).
 - Tier is decided by the server from the tenant record and never accepted from a client.
-- No language model makes decisions. Agent behaviour is deterministic; a future model step may
-  only phrase explanations, with the deterministic report as fallback.
+- No language model makes decisions. Agent behaviour is deterministic; the opt-in assistant and triage only draft,
+  order and explain, with the platform's own result as the fallback ([ASSISTANT.md](ASSISTANT.md)).
 - Policy is plain Go functions rather than Rego or Cedar (see [DESIGN.md](DESIGN.md)).
 
 ## Open items

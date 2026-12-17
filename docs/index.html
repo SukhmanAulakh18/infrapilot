@@ -205,7 +205,7 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
 
 <section>
   <h2>Built so the risky parts are boring</h2>
-  <p class="sub">The decisions that matter are ordinary, testable code. No language model decides anything.</p>
+  <p class="sub">The decisions that matter are ordinary, testable code. No language model decides anything: an opt-in assistant can draft and order, and a person always acts.</p>
   <div class="cols">
     <div class="card"><span class="tag">governance</span><h3>Two people for production</h3><p>The requester cannot approve their own change, and the second approver must be a different person.</p></div>
     <div class="card"><span class="tag">audit</span><h3>A log that shows tampering</h3><p>Each entry commits to the one before it. A background check re-reads the chain and alerts if it breaks.</p></div>
@@ -217,7 +217,7 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
   <h2>The best use of AI is a narrow door</h2>
   <p class="sub">An agent gets typed tools to look up, plan and propose. It gets no tool to approve or apply, and its token is checked again before every call.</p>
   <div class="agent">
-    <div class="card"><h3>What the agent can do</h3><p><code>plan_request</code>, <code>explain_denial</code>, <code>submit_request</code>, <code>request_status</code>, <code>request_history</code> and four more. Text from users comes back flagged as untrusted, so an agent treats it as data, not instructions.</p></div>
+    <div class="card"><h3>What the agent can do</h3><p><code>plan_request</code>, <code>explain_denial</code>, <code>submit_request</code>, <code>request_status</code>, <code>request_history</code> and seven more, twelve in all. Text from users comes back flagged as untrusted, so an agent treats it as data, not instructions.</p></div>
 <pre><span class="deny">plan_request</span> prod topic, replication 2
   allowed: false
   kafka_replication: prod replication factor is 2,

@@ -80,7 +80,7 @@ carries a concrete, actionable fix.
 | **Server cannot mint identities** | With EdDSA tokens the server holds only the public key. A verifier accepts exactly one algorithm, which closes algorithm-confusion attacks. |
 | **Deny by default** | A token that lists no environments can use none. Unknown tenants, types and tiers are refusals. |
 | **Tenants cannot see each other** | Access to another tenant's resource returns "not found", never "forbidden", so existence is not leaked. |
-| **Decisions are deterministic** | Policy, capacity and fair share are plain, testable code. No language model decides anything, and text written by users reaches agents only as sanitized, flagged data. |
+| **Decisions are deterministic** | Policy, capacity and fair share are plain, testable code. No language model decides anything (an opt-in assistant drafts and orders, and a person acts), and text written by users reaches agents only as sanitized, flagged data. |
 | **Level-triggered reconciliation** | The reconciler compares desired and actual state on every pass and holds no memory it depends on, so crashes and restarts converge. |
 | **Fenced writes** | Leadership is a Redis lock that issues monotonically increasing fencing tokens; backends reject writes from stale leaders. |
 | **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server checks new entries every five minutes and re-reads the whole chain every hour, and alerts if it breaks. |

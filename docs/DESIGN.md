@@ -97,8 +97,8 @@ reported as a metric, not a guarantee.
     read, plan and propose. Approval, policy, quota, capacity and apply stay deterministic code
     and humans, so a hijacked or mistaken agent can do no more than its role allows and can never
     finish a change alone. Every agent-facing string that came from a user is returned in an
-    `untrusted_` field. The MCP server checks its token again before every call. A language-model
-    assistant inside the console is planned only as suggest-only (see `ROADMAP.md`).
+    `untrusted_` field. The MCP server checks its token again before every call. An opt-in
+    language-model assistant in the console is suggest-only: it drafts and checks, a person submits (see `ASSISTANT.md`).
 
 **Kafka idempotence.** The unit tests used a fake admin that treated "topic already exists" as
 success. The real client returns that condition as the error value rather than inside the
