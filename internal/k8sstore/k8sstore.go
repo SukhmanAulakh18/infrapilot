@@ -271,7 +271,15 @@ func (b *Backend) Has(ctx context.Context, d reconciler.Desired) (bool, error) {
 	if ns.Metadata.DeletionTimestamp != "" {
 		return false, nil // on its way out; Apply will wait for it by failing until it is gone
 	}
-	return b.get(ctx, "/api/v1/namespaces/"+d.Spec.Name+"/resourcequotas/"+quotaName, nil)
+	// Every object, not just the quota: if an earlier Apply stopped halfway (a network policy or the
+	// role binding failed), the namespace exists but is not what was approved, so it must not
+	// count as applied or the missing pieces would only ever show up as drift.
+	for _, o := range Objects(d)[1:] { // the namespace itself was checked above
+		if found, err := b.get(ctx, o.path, nil); err != nil || !found {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func (b *Backend) Apply(ctx context.Context, token uint64, d reconciler.Desired) error {

@@ -319,3 +319,28 @@ func TestFromEnvIsOffUnlessAskedFor(t *testing.T) {
 		t.Fatal("running in a cluster alone must not switch it on")
 	}
 }
+
+// An Apply that stopped halfway leaves a namespace and a quota. That must not read as "applied",
+// or the missing network policy and role binding would never be created.
+func TestAHalfFinishedApplyIsNotCountedAsApplied(t *testing.T) {
+	f := &fakeAPI{}
+	b := f.serve(t)
+	d := want("req-1", "acme-payments")
+	if err := b.Apply(context.Background(), 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := b.Has(context.Background(), d); err != nil || !has {
+		t.Fatalf("a complete apply is present: %v %v", has, err)
+	}
+	delete(f.objs, "/apis/rbac.authorization.k8s.io/v1/namespaces/acme-payments/rolebindings/infrapilot-team")
+	delete(f.objs, "/apis/networking.k8s.io/v1/namespaces/acme-payments/networkpolicies/allow-same-namespace")
+	if has, _ := b.Has(context.Background(), d); has {
+		t.Fatal("namespace and quota without the policy and role binding is not applied")
+	}
+	if err := b.Apply(context.Background(), 1, d); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := b.Has(context.Background(), d); !has || len(f.objs) != 6 {
+		t.Fatalf("the next Apply finishes the job: has=%v objects=%d", has, len(f.objs))
+	}
+}
