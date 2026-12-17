@@ -123,5 +123,4 @@ text{font-family:"Geist","IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans
 <text x="330" y="184" class="mono k36" >GET /v1/audit/verify   →   ok, every entry commits to the one before</text>
 <text x="330" y="218" class="m k37" >Edit, delete or reorder an entry and the check names it.</text>
 </g>
-<text x="480" y="432" class="cap" text-anchor="middle">Replay drawn from the output of scripts/walkthrough.sh and scripts/chaos.sh.</text>
 </svg>
