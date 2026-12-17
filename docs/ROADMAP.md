@@ -4,7 +4,7 @@ What is done, and what is deliberately later. Nothing here is promised by date.
 
 ## Done
 
-- Request, approve, apply and audit flow for Kafka, Elasticsearch and Redis, with a tamper-evident audit log.
+- Request, approve, apply and audit flow for Kafka, Elasticsearch, Redis and Kubernetes namespaces, with a tamper-evident audit log.
 - Leader-elected, fenced, idempotent reconciler with drift detection and approval-gated repair.
 - Web console; REST API; MCP tools for agents (twelve, read and propose only), backed by the same
   Postgres as the API, with the token checked before every call.

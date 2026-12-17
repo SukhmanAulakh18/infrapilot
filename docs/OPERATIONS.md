@@ -21,7 +21,7 @@ Tenant users do not see it, and the API refuses them.
 ## On the platforms: approved against live
 
 The **On the platforms** page (`GET /v1/backend`, and the `check_backend` tool for agents) sets each approved resource against what
-the reconciler last found on Kafka, Elasticsearch or Redis: *matches*, *drifted* (with what differs, such as retention 7 days
+the reconciler last found on Kafka, Elasticsearch, Redis or Kubernetes: *matches*, *drifted* (with what differs, such as retention 7 days
 approved and 30 live), *missing*, *could not check* (the platform did not answer) or *not checked yet*. Drifted ones lead the list and
 link to the request, where a person proposes a repair. A team sees its own resources; a platform role sees every team's.
 

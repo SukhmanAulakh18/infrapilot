@@ -4,10 +4,10 @@
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
-**A governed self-service control plane for shared Kafka, Elasticsearch and Redis platforms,
+**A governed self-service control plane for shared Kafka, Elasticsearch, Redis and Kubernetes platforms,
 built so that AI agents can propose infrastructure changes but only humans can approve them.**
 
-Teams request a topic, an index template or a Redis namespace through a REST API or an MCP
+Teams request a topic, an index template, a Redis namespace or a Kubernetes namespace through a REST API or an MCP
 agent. InfraPilot authenticates the caller, authorizes the action, checks platform policy,
 quota and capacity, collects the right approvals (two distinct people for production), writes a
 tamper-evident audit record, and hands approved work to an idempotent, leader-elected
@@ -159,7 +159,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/assistant` | The console assistant (off unless the server has `ANTHROPIC_API_KEY`): plain words in, a policy-checked draft out. It cannot submit or approve. See [docs/ASSISTANT.md](docs/ASSISTANT.md). |
 | `POST /v1/assistant/triage` | What to fix first: the team's drifted, missing and failed items, ordered by the assistant, each with one action the platform allows (repair, wait, investigate, leave). Creates nothing. Same switch and limits as the assistant. |
 | `GET /v1/quota` | The caller's team: reserved storage in each pool against its tier's quota, with a level (ok, warning over 80%, critical over 90%, over). Empty for a caller without a team. |
-| `GET /v1/backend` | What was approved set against what the reconciler last found on Kafka, Elasticsearch and Redis, per resource: matches, drifted (with what differs), missing, could not check, or not checked yet. A team sees its own; a platform role sees all. Read only. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
+| `GET /v1/backend` | What was approved set against what the reconciler last found on Kafka, Elasticsearch, Redis and Kubernetes, per resource: matches, drifted (with what differs), missing, could not check, or not checked yet. A team sees its own; a platform role sees all. Read only. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /v1/ops` | Operations summary (platform operator role, and agents, which may view capacity): queue, oldest pending request, pool use, and whether the limits are only illustrative. See [docs/OPERATIONS.md](docs/OPERATIONS.md). |
 | `GET /healthz` | Liveness. |
 | `GET /readyz` | Readiness, no token needed: 200 when the database answers, 503 when it does not (the answer is reused for one second). |
@@ -256,7 +256,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 490 unit test results (including subtests) and 43 integration test functions (the ones behind the `integration` build tag) across
+Current counts: 503 unit test results (including subtests) and 44 integration test functions (the ones behind the `integration` build tag) across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -293,7 +293,7 @@ provisioner until the backends have been exercised against real clusters outside
 cmd/
   infrapilot/              REST API server (+ /metrics on a separate port)
   infrapilot-mcp/          MCP server exposing agent tools for one identity
-  infrapilot-reconciler/   leader-elected reconciler for Kafka, Elasticsearch, Redis
+  infrapilot-reconciler/   leader-elected reconciler for Kafka, Elasticsearch, Redis, Kubernetes
   infrapilot-token/        development-only token issuer
   infrapilot-tenant/       creates a tenant (or changes its tier) in Postgres
 internal/

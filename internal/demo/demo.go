@@ -62,7 +62,7 @@ type Persona struct {
 // Personas lists them in the order a first visit should meet them.
 func Personas() []Persona {
 	return []Persona{
-		{ID: "dana", Name: "Dana", Role: "Developer, team acme", Blurb: "Asks for Kafka, Elasticsearch and Redis for her team.", Try: "Check a request, submit it, then watch it wait for approval. On an approved one, open Retire this resource.",
+		{ID: "dana", Name: "Dana", Role: "Developer, team acme", Blurb: "Asks for Kafka, Elasticsearch, Redis and Kubernetes for her team.", Try: "Check a request, submit it, then watch it wait for approval. On an approved one, open Retire this resource.",
 			roles: []rbac.Role{rbac.TenantDeveloper}, tenant: "acme", kind: rbac.KindHuman},
 		{ID: "pat", Name: "Pat", Role: "Approver", Blurb: "Decides requests. Production needs two different people.", Try: "Open the waiting request, read its brief, approve it. Then switch to Paul.",
 			roles: []rbac.Role{rbac.PlatformApprover}, kind: rbac.KindHuman},
@@ -134,7 +134,7 @@ func Handler(v *auth.Verifier) http.Handler {
 }
 
 // Seed fills the store with a story: a production topic with both approvals, an
-// approved index, a Redis namespace waiting for a second approver, a large
+// approved index, two Kubernetes namespaces and a Redis namespace waiting for a second approver, a large
 // production Redis request that earns "look twice" flags, one an AI agent
 // proposed, and one that was declined.
 func Seed(ctx context.Context, svc *service.Service) error {
@@ -177,6 +177,14 @@ func Seed(ctx context.Context, svc *service.Service) error {
 	nope, err := submit(P["dana"], policy.Request{Type: "es_index", Tenant: "acme", Env: "dev", Name: "acme-scratch", ShardSizeGB: 30, Replicas: 1, ILMPolicy: "audit-90d", ExpectedStorageGB: 50, AccessRoles: []string{"acme-*"}})
 	if err != nil {
 		return err
+	}
+	for _, k := range []policy.Request{
+		{Type: "k8s_namespace", Tenant: "acme", Env: "dev", Name: "acme-sandbox", CPUCores: 2, MemoryGB: 4, MaxPods: 20},
+		{Type: "k8s_namespace", Tenant: "acme", Env: "dev", Name: "acme-batch", CPUCores: 1, MemoryGB: 2, MaxPods: 10},
+	} {
+		if _, err = submit(P["dana"], k); err != nil {
+			return err
+		}
 	}
 	for _, step := range []struct{ who, id string }{{"pat", topic}, {"paul", topic}, {"pat", index}} {
 		if _, err := svc.Approve(ctx, P[step.who], step.id); err != nil {

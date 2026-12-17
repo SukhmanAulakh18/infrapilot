@@ -15,7 +15,7 @@ LIMITS_FILE=deploy/examples/limits.json ./infrapilot
 |---|---|
 | `watermark` | Refuse to plan past this utilisation, in (0, 1]. |
 | `cluster.<backend>.capacity_gb` / `used_gb` | Pool size and what is already used. `0` capacity means that backend is not capacity-checked. |
-| `tiers.<name>.max_*` | Per-resource caps the policy engine enforces (partitions, retention days, Redis memory). |
+| `tiers.<name>.max_*` | Per-resource caps the policy engine enforces (partitions, retention days, Redis memory, and for Kubernetes namespaces `max_k8s_cpu`, `max_k8s_memory_gb`, `max_k8s_pods`; a tier with none is not offered Kubernetes). For Kubernetes the pool and the quota (`k8s_gb`) are memory in GB. |
 | `tiers.<name>.weight` | Max-min fair-share weight under contention. Must be positive. |
 | `tiers.<name>.quota` | Per-tenant total footprint in GB per backend. `0` means unlimited. |
 | `prices` | Unit prices for the cost **showback** (not billing). |

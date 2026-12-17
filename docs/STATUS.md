@@ -15,7 +15,7 @@ containers in CI, but not yet against production-like clusters.
 |---|---|---|---|
 | Identity | `auth` | Done | Ed25519 (server holds public key only) or HS256 for dev; one algorithm per verifier; rejects `alg:none`, algorithm confusion, tampering, expiry, wrong issuer or audience; tokens capped at 24 h; future `iat` rejected. JWKS key sets with rotation; every token has a unique id; revocation list (per token or per subject) shared through Postgres |
 | Authorization | `rbac` | Done | Role by permission by own/other-tenant matrix; cross-tenant is "not found"; only humans approve; agent tokens cannot hold approve or apply |
-| Policy | `policy` | Done | Kafka, Elasticsearch and Redis rules; deny by default; every denial has a code, message and fix |
+| Policy | `policy` | Done | Kafka, Elasticsearch, Redis and Kubernetes rules; deny by default; every denial has a code, message and fix |
 | Fair share, forecasting, cost | `alloc`, `forecast`, `cost` | Done | Property tests; benchmarks use synthetic data and are labelled as such |
 | Quota, capacity, cost in `plan` / `submit` | `service` | Done | Pending and approved requests reserve capacity; cross-replica exclusion by Postgres advisory lock |
 | Approval workflow | `service` | Done | One approver non-prod, two distinct approvers prod, expiry, self-approval refused |
@@ -38,14 +38,15 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 490 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 503 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
+| Kubernetes namespaces | `scripts/k8s-test.sh` against a kind cluster (**not in CI**) | Real quota, default limits, pod security, drift and repair, refusal to touch unmanaged namespaces, retirement waits for stored data |
 | Supply chain | CI `security` and `image` jobs, `release` workflow | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-32 integration tests in total. Tests are mutation-checked: each safety rule below was
+44 integration test functions in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |

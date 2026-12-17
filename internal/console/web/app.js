@@ -93,7 +93,7 @@
       h('ul', { class: 'roles' }, whoAreYou.map(([t, role, d]) => h('li', {}, h('strong', { text: t }), h('span', { class: 'role', text: role }), h('span', { text: d })))));
   }
   const roleHints = {
-    'tenant-developer': 'You can ask for Kafka, Elasticsearch and Redis resources for your team. Someone else has to approve them.',
+    'tenant-developer': 'You can ask for Kafka, Elasticsearch, Redis and Kubernetes resources for your team. Someone else has to approve them.',
     'tenant-viewer': 'You can look at your team’s requests. You cannot create or approve any.',
     'tenant-admin': 'You can manage requests for your team. Someone else has to approve them.',
     'platform-approver': 'You can approve other people’s requests. One approval in dev, two different people in production.',
@@ -179,7 +179,7 @@
     clear($('main')).append(h('div', { class: 'welcome' },
       h('div', { class: 'intro' },
         h('h1', { text: 'Ask for shared infrastructure. People approve. A robot applies it.' }),
-        h('p', { class: 'lead', text: 'InfraPilot lets teams and AI agents request Kafka topics, Elasticsearch indexes and Redis namespaces. Every request is checked, approved by a person and recorded.' }),
+        h('p', { class: 'lead', text: 'InfraPilot lets teams and AI agents request Kafka topics, Elasticsearch indexes, Redis namespaces and Kubernetes namespaces. Every request is checked, approved by a person and recorded.' }),
         explainer()),
       h('section', { class: 'signin panel', 'aria-label': 'Sign in' }, h('div', { class: 'pad' },
         demo ? h('div', { class: 'stack personas' },
@@ -267,7 +267,7 @@
   function viewHelp() {
     clear($('main')).append(h('section', { class: 'help-page' },
       h('h1', { text: 'How it works' }),
-      h('p', { class: 'lead', text: 'InfraPilot is the one place to ask for Kafka, Elasticsearch and Redis. Nothing changes until the right people have said yes.' }),
+      h('p', { class: 'lead', text: 'InfraPilot is the one place to ask for Kafka, Elasticsearch, Redis and Kubernetes. Nothing changes until the right people have said yes.' }),
       explainer(),
       h('section', { class: 'card' }, h('h2', { text: 'What “applied” means' }),
         h('p', { class: 'sub', text: 'A Kafka topic and an Elasticsearch index template are created for real. A Redis namespace is registered, and your team can ask for a password for it on its request page: a real Redis user limited to your prefix. Kafka and Elasticsearch credentials are not created yet, so ask your platform team for access. Details: docs/APPLIED.md.' })),
@@ -290,7 +290,8 @@
       canAsk ? step('Check a request before you send it', 'Pick a sample, change anything you like, then press Check plan. It runs the real rules, your team’s quota, the shared cluster’s room and the cost, and creates nothing.',
         h('button', { class: 'primary', text: 'Try a Redis sample', onclick: () => sample('redis_namespace') }),
         h('button', { text: 'A Kafka topic', onclick: () => sample('kafka_topic') }),
-        h('button', { text: 'An Elasticsearch index', onclick: () => sample('es_index') })) : null,
+        h('button', { text: 'An Elasticsearch index', onclick: () => sample('es_index') }),
+        h('button', { text: 'Try a Kubernetes sample', onclick: () => sample('k8s_namespace') })) : null,
       me.assistant ? step('Or just say what you need', 'Describe it in plain words. The assistant drafts a request and the platform checks it. It cannot submit or approve anything.', h('button', { text: 'Open the assistant', onclick: () => go('assistant') })) : null,
       step('Follow a request', 'Open any request to see where it stands, who has approved, and its history. Waiting requests have a brief for the approver with the facts that matter.', h('button', { text: 'Go to requests', onclick: () => go('requests') })),
       canDecide ? step('Decide', 'Production needs two different people, and you can never approve your own request. Read the brief, then approve or decline.', h('button', { text: 'See what is waiting', onclick: () => go('requests') })) : null,
@@ -314,7 +315,7 @@
     return [bar, legend];
   }
   const levelText = { warning: 'over 80%', critical: 'over 90%', over: 'over quota' };
-  const poolName = { kafka_gb: 'Kafka storage', es_gb: 'Elasticsearch', redis_gb: 'Redis memory' };
+  const poolName = { kafka_gb: 'Kafka storage', es_gb: 'Elasticsearch', redis_gb: 'Redis memory', k8s_gb: 'Kubernetes memory' };
   function quotaCard(lines) {
     const pct = (l) => (l.quota_gb > 0 ? Math.round(100 * l.used_gb / l.quota_gb) : 0);
     const fullest = Math.max(0, ...lines.map(pct));
@@ -330,7 +331,7 @@
   function overviewCards(rows, quota) {
     const count = (f) => rows.filter(f).length;
     const waiting = count((r) => r.status === 'pending_approval');
-    const types = ['kafka_topic', 'es_index', 'redis_namespace'];
+    const types = ['kafka_topic', 'es_index', 'redis_namespace', 'k8s_namespace'];
     return [
       h('section', { class: 'card', 'aria-label': 'Where requests stand' },
         h('h2', { text: 'Where requests stand' }), h('p', { class: 'sub', text: 'How far along is the work?' }),
@@ -644,6 +645,7 @@
     kafka_topic: { type: 'kafka_topic', env: 'dev', name: '{t}.orders.events', partitions: 6, replication_factor: 3, min_isr: 2, retention_days: 7, cleanup_policy: 'delete', expected_mbps: 0.2 },
     es_index: { type: 'es_index', env: 'dev', name: '{t}-audit', shard_size_gb: 30, replicas: 1, ilm_policy: 'audit-90d', expected_storage_gb: 100, access_roles: ['{t}-*'] },
     redis_namespace: { type: 'redis_namespace', env: 'dev', name: '{t}:*', max_memory_gb: 2, eviction_policy: 'allkeys-lru', commands: ['+get', '+set'] },
+    k8s_namespace: { type: 'k8s_namespace', env: 'dev', name: '{t}-app', cpu_cores: 2, memory_gb: 4, max_pods: 20 },
   };
   function viewNew() {
     const type = h('select', { id: 'n-type' }, Object.keys(templates).map((t) => h('option', { value: t, text: label(t) })));
@@ -720,7 +722,7 @@
     unknown: ['wait', 'Could not check', 'The platform did not answer, so nothing is known about this one.'],
     not_checked: ['wait', 'Not checked yet', 'The reconciler has not looked at this one yet.'],
   };
-  const typeName = { kafka_topic: 'Kafka topic', es_index: 'Elasticsearch index', redis_namespace: 'Redis namespace' };
+  const typeName = { kafka_topic: 'Kafka topic', es_index: 'Elasticsearch index', redis_namespace: 'Redis namespace', k8s_namespace: 'Kubernetes namespace' };
   // Asks the assistant what to do first. It only recommends: the repair button below is the person's own
   // request, made as themselves, and people still approve it. The table above is complete without this.
   const actionWord = { repair: 'Repair', wait: 'Waiting for approval', investigate: 'Look into it', leave: 'Can wait' };
@@ -779,7 +781,7 @@
         lines.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Approved resources against the platform, worst first' }),
           h('thead', {}, h('tr', {}, ['Resource', teams ? 'Team' : null, 'Kind', 'On the platform', 'What differs', 'Checked', ''].filter((t) => t !== null).map((t) => h('th', { scope: 'col', text: t })))),
           h('tbody', {}, lines.map(row))))
-          : emptyState('Nothing approved yet', 'Once a request is approved, it shows here with what the reconciler found on Kafka, Elasticsearch or Redis.'),
+          : emptyState('Nothing approved yet', 'Once a request is approved, it shows here with what the reconciler found on Kafka, Elasticsearch, Redis or Kubernetes.'),
         h('p', { class: 'sub', text: 'Looks only at resources someone approved. Anything created on the platform by hand, outside InfraPilot, is not listed.' }));
     };
     clear($('main')).append(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'On the platforms' }), h('p', { class: 'sub', text: 'What was approved, set against what the reconciler last found. Updates every 15 seconds.' })), h('button', { class: 'secondary', onclick: load, text: 'Refresh' })), body);

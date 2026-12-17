@@ -8,7 +8,29 @@ Elasticsearch role is still done by your platform team, or by whatever you alrea
 |---|---|---|
 | Kafka topic | The topic, with the approved partitions, replication factor, `min.insync.replicas`, retention and cleanup policy. Drift in those settings is detected, and repair is approval-gated. | No ACLs or credentials. No quota on produce or consume rate. |
 | Elasticsearch index | An index template for the name and for `<name>-*` (rollover and daily indices), with the approved shards, replicas and lifecycle policy. Indices created afterwards inherit it. The longest name wins where two requests overlap (`acme-logs` and `acme-logs-eu`). | No role or API key (`access_roles` in the request is recorded, not created). Existing indices keep their old settings. |
+| Kubernetes namespace | A real namespace on the cluster, labelled as InfraPilot's, with a ResourceQuota (CPU, memory and pod count, requests and limits), a LimitRange (so a pod that names no size still starts and cannot exceed the quota), two NetworkPolicies (deny ingress, allow the namespace itself), the pod security level (baseline in dev, restricted in prod) and a RoleBinding that gives the team's group the built-in `edit` role in that namespace only. Applied with server-side apply, so a repeat changes nothing. Drift in all of those is detected, and repair is approval-gated. Retiring deletes the namespace, and **refuses while it holds PersistentVolumeClaims**. | Create workloads, Secrets or nodes. Touch a namespace it did not create: it refuses unless the namespace carries its label and the approved request's id. Replace your cluster's own network or admission policy. |
 | Redis namespace | A bookkeeping record in the shared Redis (a hash at `ph:ns:<tenant>:<name>` holding the approved limits), with the same fencing as the others. Drift in that record is detected. When a person asks for a password (below), a real Redis ACL user. | **No memory cap or eviction policy on the real data**: Redis cannot give a user either. The record says what was approved and drift is reported; nothing enforces the limit. |
+
+## Kubernetes namespaces: turning it on
+
+A team asks for `k8s_namespace` with `cpu_cores`, `memory_gb` and `max_pods`. The name must be `<tenant>-<something>` (so one team cannot
+take another's), a valid DNS label, never in `kube-*`. The tier caps (`max_k8s_cpu`, `max_k8s_memory_gb`, `max_k8s_pods` in the limits file)
+say how much a team may ask for; a tier with no caps is simply not offered Kubernetes. The namespace's memory counts against the team's `k8s_gb`
+quota and the cluster's `kubernetes` pool, and is priced as memory.
+
+The backend is **off unless you ask for it**. Outside a cluster set `K8S_API_URL`, `K8S_TOKEN_FILE` and `K8S_CA_FILE` (and `K8S_TLS_SERVER_NAME` if you
+reach the API by another name). Inside one, `kubectl apply -k deploy/kubernetes-backend` adds the role, mounts the service account's token for the
+reconciler only, sets `K8S_BACKEND=1` and lets the reconciler reach the API server. The token is re-read from its file on every call, so rotation needs no restart.
+
+**The blast radius, plainly.** Kubernetes cannot grant "delete namespaces, but only ones InfraPilot made", so the role can delete any namespace. The
+role has no wildcards, no Secrets, no pods, no nodes, and `bind` only on the built-in `edit` role (a test pins all of that). What stops it touching your other
+namespaces is the backend: it refuses to change or delete one without InfraPilot's label and the approved request's id, and it refuses to retire a
+namespace that holds PersistentVolumeClaims. Run it only against a cluster where that trade is acceptable.
+
+How it was checked: unit tests against a fake API (including that unmanaged namespaces get no write calls at all), and
+`scripts/k8s-test.sh`, which runs the same backend against a real kind cluster: a pod that names no size starts under the defaults, the pod quota
+refuses the next one, production refuses an unhardened pod, each hand-made change shows up as drift and one repair clears it all, and retirement waits
+for stored data. That test needs a cluster and is not in CI.
 
 ## Redis access: a password shown once
 
