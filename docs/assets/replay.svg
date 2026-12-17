@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" role="img" aria-labelledby="t d">
 <title id="t">Replay of an InfraPilot request from ask to audit</title>
-<desc id="d">A developer asks for a production Kafka topic and is refused with a fix. The corrected request passes checks and waits for two human approvals. An agent and the requester are refused, two different people approve, one leader applies it, a hand edit is reported as drift and repaired after approval, and every step is in a hash chain. This is a replay drawn from the output of the walkthrough and failure-injection scripts, not a screen recording.</desc>
+<desc id="d">A developer asks for a production Kafka topic and is refused with a fix. The corrected request passes checks and waits for two human approvals. An agent and the requester are refused, two different people approve, one leader applies it, a hand edit is reported as drift and repaired after approval, and every step is in a hash chain. This is a replay drawn from the output of the walkthrough and failure-injection scripts.</desc>
 <style>
 :root{--bg:#fbfaf7;--soft:#f1eee7;--rule:#e6e1d6;--ink:#1d1c1a;--mute:#67625a;--blue:#2f5d8a;--ok:#3b6e2a;--bad:#a8321f;--warn:#8a5a00}
 text{font-family:"Geist","IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -123,5 +123,5 @@ text{font-family:"Geist","IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans
 <text x="330" y="184" class="mono k36" >GET /v1/audit/verify   →   ok, every entry commits to the one before</text>
 <text x="330" y="218" class="m k37" >Edit, delete or reorder an entry and the check names it.</text>
 </g>
-<text x="480" y="432" class="cap" text-anchor="middle">Replay drawn from the output of scripts/walkthrough.sh and scripts/chaos.sh. Not a screen recording.</text>
+<text x="480" y="432" class="cap" text-anchor="middle">Replay drawn from the output of scripts/walkthrough.sh and scripts/chaos.sh.</text>
 </svg>

@@ -15,7 +15,7 @@
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
-<p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"><br><sub>A 30-second replay of one request, drawn from the real walkthrough and failure-injection output. It is not a screen recording.</sub></p>
+<p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"><br><sub>A 30-second replay of one request, drawn from the real walkthrough and failure-injection output.</sub></p>
 
 ## At a glance
 
@@ -39,7 +39,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [for the company](#for-the-company) · [for principal engineers](#for-principal-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
@@ -60,7 +60,7 @@ time from request to a live resource, the share of requests refused with a fix v
 **What it is not.** It supports separation of duties and a tamper-evident change record. It is not a compliance certification, it does not replace your identity provider (it plugs into one: [docs/AUTH.md](docs/AUTH.md)),
 and it has not yet run in a production cluster ([status](#verification-status)).
 
-## For principal engineers
+## For engineers
 
 The parts worth arguing with, and where each trade-off is written down.
 
