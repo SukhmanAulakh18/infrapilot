@@ -22,10 +22,14 @@ The backend is **off unless you ask for it**. Outside a cluster set `K8S_API_URL
 reach the API by another name). Inside one, `kubectl apply -k deploy/kubernetes-backend` adds the role, mounts the service account's token for the
 reconciler only, sets `K8S_BACKEND=1` and lets the reconciler reach the API server. The token is re-read from its file on every call, so rotation needs no restart.
 
-**The blast radius, plainly.** Kubernetes cannot grant "delete namespaces, but only ones InfraPilot made", so the role can delete any namespace. The
-role has no wildcards, no Secrets, no pods, no nodes, and `bind` only on the built-in `edit` role (a test pins all of that). What stops it touching your other
-namespaces is the backend: it refuses to change or delete one without InfraPilot's label and the approved request's id, and it refuses to retire a
-namespace that holds PersistentVolumeClaims. Run it only against a cluster where that trade is acceptable.
+**The blast radius.** RBAC cannot grant "delete namespaces, but only ones InfraPilot made", so the role alone can delete any namespace. The role has no
+wildcards, no Secrets, no pods, no nodes, and `bind` only on the built-in `edit` role (a test pins all of that). Two guards stand between it and your other
+namespaces. The backend refuses to change or delete a namespace without InfraPilot's label and the approved request's id, deletes only the exact namespace
+(by UID) it inspected, and refuses to retire one that holds PersistentVolumeClaims. And `deploy/kubernetes-backend/admission-policy.yaml` is a
+ValidatingAdmissionPolicy (Kubernetes 1.30 or newer) that makes the API server refuse the reconciler's service account any change to a namespace, or to the quota,
+limits, network policies or role bindings inside one, unless the namespace carries InfraPilot's label. The second guard holds even if the first has a bug:
+the integration test sends the reconciler's own credential straight at the API to delete an unmanaged namespace and is refused. Without that policy (an older cluster)
+you are back to the first guard only.
 
 How it was checked: unit tests against a fake API (including that unmanaged namespaces get no write calls at all), and
 `scripts/k8s-test.sh`, which runs the same backend against a real kind cluster: a pod that names no size starts under the defaults, the pod quota

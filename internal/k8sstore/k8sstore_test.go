@@ -26,6 +26,10 @@ type fakeAPI struct {
 	pvcs    map[string]int // namespace -> claims
 	calls   []string
 	badAuth bool
+	// deleteUIDs records the UID precondition of each DELETE; beforeDelete lets a test change the
+	// namespace between the backend's check and its delete, the race the precondition closes.
+	deleteUIDs   []string
+	beforeDelete func()
 }
 
 func (f *fakeAPI) serve(t *testing.T) *Backend {
@@ -51,6 +55,11 @@ func (f *fakeAPI) serve(t *testing.T) *Backend {
 			_ = json.Unmarshal(b, &o)
 			canon(o)
 			_, existed := f.objs[path]
+			if md, ok := o["metadata"].(map[string]any); ok && o["kind"] == "Namespace" {
+				if _, has := md["uid"]; !has {
+					md["uid"] = "uid-1"
+				}
+			}
 			f.objs[path] = o
 			if existed {
 				w.WriteHeader(200)
@@ -75,8 +84,23 @@ func (f *fakeAPI) serve(t *testing.T) *Backend {
 			}
 			_ = json.NewEncoder(w).Encode(o)
 		case http.MethodDelete:
-			if _, ok := f.objs[path]; !ok {
+			if f.beforeDelete != nil {
+				f.beforeDelete()
+			}
+			o, ok := f.objs[path]
+			if !ok {
 				w.WriteHeader(404)
+				return
+			}
+			var opts struct {
+				Preconditions struct {
+					UID string `json:"uid"`
+				} `json:"preconditions"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&opts)
+			f.deleteUIDs = append(f.deleteUIDs, opts.Preconditions.UID)
+			if uid, _ := o["metadata"].(map[string]any)["uid"].(string); opts.Preconditions.UID != uid {
+				w.WriteHeader(409) // what a real server says when the precondition fails
 				return
 			}
 			for p := range f.objs {
@@ -342,5 +366,29 @@ func TestAHalfFinishedApplyIsNotCountedAsApplied(t *testing.T) {
 	}
 	if has, _ := b.Has(context.Background(), d); !has || len(f.objs) != 6 {
 		t.Fatalf("the next Apply finishes the job: has=%v objects=%d", has, len(f.objs))
+	}
+}
+
+// A namespace deleted and recreated under the same name between the backend's checks and its delete
+// must not be deleted: the delete names the UID it inspected.
+func TestRetireDeletesOnlyTheNamespaceItInspected(t *testing.T) {
+	f := &fakeAPI{}
+	b := f.serve(t)
+	d := want("req-1", "acme-payments")
+	if err := b.Apply(context.Background(), 1, d); err != nil {
+		t.Fatal(err)
+	}
+	f.beforeDelete = func() {
+		f.objs["/api/v1/namespaces/acme-payments"]["metadata"].(map[string]any)["uid"] = "someone-elses"
+	}
+	err := b.Retire(context.Background(), 1, d)
+	if err == nil || !strings.Contains(err.Error(), "changed while") {
+		t.Fatalf("a namespace replaced mid-retirement must not be deleted: %v", err)
+	}
+	if _, still := f.objs["/api/v1/namespaces/acme-payments"]; !still {
+		t.Fatal("the replacement namespace was deleted")
+	}
+	if len(f.deleteUIDs) != 1 || f.deleteUIDs[0] != "uid-1" {
+		t.Fatalf("the delete must carry the UID it inspected: %v", f.deleteUIDs)
 	}
 }

@@ -1,0 +1,46 @@
+# Closes the hole in the reconciler's ClusterRole. RBAC cannot say "delete only namespaces InfraPilot made",
+# so this admission policy says it: whatever the reconciler's service account tries to change or delete,
+# the namespace must carry InfraPilot's label (and the objects inside it must live in such a namespace).
+# Creating a new namespace is still allowed; that is the job. Needs Kubernetes 1.30 or newer, where
+# ValidatingAdmissionPolicy is generally available.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: infrapilot-reconciler-managed-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE", "DELETE"]
+        resources: ["namespaces"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["resourcequotas", "limitranges"]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["networkpolicies"]
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: only-the-reconciler
+      expression: "request.userInfo.username == 'system:serviceaccount:infrapilot:infrapilot-reconciler'"
+  validations:
+    - expression: >-
+        (request.resource.resource == 'namespaces'
+          ? (has(oldObject.metadata.labels) && oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'infrapilot')
+          : (has(namespaceObject.metadata.labels) && namespaceObject.metadata.labels['app.kubernetes.io/managed-by'] == 'infrapilot'))
+      message: "the InfraPilot reconciler may only change namespaces that InfraPilot made (label app.kubernetes.io/managed-by=infrapilot)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: infrapilot-reconciler-managed-only
+spec:
+  policyName: infrapilot-reconciler-managed-only
+  validationActions: [Deny]

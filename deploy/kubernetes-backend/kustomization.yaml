@@ -7,6 +7,7 @@ resources:
   - ../k8s
   - clusterrole.yaml
   - clusterrolebinding.yaml
+  - admission-policy.yaml
 patches:
   - target: {kind: ServiceAccount, name: infrapilot-reconciler}
     patch: |-

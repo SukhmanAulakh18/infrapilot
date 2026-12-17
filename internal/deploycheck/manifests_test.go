@@ -593,3 +593,44 @@ func TestTheKubernetesBackendRoleIsNarrow(t *testing.T) {
 		}
 	}
 }
+
+// The role alone can delete any namespace; the admission policy is what narrows it. Losing the
+// binding, or turning it from Deny to a warning, would quietly give that power back.
+func TestTheKubernetesBackendAdmissionPolicyIsEnforcedAndShipped(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/kubernetes-backend/admission-policy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawPolicy, sawBinding bool
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	for {
+		var d doc
+		if err := dec.Decode(&d); err != nil {
+			break
+		}
+		spec, _ := d["spec"].(doc)
+		switch d["kind"] {
+		case "ValidatingAdmissionPolicy":
+			sawPolicy = true
+			if spec["failurePolicy"] != "Fail" {
+				t.Errorf("the policy must fail closed: %v", spec["failurePolicy"])
+			}
+			if !strings.Contains(string(b), "infrapilot-reconciler'") || !strings.Contains(string(b), "managed-by") {
+				t.Error("the policy must target the reconciler's service account and check the managed-by label")
+			}
+		case "ValidatingAdmissionPolicyBinding":
+			sawBinding = true
+			acts, _ := spec["validationActions"].([]any)
+			if len(acts) != 1 || acts[0] != "Deny" {
+				t.Errorf("the binding must Deny, not Warn or Audit: %v", acts)
+			}
+		}
+	}
+	if !sawPolicy || !sawBinding {
+		t.Fatalf("policy=%v binding=%v: both are needed", sawPolicy, sawBinding)
+	}
+	k, _ := os.ReadFile("../../deploy/kubernetes-backend/kustomization.yaml")
+	if !strings.Contains(string(k), "admission-policy.yaml") {
+		t.Error("the opt-in overlay must include the admission policy, or the role is broader than documented")
+	}
+}

@@ -10,7 +10,7 @@ CTX="${1:-kind-infrapilot-test}"
 K() { kubectl --context "$CTX" "$@"; }
 K get ns infrapilot >/dev/null 2>&1 || K create ns infrapilot
 K get sa infrapilot-reconciler -n infrapilot >/dev/null 2>&1 || K create sa infrapilot-reconciler -n infrapilot
-K apply -f deploy/kubernetes-backend/clusterrole.yaml -f deploy/kubernetes-backend/clusterrolebinding.yaml >/dev/null
+K apply -f deploy/kubernetes-backend/clusterrole.yaml -f deploy/kubernetes-backend/clusterrolebinding.yaml -f deploy/kubernetes-backend/admission-policy.yaml >/dev/null
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 K create token infrapilot-reconciler -n infrapilot --duration=30m > "$D/token"
 K config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$D/ca.crt"

@@ -239,6 +239,7 @@ type nsDoc struct {
 	Metadata struct {
 		Labels            map[string]string `json:"labels"`
 		DeletionTimestamp string            `json:"deletionTimestamp"`
+		UID               string            `json:"uid"`
 	} `json:"metadata"`
 }
 
@@ -348,9 +349,19 @@ func (b *Backend) Retire(ctx context.Context, token uint64, d reconciler.Desired
 	if len(pvcs.Items) > 0 {
 		return fmt.Errorf("namespace %q still holds persistent volume claims: the team must remove its stored data first", d.Spec.Name)
 	}
-	code, body, err := b.do(ctx, http.MethodDelete, "/api/v1/namespaces/"+url.PathEscape(d.Spec.Name), "", nil)
+	// Delete exactly the namespace that was just inspected. Without the UID precondition, a namespace
+	// deleted and recreated under the same name between the check above and this call (by anyone with
+	// the rights) would be deleted instead, with its data, though InfraPilot never made it.
+	var opts any
+	if ns.Metadata.UID != "" {
+		opts = map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": map[string]string{"uid": ns.Metadata.UID}}
+	}
+	code, body, err := b.do(ctx, http.MethodDelete, "/api/v1/namespaces/"+url.PathEscape(d.Spec.Name), "application/json", opts)
 	if err != nil {
 		return err
+	}
+	if code == http.StatusConflict {
+		return fmt.Errorf("namespace %q changed while it was being retired: trying again next pass", d.Spec.Name)
 	}
 	if code != http.StatusOK && code != http.StatusAccepted && code != http.StatusNotFound {
 		return fmt.Errorf("kubernetes DELETE namespace: status %d: %.200s", code, body)

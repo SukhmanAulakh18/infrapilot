@@ -10,6 +10,7 @@ package k8sstore
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -129,6 +130,17 @@ func TestAKubernetesNamespaceIsRealOnARealCluster(t *testing.T) {
 		}
 		if out, err := kubectl(t, admin, "", "get", "ns", theirs, "-o", "name"); err != nil {
 			t.Fatalf("it must still exist: %s", out)
+		}
+		// The backend refusing is the first guard. The admission policy is the second, and it holds even
+		// if the backend had a bug: the same credential, going straight at the API, is turned away.
+		for _, c := range []struct{ method, path string }{
+			{http.MethodDelete, "/api/v1/namespaces/" + theirs},
+			{http.MethodDelete, "/api/v1/namespaces/default/resourcequotas/anything"},
+		} {
+			code, body, err := b.do(ctx, c.method, c.path, "application/json", nil)
+			if err != nil || code < 400 || code == http.StatusNotFound {
+				t.Errorf("%s %s must be refused by admission, got %d %s %v", c.method, c.path, code, body, err)
+			}
 		}
 	})
 
