@@ -5,7 +5,13 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 [![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
 
-**Self-service Kafka, Elasticsearch, Redis and Kubernetes for your teams, where AI agents can propose a change and only a person can approve it.**
+### Give every team the keys to shared infrastructure. Keep the lock.
+
+**Self-service Kafka, Elasticsearch, Redis and Kubernetes where an AI agent can propose a change, and only a person can approve it.**
+
+> **Ask in an API** · **checked by code, not by memory** · **approved by people** · **applied by one fenced leader** · **remembered in a chain of hashes**
+>
+> No ticket queue. No shared admin credential. No agent that can approve its own work.
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
@@ -31,7 +37,80 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [for the company](#for-the-company) · [for principal engineers](#for-principal-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+
+## For the company
+
+**What you get**
+
+| Outcome | How |
+|---|---|
+| **Teams move without waiting** | A request is checked in seconds with a concrete fix for every denial. Dev needs one approval, production two. After that it is applied with no further ticket. |
+| **Fewer shared-cluster incidents** | Naming, size, quota and cluster room are enforced before anything is created, and one team cannot exhaust another's share. |
+| **Audit evidence you can hand over** | Every request, approval, denial and automated action is in one log where an edited, deleted or reordered entry is detected. Two different people approved each production change. |
+| **A safe way to adopt AI agents** | Agents get tools to look up, plan and propose. They have no tool to approve or apply, and their tokens are checked again before every call. |
+| **Cost visibility** | Each request shows its estimated monthly cost, and each team sees its quota use before it is full. |
+| **Little to run** | One Go binary for the API, one for the reconciler, Postgres and Redis. No new cluster to operate. |
+
+**What to measure once it is in use** (InfraPilot reports the raw numbers; this README does not claim any, because they depend on your organisation):
+time from request to a live resource, the share of requests refused with a fix versus approved first time, how long requests wait for approval, drift events per week, and whether the audit chain verifies.
+
+**What it is not.** It supports separation of duties and a tamper-evident change record. It is not a compliance certification, it does not replace your identity provider (it plugs into one: [docs/AUTH.md](docs/AUTH.md)),
+and it has not yet run in a production cluster ([status](#verification-status)).
+
+## For principal engineers
+
+The parts worth arguing with, and where each trade-off is written down.
+
+| Decision | Chosen | Rejected, and why | Cost accepted |
+|---|---|---|---|
+| **Who may write to a platform** | One leader-elected reconciler, with a Redis fencing token the backends check | A lock alone: a paused process can still write after its lease ends | Fencing is checked just before a write, not inside it, so a tiny window remains ([roadmap](docs/ROADMAP.md)) |
+| **How convergence works** | Level-triggered: each pass asks the platform whether the resource exists | Remembering what was applied: a restart can believe something false | A platform read every pass; full checks only every Nth pass |
+| **Drift** | Reported; repair is an ordinary approved request | Auto-repair: silently undoes an on-call's deliberate change | A person must act on drift |
+| **Policy** | Plain Go rule functions with table and property tests | OPA/Rego or Cedar: a runtime and a language for about 20 rules | Non-developers cannot edit rules |
+| **Audit** | Hash chain over an append-only trigger, in one transaction with the state change | Shipping logs elsewhere: new infrastructure | One chain, so writes serialise (measured near 1,200 to 1,300 a second) |
+| **What it may touch** | Only what it created: ownership is recorded before the create; the Kubernetes role is bounded by a cluster admission policy | Trusting the code to be right | A pre-existing resource needs an approved adoption |
+| **Capacity races** | A Postgres advisory lock around check-then-reserve | A new coordination service | The lock serialises submissions |
+| **Revocation** | A list checked on every request, cached per replica | Short tokens only, or a database read per request | Up to one refresh of lag on other replicas |
+
+The full reasoning, with prior art, is in [docs/DESIGN.md](docs/DESIGN.md).
+
+**Failure model.** Each row was broken on purpose by [`scripts/chaos.sh`](docs/CHAOS.md) and observed, not assumed.
+
+| Failure | What happens |
+|---|---|
+| Reconciler leader killed | The standby takes the lease with a higher fencing token and applies the waiting work; nothing is created twice |
+| Kafka down | Requests stay approved and are applied when it returns; nothing is resubmitted |
+| Redis down | Authenticated calls return 503 and submissions are refused rather than risk an unchecked write; nothing is applied; it resumes on return |
+| A resource edited by hand | Reported as drift and left alone until a repair is approved |
+| Every API pod deleted under load | The deployment recovers; 0.5% to 1.3% of requests failed during the gap in three runs |
+| Not tested | Multi-node Kafka or Elasticsearch, network partitions, Postgres failover, a slow (not dead) backend, disk full, clock skew |
+
+**Trust boundaries.** Who can do what, and which side holds credentials:
+
+```mermaid
+flowchart LR
+    subgraph U[Untrusted input]
+      H[Humans]
+      AG[AI agents]
+    end
+    subgraph T[Decides and records, holds no platform credentials]
+      API[API: authn, authz, policy,<br/>quota, approvals]
+      DB[(Postgres: requests,<br/>hash-chained audit, ownership)]
+    end
+    subgraph E[Acts, and only on approved work]
+      REC[Reconciler<br/>fenced leader]
+    end
+    P[(Kafka, Elasticsearch,<br/>Redis, Kubernetes)]
+    H -->|propose, approve| API
+    AG -->|propose only| API
+    API --> DB
+    DB --> REC
+    REC -->|narrow credentials| P
+```
+
+**At ten times the load.** The API scales horizontally and was measured autoscaling from 2 to 6 pods ([docs/LOAD.md](docs/LOAD.md)). The first thing to give is the single audit chain, then capacity from a limits file instead of live telemetry.
+Both are listed with their fixes in the [roadmap](docs/ROADMAP.md).
 
 ## The problem and the answer
 
