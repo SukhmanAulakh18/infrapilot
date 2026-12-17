@@ -11,6 +11,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BASE="${BASE:-http://127.0.0.1:8085}"
+case "$BASE" in
+  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) ;;
+  *) echo "refusing to run: this script stops containers and creates requests, so BASE must be this machine (got $BASE)"; exit 2 ;;
+esac
 set -a; . "${KEYS:-deploy/compose/.keys.env}"; set +a
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 go build -o "$TMP/tokgen" ./cmd/infrapilot-token || exit 2

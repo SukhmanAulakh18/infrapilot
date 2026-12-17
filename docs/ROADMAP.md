@@ -47,6 +47,6 @@ An outside read of the code listed these. They are written down here so nobody h
 - **Fencing is checked, not enforced by the backend.** Several backends check the fencing token just before writing rather than as part of the write itself, so a very small window remains.
 - **Capacity depends on configuration and estimates.** Pool sizes come from the limits file and some footprints from what the caller says they expect.
 - **The Kubernetes role can delete any namespace on its own.** An admission policy now limits it to namespaces InfraPilot made, but that needs Kubernetes 1.30 or newer; on older clusters only the backend's own checks apply (docs/APPLIED.md).
-- **One audit chain.** Appends are ordered through a single hash chain, which caps write throughput.
+- **One audit chain.** Appends are ordered through a single hash chain, which caps write throughput. It is measured, not guessed: writes flatten near 1,200 to 1,300 a second whatever the replica count (docs/LOAD.md). Fine for hundreds of requests a day; sharding the chain is the fix if it is ever not.
 - **No multi-node validation** of Kafka or Elasticsearch (docs/CHAOS.md).
 - **No Kafka ACLs or quotas, no Elasticsearch roles or API keys, no per-user Redis memory limit.** Fair-share is guidance when capacity runs out, not a running scheduler, and forecasting is not fed by live telemetry.

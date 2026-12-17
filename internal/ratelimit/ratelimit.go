@@ -77,13 +77,16 @@ func (m *Memory) sweep(now time.Time) {
 // ---- Redis -------------------------------------------------------------
 
 // Script is the atomic token bucket. KEYS[1]=bucket key.
-// ARGV: rate (tokens/s), burst, now (ms), cost. Returns 1 if allowed, else 0.
+// ARGV: rate (tokens/s), burst, cost. Returns 1 if allowed, else 0.
+// The clock is Redis's own (TIME), not the calling pod's: a pod whose clock runs ahead would otherwise
+// write a timestamp in the future and stop everyone else's bucket from refilling until it caught up.
 // Exercised against a real Redis by internal/redisstore/redis_integration_test.go.
 const Script = `
 local rate  = tonumber(ARGV[1])
 local burst = tonumber(ARGV[2])
-local now   = tonumber(ARGV[3])
-local cost  = tonumber(ARGV[4])
+local cost  = tonumber(ARGV[3])
+local t = redis.call('TIME')
+local now = t[1] * 1000 + math.floor(t[2] / 1000)
 local d = redis.call('HMGET', KEYS[1], 't', 'ts')
 local tokens = tonumber(d[1])
 local ts = tonumber(d[2])
@@ -105,16 +108,15 @@ type Redis struct {
 	c     Evaler
 	rate  float64
 	burst float64
-	now   func() time.Time
 	pfx   string
 }
 
 func NewRedis(c Evaler, ratePerSec, burst float64) *Redis {
-	return &Redis{c: c, rate: ratePerSec, burst: burst, now: time.Now, pfx: "ph:rl:"}
+	return &Redis{c: c, rate: ratePerSec, burst: burst, pfx: "ph:rl:"}
 }
 
 func (r *Redis) Allow(ctx context.Context, key string, cost int) (bool, error) {
-	res, err := r.c.Eval(ctx, Script, []string{r.pfx + key}, r.rate, r.burst, r.now().UnixMilli(), cost)
+	res, err := r.c.Eval(ctx, Script, []string{r.pfx + key}, r.rate, r.burst, cost)
 	if err != nil {
 		return false, fmt.Errorf("rate limit eval: %w", err) // caller decides fail-open/closed
 	}

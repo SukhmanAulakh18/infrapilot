@@ -70,7 +70,7 @@ func TestRedisAdapter(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("got %v %v", ok, err)
 	}
-	if f.keys[0] != "ph:rl:tenant:acme" || len(f.args) != 4 || f.script != Script {
+	if f.keys[0] != "ph:rl:tenant:acme" || len(f.args) != 3 || f.script != Script {
 		t.Errorf("bad call: keys=%v args=%v", f.keys, f.args)
 	}
 	f.ret = 0
@@ -80,6 +80,13 @@ func TestRedisAdapter(t *testing.T) {
 	f.err = errors.New("down")
 	if ok, err := r.Allow(context.Background(), "x", 1); ok || err == nil {
 		t.Error("redis error must surface and not allow")
+	}
+}
+
+// The clock must come from Redis, never from the pod, or one pod with a fast clock starves the rest.
+func TestTheScriptUsesRedisTimeNotThePodClock(t *testing.T) {
+	if !strings.Contains(Script, "redis.call('TIME')") || strings.Contains(Script, "ARGV[4]") {
+		t.Error("the script must read the clock from Redis")
 	}
 }
 
