@@ -16,10 +16,10 @@ shortened and the password never printed. A hosted, clickable sandbox needs a cl
 scripts/sandbox.sh        # needs Go; open http://127.0.0.1:8080/console/
 ```
 
-Or with Docker, no Go needed (the image is the signed v0.3.35 release):
+Or with Docker, no Go needed (the image is the signed v0.3.36 release):
 
 ```bash
-docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:0b847068ecbea60ebae69106450c0185c2c4140ba3f369ef1de4cb425a328e4a
+docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:07f36862b4456dac547376bb0a363e81e6381004417ca0480bdcb41098463ae3
 ```
 
 The sandbox (`DEMO_MODE=1`) makes its own throwaway signing key, fills an in-memory store with a
