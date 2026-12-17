@@ -1,0 +1,19 @@
+# Scale the API on CPU. Needs a metrics source (deploy/metrics-server on a cluster without one).
+# The floor is 2 so the PodDisruptionBudget (minAvailable 1) always has a pod to protect; the ceiling
+# is what the shared Postgres and Redis were measured to carry (docs/LOAD.md). Scale-down waits five
+# minutes so a lull between bursts does not shed pods that are needed a minute later.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: infrapilot
+  namespace: infrapilot
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: infrapilot}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}
+  behavior:
+    scaleUp: {stabilizationWindowSeconds: 0, policies: [{type: Pods, value: 2, periodSeconds: 15}]}
+    scaleDown: {stabilizationWindowSeconds: 300}

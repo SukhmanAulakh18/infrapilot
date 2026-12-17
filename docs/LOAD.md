@@ -66,3 +66,22 @@ What it shows, and what it does not:
 
 A real cloud, more than one node, network latency between the load and the API, a managed Postgres or Redis, TLS, and long runs
 (only 15 to 20 seconds each, so no memory growth or garbage-collection behaviour over hours).
+
+## Kubernetes autoscaling (kind, one node)
+
+`deploy/k8s/hpa.yaml` scales the API between 2 and 6 pods on CPU (target 60% of the 100m request; at most two new pods every 15 s; scale-down waits
+five minutes). It needs a metrics source: `deploy/metrics-server` (v0.8.0, pinned by digest) adds one to a cluster that lacks it, with `--kubelet-insecure-tls`
+because kind's kubelet certificates are self-signed. Remove that flag wherever the certificates are proper.
+
+Run: API at 2 pods, 48 workers, 150 s, 3,000 tokens, `plan` mode (the dry run: policy, quota, capacity, cost), load from a pod inside the cluster.
+
+| What | Result |
+|---|---|
+| Pods over time | 2 at the start, 4 after about 30 s, 6 after about 45 s (the ceiling), and still 6 when the run ended |
+| Requests | 308,606, all `200`; no errors, no 429s |
+| Throughput | 2,057/s |
+| Latency | p50 21.6 ms, p95 35.9 ms, p99 53.5 ms, max 143 ms |
+
+An earlier run of the same shape saw average CPU reach 371% of the request while two pods were up, then settle near 140% at six, so six pods at 0.5 CPU each was
+the limit of what this node gave the API under that load, not headroom. Scale-down after the load stopped was **not** watched to completion. This is one
+laptop-sized node shared with Postgres, Redis, both reconcilers and the load tool, so read it for the shape (it reacts in seconds and does not drop requests), not as a capacity figure.

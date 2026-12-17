@@ -5,7 +5,6 @@ metadata:
   namespace: infrapilot
   labels: {app: infrapilot}
 spec:
-  replicas: 2
   selector:
     matchLabels: {app: infrapilot}
   strategy:

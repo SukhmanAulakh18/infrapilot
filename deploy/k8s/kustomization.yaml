@@ -12,6 +12,7 @@ resources:
   - reconciler-deployment.yaml
   - service.yaml
   - pdb.yaml
+  - hpa.yaml
   - reconciler-pdb.yaml
   - networkpolicy.yaml
   - reconciler-networkpolicy.yaml
