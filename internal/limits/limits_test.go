@@ -70,7 +70,7 @@ func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 
 func TestWarningsFlagUntrackedPoolsAndQuotasThatCanNeverBind(t *testing.T) {
 	c := Default() // no capacity at all
-	if len(c.Warnings()) != 3 {
+	if len(c.Warnings()) != 4 {
 		t.Fatalf("each untracked pool must warn: %v", c.Warnings())
 	}
 	c.Cluster.Kafka.CapacityGB = 100 // tier quotas are 4000 / 1000

@@ -13,7 +13,7 @@ import (
 )
 
 type Router struct {
-	Kafka, ES, Redis reconciler.Backend // any may be nil
+	Kafka, ES, Redis, Kubernetes reconciler.Backend // any may be nil
 }
 
 func (r Router) pick(t policy.ResourceType) (reconciler.Backend, error) {
@@ -25,6 +25,8 @@ func (r Router) pick(t policy.ResourceType) (reconciler.Backend, error) {
 		b = r.ES
 	case policy.Redis:
 		b = r.Redis
+	case policy.Kubernetes:
+		b = r.Kubernetes
 	default:
 		return nil, fmt.Errorf("no backend for resource type %q", t)
 	}

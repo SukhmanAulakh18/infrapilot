@@ -1,0 +1,32 @@
+# What the reconciler may do to the cluster it manages namespaces on. Nothing here is a wildcard,
+# and there is no access to Secrets, pods or nodes.
+#
+# Blast radius, said plainly: Kubernetes cannot limit "delete namespaces" to the ones InfraPilot
+# made, so this role can delete any namespace. The backend refuses to touch one that lacks the
+# managed-by label and the approved request's id, and a test pins that, but the role itself does not.
+# Run it only against a cluster where that trade is acceptable (docs/APPLIED.md).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infrapilot-reconciler-namespaces
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "create", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["list"] # to refuse a retirement that would delete a team's stored data
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "create", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "create", "patch"]
+  # Lets it bind the built-in "edit" role for a team without holding everything "edit" can do.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["bind"]
+    resourceNames: ["edit"]

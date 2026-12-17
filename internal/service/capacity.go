@@ -19,6 +19,7 @@ type ClusterState struct {
 	KafkaGB, KafkaUsedGB float64
 	RedisGB, RedisUsedGB float64
 	ESGB, ESUsedGB       float64
+	K8sGB, K8sUsedGB     float64 // memory the cluster can schedule, and what is promised
 	Watermark            float64 // refuse to plan past this utilization; default 0.85
 }
 
@@ -28,6 +29,7 @@ const (
 	kafkaRes resKind = "kafka_gb"
 	redisRes resKind = "redis_gb"
 	esRes    resKind = "es_gb"
+	k8sRes   resKind = "k8s_gb"
 )
 
 // footprint estimates how many GB a spec reserves, and which pool it uses.
@@ -53,6 +55,9 @@ func footprint(sp policy.Request) (resKind, float64, string) {
 			gb *= 2 // primary + one replica
 		}
 		return redisRes, gb, ""
+	case policy.Kubernetes:
+		// The memory quota is the most the namespace may use, so it is what the cluster promises.
+		return k8sRes, sp.MemoryGB, ""
 	}
 	return "", 0, ""
 }
@@ -161,6 +166,8 @@ func (c ClusterState) pool(k resKind) (capGB, usedGB float64) {
 		return c.RedisGB, c.RedisUsedGB
 	case esRes:
 		return c.ESGB, c.ESUsedGB
+	case k8sRes:
+		return c.K8sGB, c.K8sUsedGB
 	}
 	return 0, 0
 }
@@ -173,6 +180,8 @@ func quotaOf(q limits.Quota, k resKind) float64 {
 		return q.RedisGB
 	case esRes:
 		return q.ESGB
+	case k8sRes:
+		return q.K8sGB
 	}
 	return 0
 }
@@ -184,7 +193,7 @@ func costFor(sp policy.Request, kind resKind, gb float64, p cost.Prices) cost.Li
 		u.StorageGB, u.ThroughputMBps = gb, sp.ExpectedMBps
 	case esRes:
 		u.StorageGB = gb
-	case redisRes:
+	case redisRes, k8sRes:
 		u.MemoryGB = gb
 	}
 	return cost.Showback(u, p)
@@ -233,7 +242,7 @@ func (s *Service) QuotaUsage(ctx context.Context, p rbac.Principal) ([]QuotaLine
 	}
 	q := s.lim.Tiers[tier].Quota
 	out := []QuotaLine{}
-	for _, k := range []resKind{kafkaRes, esRes, redisRes} {
+	for _, k := range []resKind{kafkaRes, esRes, redisRes, k8sRes} {
 		qg := quotaOf(q, k)
 		l := QuotaLine{Resource: string(k), QuotaGB: qg, UsedGB: round1(used[k]), Level: levelFor(used[k], qg)}
 		if qg > 0 {

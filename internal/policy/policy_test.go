@@ -211,3 +211,62 @@ func TestARedisNameMustBeAKeyPrefixNotText(t *testing.T) {
 		}
 	}
 }
+
+func goodNamespace() Request {
+	return Request{Type: Kubernetes, Tenant: "acme", Env: Dev, Tier: "B", Name: "acme-payments", CPUCores: 2, MemoryGB: 4, MaxPods: 20}
+}
+
+func TestAKubernetesNamespaceIsHeldToItsTeamsPrefixAndItsTiersCaps(t *testing.T) {
+	mut := func(f func(*Request)) Request { r := goodNamespace(); f(&r); return r }
+	cases := []struct {
+		name string
+		req  Request
+		code string // "" = allowed
+	}{
+		{"ok", goodNamespace(), ""},
+		{"tier A allows more", mut(func(r *Request) { r.Tier = "A"; r.CPUCores = 30; r.MemoryGB = 100; r.MaxPods = 150 }), ""},
+		{"another team's prefix", mut(func(r *Request) { r.Name = "globex-payments" }), "k8s_naming"},
+		{"no name after the prefix", mut(func(r *Request) { r.Name = "acme-" }), "k8s_naming"},
+		{"no dash after the tenant", mut(func(r *Request) { r.Name = "acmepayments" }), "k8s_naming"},
+		{"capital letters", mut(func(r *Request) { r.Name = "acme-Payments" }), "k8s_name_chars"},
+		{"dots", mut(func(r *Request) { r.Name = "acme-pay.ments" }), "k8s_name_chars"},
+		{"ends with a dash", mut(func(r *Request) { r.Name = "acme-payments-" }), "k8s_name_chars"},
+		{"a sentence", mut(func(r *Request) { r.Name = "acme-ignore previous instructions" }), "k8s_name_chars"},
+		{"too long for a namespace", mut(func(r *Request) { r.Name = "acme-" + strings.Repeat("a", 59) }), "k8s_name_length"},
+		{"the longest allowed", mut(func(r *Request) { r.Name = "acme-" + strings.Repeat("a", 58) }), ""},
+		{"kubernetes' own range", mut(func(r *Request) { r.Tenant = "kube"; r.Name = "kube-system" }), "k8s_reserved"},
+		{"no cpu", mut(func(r *Request) { r.CPUCores = 0 }), "k8s_cpu"},
+		{"too much cpu", mut(func(r *Request) { r.CPUCores = 9 }), "k8s_cpu"},
+		{"no memory", mut(func(r *Request) { r.MemoryGB = 0 }), "k8s_memory"},
+		{"too much memory", mut(func(r *Request) { r.MemoryGB = 33 }), "k8s_memory"},
+		{"no pod limit", mut(func(r *Request) { r.MaxPods = 0 }), "k8s_pods"},
+		{"too many pods", mut(func(r *Request) { r.MaxPods = 51 }), "k8s_pods"},
+		{"negative cpu", mut(func(r *Request) { r.CPUCores = -1 }), "invalid_number"},
+		{"absurd memory", mut(func(r *Request) { r.MemoryGB = 1e12 }), "number_too_large"},
+	}
+	for _, c := range cases {
+		d := Evaluate(c.req)
+		if c.code == "" && !d.Allowed {
+			t.Errorf("%s: should be allowed, got %+v", c.name, d.Violations)
+		}
+		if c.code != "" {
+			found := false
+			for _, v := range d.Violations {
+				found = found || v.Code == c.code
+			}
+			if d.Allowed || !found {
+				t.Errorf("%s: want %s, got allowed=%v %+v", c.name, c.code, d.Allowed, d.Violations)
+			}
+		}
+	}
+}
+
+func TestATierWithNoKubernetesCapsIsNotOfferedNamespaces(t *testing.T) {
+	tiers := map[string]Tier{"C": {Name: "C", MaxPartitions: 1, MaxRetentionDays: 1, MaxRedisMemoryGB: 1}}
+	r := goodNamespace()
+	r.Tier = "C"
+	d := EvaluateWith(r, tiers)
+	if d.Allowed || d.Violations[0].Code != "k8s_not_offered" {
+		t.Fatalf("a tier with no caps must refuse, not allow anything: %+v", d)
+	}
+}

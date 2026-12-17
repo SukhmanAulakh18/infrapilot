@@ -108,7 +108,7 @@ func (s *Service) OpsSnapshot(ctx context.Context) (Ops, error) {
 		}
 	}
 	o.OldestPendingSeconds = float64(int64(o.OldestPendingSeconds))
-	for _, k := range []resKind{kafkaRes, esRes, redisRes} {
+	for _, k := range []resKind{kafkaRes, esRes, redisRes, k8sRes} {
 		capGB, usedGB := s.cluster.pool(k)
 		if capGB <= 0 {
 			continue

@@ -287,7 +287,7 @@ func TestQuotaEndpointShowsTheTeamsOwnUsage(t *testing.T) {
 	c, b := e.raw("GET", "/v1/quota", acme)
 	var q []map[string]any
 	_ = json.Unmarshal(b, &q)
-	if c != 200 || len(q) != 3 || q[0]["resource"] != "kafka_gb" || q[0]["used_gb"].(float64) <= 0 {
+	if c != 200 || len(q) != 4 || q[0]["resource"] != "kafka_gb" || q[0]["used_gb"].(float64) <= 0 {
 		t.Fatalf("quota: %d %s", c, b)
 	}
 	if c, _ := e.raw("GET", "/v1/quota", ""); c != 401 {

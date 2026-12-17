@@ -119,3 +119,26 @@ func TestARealPassThroughTheRouterAppliesAnIssuedPassword(t *testing.T) {
 		t.Error("a backend that cannot give access must say so")
 	}
 }
+
+// A Kubernetes namespace goes to the Kubernetes backend, with drift, repair and retirement forwarded.
+func TestKubernetesRequestsReachTheKubernetesBackendThroughTheRouter(t *testing.T) {
+	k := &capable{drift: []string{"cpu quota: approved 2 cores, live 8 cores"}}
+	r := Router{Kubernetes: k}
+	ctx := context.Background()
+	d := reconciler.Desired{ID: "req-1", Spec: policy.Request{Type: policy.Kubernetes, Name: "acme-app"}}
+	if err := r.Apply(ctx, 1, d); err != nil || len(k.applied) != 1 {
+		t.Fatalf("apply: %v %v", err, k.applied)
+	}
+	if got, err := r.Drift(ctx, d); err != nil || len(got) != 1 {
+		t.Fatalf("drift must be forwarded: %v %v", got, err)
+	}
+	if err := r.Repair(ctx, 1, d); err != nil || k.repaired != 1 {
+		t.Fatalf("repair must be forwarded: %v %d", err, k.repaired)
+	}
+	if err := r.Retire(ctx, 1, d); err != nil || k.retired != 1 {
+		t.Fatalf("retire must be forwarded: %v %d", err, k.retired)
+	}
+	if err := (Router{}).Apply(ctx, 1, d); err == nil {
+		t.Fatal("an unconfigured Kubernetes backend is an error, not a silent skip")
+	}
+}

@@ -550,3 +550,46 @@ func TestLimitsChecksCanFail(t *testing.T) {
 		}
 	}
 }
+
+// The opt-in Kubernetes backend asks the cluster for real power. Pin what it asks for.
+func TestTheKubernetesBackendRoleIsNarrow(t *testing.T) {
+	b, err := os.ReadFile("../../deploy/kubernetes-backend/clusterrole.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var role struct {
+		Rules []struct {
+			APIGroups     []string `yaml:"apiGroups"`
+			Resources     []string `yaml:"resources"`
+			Verbs         []string `yaml:"verbs"`
+			ResourceNames []string `yaml:"resourceNames"`
+		} `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(b, &role); err != nil {
+		t.Fatal(err)
+	}
+	if len(role.Rules) == 0 {
+		t.Fatal("no rules")
+	}
+	for _, r := range role.Rules {
+		for _, x := range append(append(append([]string{}, r.APIGroups...), r.Resources...), r.Verbs...) {
+			if x == "*" {
+				t.Errorf("no wildcards in the role: %+v", r)
+			}
+		}
+		for _, res := range r.Resources {
+			switch res {
+			case "secrets", "pods", "nodes", "serviceaccounts", "configmaps", "clusterrolebindings":
+				t.Errorf("the role must not reach %s", res)
+			}
+		}
+		for _, v := range r.Verbs {
+			if v == "escalate" || v == "impersonate" {
+				t.Errorf("verb %s lets the reconciler grow its own power", v)
+			}
+			if v == "bind" && (len(r.ResourceNames) != 1 || r.ResourceNames[0] != "edit") {
+				t.Errorf("bind must be limited to the built-in edit role: %+v", r)
+			}
+		}
+	}
+}

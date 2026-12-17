@@ -54,6 +54,9 @@ func retireEffect(sp policy.Request) (effect, leaves string, irreversible bool) 
 	case policy.Redis:
 		return fmt.Sprintf("Removes the registration of the Redis namespace %q and the team's password user for it.", sp.Name),
 			"Keys the team stored under that prefix are NOT deleted. The team must clear them itself.", false
+	case policy.Kubernetes:
+		return fmt.Sprintf("Deletes the Kubernetes namespace %q and everything running in it: workloads, services, config and secrets.", sp.Name),
+			"The platform refuses while the namespace still holds persistent volume claims, so stored data is never deleted by a retirement. The team removes those first.", true
 	}
 	return "Removes the resource.", "", true
 }

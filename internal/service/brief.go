@@ -124,6 +124,8 @@ func kindName(t policy.ResourceType) string {
 		return "Elasticsearch index"
 	case policy.Redis:
 		return "Redis namespace"
+	case policy.Kubernetes:
+		return "Kubernetes namespace"
 	}
 	return string(t)
 }

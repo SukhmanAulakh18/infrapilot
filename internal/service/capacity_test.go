@@ -225,3 +225,38 @@ func TestOperatorWatermarkAndCapacityReachTheService(t *testing.T) {
 		t.Fatalf("a 10%% watermark must refuse 177 GB of 1000: %+v", pl.Decision)
 	}
 }
+
+func nsSpec(name string, mem float64) policy.Request {
+	return policy.Request{Type: policy.Kubernetes, Tenant: "acme", Env: policy.Dev, Name: name, CPUCores: 2, MemoryGB: mem, MaxPods: 20}
+}
+
+// A namespace reserves the memory it may use, is priced as memory, and counts against the team's quota and the cluster.
+func TestAKubernetesNamespaceReservesItsMemoryAgainstQuotaAndCluster(t *testing.T) {
+	lim := limits.Default() // tier B: 64 GB of namespace memory, 32 GB per namespace
+	s := New(map[string]string{"acme": "B"}, time.Hour).WithLimits(lim).WithCluster(ClusterState{K8sGB: 100, K8sUsedGB: 10, Watermark: 0.85})
+	pl, err := s.PlanRequest(bg, devOf("acme"), nsSpec("acme-a", 16))
+	if err != nil || !pl.Decision.Allowed || pl.Capacity == nil || pl.Capacity.Resource != "k8s_gb" || pl.Capacity.RequestGB != 16 {
+		t.Fatalf("%+v %v", pl, err)
+	}
+	if pl.Cost == nil || pl.Cost.Memory <= 0 {
+		t.Fatalf("a namespace is priced by its memory: %+v", pl.Cost)
+	}
+	for _, n := range []string{"acme-a", "acme-b", "acme-c"} { // 3 x 16 = 48 of the 64 GB quota
+		if _, err := s.Submit(bg, devOf("acme"), nsSpec(n, 16)); err != nil {
+			t.Fatalf("%s: %v", n, err)
+		}
+	}
+	if _, err := s.Submit(bg, devOf("acme"), nsSpec("acme-d", 17)); err == nil {
+		t.Fatal("48 + 17 GB is past the tier's 64 GB quota and must be refused")
+	}
+	lines, _ := s.QuotaUsage(bg, devOf("acme"))
+	var got float64
+	for _, l := range lines {
+		if l.Resource == "k8s_gb" {
+			got = l.UsedGB
+		}
+	}
+	if got != 48 {
+		t.Fatalf("the quota page counts the namespaces: %v", got)
+	}
+}

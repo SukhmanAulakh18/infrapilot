@@ -229,7 +229,7 @@ func TestQuotaUsageCountsOnlyTheCallersOpenRequests(t *testing.T) {
 	}
 	_, want, _ := footprint(mine)
 	lines, err := s.QuotaUsage(bg, devOf("acme"))
-	if err != nil || len(lines) != 3 || lines[0].Resource != "kafka_gb" {
+	if err != nil || len(lines) != 4 || lines[0].Resource != "kafka_gb" {
 		t.Fatalf("lines %+v err %v", lines, err)
 	}
 	if lines[0].UsedGB != round1(want) || lines[0].QuotaGB <= 0 || lines[1].UsedGB != 0 {

@@ -25,6 +25,9 @@ const (
 	Kafka ResourceType = "kafka_topic"
 	ES    ResourceType = "es_index"
 	Redis ResourceType = "redis_namespace"
+	// Kubernetes is a namespace with a resource quota, default limits, network isolation and a
+	// role binding for the team. Its size is a ceiling the cluster enforces, not a reservation.
+	Kubernetes ResourceType = "k8s_namespace"
 )
 
 // Tier caps. Config, not code, in production; kept here for the prototype.
@@ -33,11 +36,15 @@ type Tier struct {
 	MaxPartitions    int
 	MaxRetentionDays int
 	MaxRedisMemoryGB float64
+	// Kubernetes caps per namespace. Zero means the tier is not offered Kubernetes namespaces.
+	MaxK8sCPU      float64
+	MaxK8sMemoryGB float64
+	MaxK8sPods     int
 }
 
 var Tiers = map[string]Tier{
-	"A": {"A", 48, 90, 32},
-	"B": {"B", 12, 30, 8},
+	"A": {Name: "A", MaxPartitions: 48, MaxRetentionDays: 90, MaxRedisMemoryGB: 32, MaxK8sCPU: 32, MaxK8sMemoryGB: 128, MaxK8sPods: 200},
+	"B": {Name: "B", MaxPartitions: 12, MaxRetentionDays: 30, MaxRedisMemoryGB: 8, MaxK8sCPU: 8, MaxK8sMemoryGB: 32, MaxK8sPods: 50},
 }
 
 // Request is the typed spec being checked. Only fields for its Type are used.
@@ -69,6 +76,11 @@ type Request struct {
 	MaxMemoryGB    float64  `json:"max_memory_gb,omitempty"`
 	EvictionPolicy string   `json:"eviction_policy,omitempty"`
 	Commands       []string `json:"commands,omitempty"` // commands/categories requested for the ACL user
+
+	// Kubernetes namespace quota
+	CPUCores float64 `json:"cpu_cores,omitempty"`
+	MemoryGB float64 `json:"memory_gb,omitempty"`
+	MaxPods  int     `json:"max_pods,omitempty"`
 
 	Operation string `json:"operation,omitempty"` // empty = create/update; "delete_cluster" etc. are forbidden
 }
@@ -104,8 +116,10 @@ func EvaluateWith(r Request, tiers map[string]Tier) Decision {
 		rules = []Rule{forbiddenOps, nonNegative, esNaming, esSizing, esAccess}
 	case Redis:
 		rules = []Rule{forbiddenOps, nonNegative, redisNaming, redisMemory, redisCommands}
+	case Kubernetes:
+		rules = []Rule{forbiddenOps, nonNegative, k8sNaming, k8sSizing}
 	default:
-		return deny(Violation{"unknown_type", fmt.Sprintf("resource type %q is not supported", r.Type), "use kafka_topic, es_index or redis_namespace"})
+		return deny(Violation{"unknown_type", fmt.Sprintf("resource type %q is not supported", r.Type), "use kafka_topic, es_index, redis_namespace or k8s_namespace"})
 	}
 	var vs []Violation
 	for _, rule := range rules {
@@ -162,7 +176,7 @@ func nonNegative(r Request, _ Tier) []Violation {
 	for _, f := range []struct {
 		name string
 		v    float64
-	}{{"expected_mbps", r.ExpectedMBps}, {"expected_storage_gb", r.ExpectedStorageGB}, {"replicas", float64(r.Replicas)}, {"max_memory_gb", r.MaxMemoryGB}} {
+	}{{"expected_mbps", r.ExpectedMBps}, {"expected_storage_gb", r.ExpectedStorageGB}, {"replicas", float64(r.Replicas)}, {"max_memory_gb", r.MaxMemoryGB}, {"cpu_cores", r.CPUCores}, {"memory_gb", r.MemoryGB}, {"max_pods", float64(r.MaxPods)}} {
 		if f.v < 0 || math.IsNaN(f.v) || math.IsInf(f.v, 0) {
 			vs = append(vs, Violation{"invalid_number", fmt.Sprintf("%s must be zero or more, got %v", f.name, f.v), "use a non-negative number"})
 		} else if f.v > MaxQuantity {
@@ -345,6 +359,52 @@ func redisCommands(r Request, _ Tier) []Violation {
 		if dangerous[strings.ToLower(strings.TrimPrefix(c, "+"))] {
 			vs = append(vs, Violation{"redis_dangerous_command", fmt.Sprintf("command %q can never be granted", c), "remove it; the platform always grants -@dangerous"})
 		}
+	}
+	return vs
+}
+
+// ---- Kubernetes --------------------------------------------------------
+
+const maxK8sName = 63 // a namespace is a DNS label
+
+var k8sLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+
+// k8sNaming keeps a team inside its own prefix and out of the cluster's own namespaces.
+// The tenant id is lowercase letters and digits, so "<tenant>-" cannot be "kube-" unless
+// a tenant is called "kube", which is refused outright.
+func k8sNaming(r Request, _ Tier) []Violation {
+	switch {
+	case len(r.Name) > maxK8sName:
+		return tooLong("k8s_name_length", r.Name, maxK8sName)
+	case r.Tenant == "" || !strings.HasPrefix(r.Name, r.Tenant+"-") || len(r.Name) == len(r.Tenant)+1:
+		return []Violation{{"k8s_naming", fmt.Sprintf("namespace %q must start with %s- and have a name after it", clipName(r.Name), r.Tenant), fmt.Sprintf("use a name such as %s-payments", r.Tenant)}}
+	case !k8sLabel.MatchString(r.Name):
+		return []Violation{{"k8s_name_chars", fmt.Sprintf("namespace %q must be lowercase letters, digits and - only, starting and ending with a letter or digit", clipName(r.Name)), "use lowercase letters, digits and -"}}
+	case r.Tenant == "kube" || strings.HasPrefix(r.Name, "kube-"):
+		return []Violation{{"k8s_reserved", fmt.Sprintf("namespace %q is in the range Kubernetes keeps for itself", clipName(r.Name)), "choose another name"}}
+	}
+	return nil
+}
+
+func k8sSizing(r Request, t Tier) []Violation {
+	if t.MaxK8sCPU <= 0 || t.MaxK8sMemoryGB <= 0 || t.MaxK8sPods <= 0 {
+		return []Violation{{"k8s_not_offered", fmt.Sprintf("tier %s is not offered Kubernetes namespaces", t.Name), "ask the platform team for a tier that includes them"}}
+	}
+	var vs []Violation
+	if r.CPUCores <= 0 {
+		vs = append(vs, Violation{"k8s_cpu", "cpu_cores is required", "set the CPU quota in cores, for example 2"})
+	} else if r.CPUCores > t.MaxK8sCPU {
+		vs = append(vs, Violation{"k8s_cpu", fmt.Sprintf("%.1f cores exceeds tier %s limit of %.1f cores", r.CPUCores, t.Name, t.MaxK8sCPU), fmt.Sprintf("reduce to %.1f cores or request a higher tier", t.MaxK8sCPU)})
+	}
+	if r.MemoryGB <= 0 {
+		vs = append(vs, Violation{"k8s_memory", "memory_gb is required", "set the memory quota in GB, for example 4"})
+	} else if r.MemoryGB > t.MaxK8sMemoryGB {
+		vs = append(vs, Violation{"k8s_memory", fmt.Sprintf("%.1f GB exceeds tier %s limit of %.1f GB", r.MemoryGB, t.Name, t.MaxK8sMemoryGB), fmt.Sprintf("reduce to %.1f GB or request a higher tier", t.MaxK8sMemoryGB)})
+	}
+	if r.MaxPods <= 0 {
+		vs = append(vs, Violation{"k8s_pods", "max_pods is required", "set the most pods the namespace may run, for example 20"})
+	} else if r.MaxPods > t.MaxK8sPods {
+		vs = append(vs, Violation{"k8s_pods", fmt.Sprintf("%d pods exceeds tier %s limit of %d", r.MaxPods, t.Name, t.MaxK8sPods), fmt.Sprintf("reduce to %d pods or request a higher tier", t.MaxK8sPods)})
 	}
 	return vs
 }

@@ -140,6 +140,7 @@ func (s *Service) WithLimits(c limits.Config) *Service {
 		KafkaGB: c.Cluster.Kafka.CapacityGB, KafkaUsedGB: c.Cluster.Kafka.UsedGB,
 		RedisGB: c.Cluster.Redis.CapacityGB, RedisUsedGB: c.Cluster.Redis.UsedGB,
 		ESGB: c.Cluster.ES.CapacityGB, ESUsedGB: c.Cluster.ES.UsedGB,
+		K8sGB: c.Cluster.K8s.CapacityGB, K8sUsedGB: c.Cluster.K8s.UsedGB,
 		Watermark: c.Watermark,
 	}
 	return s

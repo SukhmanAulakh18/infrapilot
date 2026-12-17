@@ -21,14 +21,19 @@ type Quota struct {
 	KafkaGB float64 `json:"kafka_gb"`
 	RedisGB float64 `json:"redis_gb"`
 	ESGB    float64 `json:"es_gb"`
+	K8sGB   float64 `json:"k8s_gb"` // memory quota across a team's namespaces; 0 = unlimited
 }
 
 type Tier struct {
 	MaxPartitions    int     `json:"max_partitions"`
 	MaxRetentionDays int     `json:"max_retention_days"`
 	MaxRedisMemoryGB float64 `json:"max_redis_memory_gb"`
-	Weight           float64 `json:"weight"` // fair-share weight under contention
-	Quota            Quota   `json:"quota"`  // per-tenant total footprint; 0 = unlimited
+	// Per-namespace Kubernetes caps. All three zero (or left out) means the tier gets no namespaces.
+	MaxK8sCPU      float64 `json:"max_k8s_cpu,omitempty"`
+	MaxK8sMemoryGB float64 `json:"max_k8s_memory_gb,omitempty"`
+	MaxK8sPods     int     `json:"max_k8s_pods,omitempty"`
+	Weight         float64 `json:"weight"` // fair-share weight under contention
+	Quota          Quota   `json:"quota"`  // per-tenant total footprint; 0 = unlimited
 }
 
 // Pool is one backend's capacity. Zero capacity means "not tracked": requests
@@ -42,6 +47,7 @@ type Cluster struct {
 	Kafka Pool `json:"kafka"`
 	Redis Pool `json:"redis"`
 	ES    Pool `json:"elasticsearch"`
+	K8s   Pool `json:"kubernetes"` // capacity_gb is the cluster's schedulable memory
 }
 
 type Prices struct {
@@ -67,8 +73,8 @@ func Default() Config {
 	return Config{
 		Watermark: 0.85, Illustrative: true,
 		Tiers: map[string]Tier{
-			"A": {MaxPartitions: 48, MaxRetentionDays: 90, MaxRedisMemoryGB: 32, Weight: 2, Quota: Quota{KafkaGB: 4000, RedisGB: 128, ESGB: 4000}},
-			"B": {MaxPartitions: 12, MaxRetentionDays: 30, MaxRedisMemoryGB: 8, Weight: 1, Quota: Quota{KafkaGB: 1000, RedisGB: 32, ESGB: 1000}},
+			"A": {MaxPartitions: 48, MaxRetentionDays: 90, MaxRedisMemoryGB: 32, MaxK8sCPU: 32, MaxK8sMemoryGB: 128, MaxK8sPods: 200, Weight: 2, Quota: Quota{KafkaGB: 4000, RedisGB: 128, ESGB: 4000, K8sGB: 512}},
+			"B": {MaxPartitions: 12, MaxRetentionDays: 30, MaxRedisMemoryGB: 8, MaxK8sCPU: 8, MaxK8sMemoryGB: 32, MaxK8sPods: 50, Weight: 1, Quota: Quota{KafkaGB: 1000, RedisGB: 32, ESGB: 1000, K8sGB: 64}},
 		},
 		Prices: Prices{StorageGBMonth: cost.DefaultPrices.StorageGBMonth, ThroughputMBps: cost.DefaultPrices.ThroughputMBps, MemoryGBMonth: cost.DefaultPrices.MemoryGBMonth},
 	}
@@ -110,7 +116,7 @@ func (c Config) Validate() error {
 	if !(c.Watermark > 0 && c.Watermark <= 1) {
 		add("watermark must be in (0, 1], got %v", c.Watermark)
 	}
-	for name, p := range map[string]Pool{"kafka": c.Cluster.Kafka, "redis": c.Cluster.Redis, "elasticsearch": c.Cluster.ES} {
+	for name, p := range map[string]Pool{"kafka": c.Cluster.Kafka, "redis": c.Cluster.Redis, "elasticsearch": c.Cluster.ES, "kubernetes": c.Cluster.K8s} {
 		switch {
 		case bad(p.CapacityGB) || bad(p.UsedGB):
 			add("cluster.%s: capacity_gb and used_gb must be finite and non-negative", name)
@@ -133,7 +139,10 @@ func (c Config) Validate() error {
 		if !(t.Weight > 0) || math.IsInf(t.Weight, 0) {
 			add("tier %s: weight must be positive (a zero weight would starve the tier under contention)", name)
 		}
-		if bad(t.Quota.KafkaGB) || bad(t.Quota.RedisGB) || bad(t.Quota.ESGB) {
+		if bad(t.MaxK8sCPU) || bad(t.MaxK8sMemoryGB) || t.MaxK8sPods < 0 || math.IsInf(t.MaxK8sCPU, 0) || math.IsInf(t.MaxK8sMemoryGB, 0) {
+			add("tier %s: max_k8s_cpu, max_k8s_memory_gb and max_k8s_pods must be finite and not negative", name)
+		}
+		if bad(t.Quota.KafkaGB) || bad(t.Quota.RedisGB) || bad(t.Quota.ESGB) || bad(t.Quota.K8sGB) {
 			add("tier %s: quotas must be finite and non-negative", name)
 		}
 	}
@@ -158,13 +167,13 @@ func join(ps []string) string {
 // Warnings lists legal but suspicious settings, for the startup log.
 func (c Config) Warnings() []string {
 	var w []string
-	for name, p := range map[string]Pool{"kafka": c.Cluster.Kafka, "redis": c.Cluster.Redis, "elasticsearch": c.Cluster.ES} {
+	for name, p := range map[string]Pool{"kafka": c.Cluster.Kafka, "redis": c.Cluster.Redis, "elasticsearch": c.Cluster.ES, "kubernetes": c.Cluster.K8s} {
 		if p.CapacityGB == 0 {
 			w = append(w, "cluster."+name+" has no capacity_gb: requests to it are not capacity-checked")
 		}
 	}
 	for name, t := range c.Tiers {
-		for k, pair := range map[string][2]float64{"kafka": {t.Quota.KafkaGB, c.Cluster.Kafka.CapacityGB}, "redis": {t.Quota.RedisGB, c.Cluster.Redis.CapacityGB}, "elasticsearch": {t.Quota.ESGB, c.Cluster.ES.CapacityGB}} {
+		for k, pair := range map[string][2]float64{"kafka": {t.Quota.KafkaGB, c.Cluster.Kafka.CapacityGB}, "redis": {t.Quota.RedisGB, c.Cluster.Redis.CapacityGB}, "elasticsearch": {t.Quota.ESGB, c.Cluster.ES.CapacityGB}, "kubernetes": {t.Quota.K8sGB, c.Cluster.K8s.CapacityGB}} {
 			if pair[1] > 0 && pair[0] > pair[1] {
 				w = append(w, fmt.Sprintf("tier %s %s quota %.0f GB exceeds the whole cluster (%.0f GB): the quota can never bind", name, k, pair[0], pair[1]))
 			}
@@ -178,7 +187,8 @@ func (c Config) Warnings() []string {
 func (c Config) PolicyTiers() map[string]policy.Tier {
 	m := make(map[string]policy.Tier, len(c.Tiers))
 	for n, t := range c.Tiers {
-		m[n] = policy.Tier{Name: n, MaxPartitions: t.MaxPartitions, MaxRetentionDays: t.MaxRetentionDays, MaxRedisMemoryGB: t.MaxRedisMemoryGB}
+		m[n] = policy.Tier{Name: n, MaxPartitions: t.MaxPartitions, MaxRetentionDays: t.MaxRetentionDays, MaxRedisMemoryGB: t.MaxRedisMemoryGB,
+			MaxK8sCPU: t.MaxK8sCPU, MaxK8sMemoryGB: t.MaxK8sMemoryGB, MaxK8sPods: t.MaxK8sPods}
 	}
 	return m
 }

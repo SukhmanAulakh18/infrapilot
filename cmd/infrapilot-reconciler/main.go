@@ -33,6 +33,7 @@ import (
 
 	"github.com/SukhmanAulakh18/infrapilot/internal/backends"
 	"github.com/SukhmanAulakh18/infrapilot/internal/esstore"
+	"github.com/SukhmanAulakh18/infrapilot/internal/k8sstore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/kafkastore"
 	"github.com/SukhmanAulakh18/infrapilot/internal/limits"
 	"github.com/SukhmanAulakh18/infrapilot/internal/lock"
@@ -101,6 +102,15 @@ func run(log *slog.Logger) error {
 	if u := os.Getenv("ES_URL"); u != "" {
 		router.ES = esstore.New(u, os.Getenv("ES_API_KEY"), redisstore.Fence{C: rc, Name: "es"})
 		log.Info("backend enabled", "type", "elasticsearch")
+	}
+
+	kb, err := k8sstore.FromEnv(os.Getenv, redisstore.Fence{C: rc, Name: "k8s"})
+	if err != nil {
+		return fmt.Errorf("kubernetes: %w", err)
+	}
+	if kb != nil { // not assigned unless set: a nil *Backend in the interface would look configured
+		router.Kubernetes = kb
+		log.Info("backend enabled", "type", "kubernetes", "api", kb.BaseURL)
 	}
 
 	fullEvery := 20 // 5 minutes at the default interval

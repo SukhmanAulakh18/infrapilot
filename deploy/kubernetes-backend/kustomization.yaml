@@ -1,0 +1,29 @@
+# Opt in to the Kubernetes backend: kubectl apply -k deploy/kubernetes-backend
+# It adds a ClusterRole, gives the reconciler its API token, turns the backend on, and lets the
+# reconciler reach the API server. Leave it out and the reconciler never talks to Kubernetes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../k8s
+  - clusterrole.yaml
+  - clusterrolebinding.yaml
+patches:
+  - target: {kind: ServiceAccount, name: infrapilot-reconciler}
+    patch: |-
+      - op: replace
+        path: /automountServiceAccountToken
+        value: true
+  - target: {kind: Deployment, name: infrapilot-reconciler}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/automountServiceAccountToken
+        value: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: K8S_BACKEND, value: "1"}
+  - target: {kind: NetworkPolicy, name: allow-reconciler-egress}
+    patch: |-
+      - op: add
+        path: /spec/egress/-
+        value:
+          ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]
