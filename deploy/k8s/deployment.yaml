@@ -33,9 +33,9 @@ spec:
           configMap: {name: infrapilot-limits}
       containers:
         - name: infrapilot
-          # Pinned by digest (a test enforces it). v0.3.37, signed and attested by
+          # Pinned by digest (a test enforces it). v0.3.38, signed and attested by
           # .github/workflows/release.yml; verify with the command in docs/RELEASING.md.
-          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:82165ace9b007894c512c3243b019d218951ea56999b7592c066b8d77e89de76
+          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:6c99daaa7472bb306c6300877f86406e225020dc33052701f31cc070918ead69
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8080}

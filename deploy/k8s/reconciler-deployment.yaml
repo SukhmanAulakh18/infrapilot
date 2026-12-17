@@ -36,10 +36,10 @@ spec:
           configMap: {name: infrapilot-limits}
       containers:
         - name: infrapilot-reconciler
-          # Pinned by digest (a test enforces it). v0.3.37, tag reconciler-0.3.37 in the
+          # Pinned by digest (a test enforces it). v0.3.38, tag reconciler-0.3.38 in the
           # same package as the API image; signed and attested by
           # .github/workflows/release.yml. Verify as in docs/RELEASING.md.
-          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:bead73f6f1a432cb71ee2bbee801fc0ae3f4e1e341dbd1a81ccb7a50b77923bf
+          image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:a4b8d76dc51a5c4f98bfda6b5b9568e0df2fdaf257f4e4ece341a1443641e2e3
           imagePullPolicy: IfNotPresent
           env:
             - {name: LIMITS_FILE, value: "/etc/infrapilot/limits.json"}
