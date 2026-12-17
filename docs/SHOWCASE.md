@@ -10,6 +10,16 @@ becoming a real Kafka topic, Elasticsearch index and Redis namespace, and a Redi
 else. They are the output of `scripts/walkthrough.sh` and a Redis access check against the released images, with long lines
 shortened and the password never printed. A hosted, clickable sandbox needs a cloud account and is not set up yet.
 
+## Host the sandbox on Render (free)
+
+A public copy anyone can click through. Render's pages say a free web service needs no credit card and can run a Docker image; check [their current free-tier terms](https://render.com/docs/free) before relying on it. You make the account; the repository carries the settings (`deploy/render/render.yaml`, which runs the signed API image in demo mode).
+
+1. Sign in at render.com with GitHub and choose **New, Blueprint**.
+2. Pick this repository, set the blueprint path to `deploy/render/render.yaml`, then **Apply**.
+3. When it shows **Live**, open the `onrender.com` address. Sign in as one of the made-up people on the welcome page.
+
+What to expect: the data is made up, held in memory and forgotten on every restart (the server also restarts itself every six hours and makes fresh keys). The signed image was checked locally with exactly these settings. A free service sleeps after 15 minutes without a visit, so the first visit afterwards takes about a minute, and Render allows a limited number of free instance hours a month. There is no reconciler, so requests stop at approved.
+
 ## Start the sandbox
 
 ```bash

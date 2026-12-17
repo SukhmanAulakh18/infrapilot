@@ -40,3 +40,12 @@ func TestComposeServicesAreHardenedAndBoundToThisMachineByDefault(t *testing.T) 
 		}
 	}
 }
+
+// The Render sandbox runs the same signed API image as everything else.
+func TestRenderSandboxRunsTheReleasedAPIImage(t *testing.T) {
+	render := images(t, "../../deploy/render/render.yaml")
+	k8s := images(t, "../../deploy/k8s/deployment.yaml")
+	if len(render) != 1 || len(k8s) != 1 || render[0] != k8s[0] {
+		t.Fatalf("render %v differs from kubernetes %v", render, k8s)
+	}
+}
