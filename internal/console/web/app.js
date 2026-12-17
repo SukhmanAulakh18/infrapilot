@@ -718,6 +718,7 @@
   const liveState = {
     in_sync: ['ok', 'Matches', 'Found on the platform, and its settings match the approval.'],
     drifted: ['bad', 'Drifted', 'Found, but its live settings differ from the approval.'],
+    unmanaged: ['bad', 'Not made by InfraPilot', 'A resource with this name was already there. InfraPilot will not change or delete it. Rename the request or ask the platform team to remove the old one.'],
     missing: ['bad', 'Missing', 'Approved, but not on the platform, and the reconciler could not create it.'],
     unknown: ['wait', 'Could not check', 'The platform did not answer, so nothing is known about this one.'],
     not_checked: ['wait', 'Not checked yet', 'The reconciler has not looked at this one yet.'],
@@ -762,7 +763,7 @@
       if (!r.ok) { clear(body).append(errorState(r, load)); return; }
       const v = r.body, lines = v.resources || [], c = v.counts || {};
       const teams = new Set(lines.map((l) => l.tenant)).size > 1;
-      const trouble = (c.drifted || 0) + (c.missing || 0);
+      const trouble = (c.drifted || 0) + (c.missing || 0) + (c.unmanaged || 0);
       const stat = (big, unit, text) => h('section', { class: 'card' }, h('div', { class: 'big' }, h('strong', { text: String(big) }), h('span', { text: unit })), h('p', { class: 'sub', text }));
       const row = (l) => {
         const [cls, word, why] = liveState[l.state] || ['', label(l.state), ''];

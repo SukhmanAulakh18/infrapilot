@@ -47,7 +47,7 @@ type BackendLine struct {
 	Name      string     `json:"name"`
 	Type      string     `json:"type"`
 	Env       string     `json:"env"`
-	State     string     `json:"state"`           // in_sync, drifted, missing, unknown or not_checked
+	State     string     `json:"state"`           // in_sync, drifted, missing, unmanaged, unknown or not_checked
 	Diffs     []string   `json:"diffs,omitempty"` // what differs, when drifted
 	Checked   *time.Time `json:"checked_at,omitempty"`
 }

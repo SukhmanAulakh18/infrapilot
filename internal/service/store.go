@@ -65,6 +65,7 @@ type MemStore struct {
 	revs   []revoke.Entry
 	seen   map[string]Observed
 	access map[string]Access
+	owned  map[string]bool
 }
 
 func NewMemStore(tenantTiers map[string]string) *MemStore {

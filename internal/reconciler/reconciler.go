@@ -30,6 +30,17 @@ type Desired struct {
 	Origin string
 	// Access is the hash of the password applied to this resource, empty if none was issued.
 	Access string
+	// Owned says InfraPilot created this resource (or was about to when it last tried). A resource
+	// that exists without it was made by someone else: it is reported, never repaired or deleted.
+	// Only checked when the Source is an OwnerRecorder; any other Source's resources are all owned.
+	Owned bool
+}
+
+// OwnerRecorder is an optional capability of a Source: durably record, before the first create,
+// that InfraPilot made this resource. Recording first (not after) means a crash between the two
+// leaves a record for something that does not exist yet, which is harmless, and never the reverse.
+type OwnerRecorder interface {
+	Own(ctx context.Context, id string) error
 }
 
 // Resource is the request that was approved for this resource: the one a repair or retirement acts on.
@@ -141,10 +152,11 @@ type Drifted struct {
 
 // What a pass saw of one approved resource on the platform itself.
 const (
-	InSync       = "in_sync" // exists and matches what was approved
-	DriftedState = "drifted" // exists but its live settings differ
-	Missing      = "missing" // approved but not on the platform (and could not be created this pass)
-	Unknown      = "unknown" // the check itself failed, so nothing is known
+	InSync       = "in_sync"   // exists and matches what was approved
+	DriftedState = "drifted"   // exists but its live settings differ
+	Missing      = "missing"   // approved but not on the platform (and could not be created this pass)
+	Unknown      = "unknown"   // the check itself failed, so nothing is known
+	Unmanaged    = "unmanaged" // exists, but InfraPilot did not create it, so it is not touched
 )
 
 // Observation is the live state of one approved resource at the end of a pass.
@@ -167,7 +179,9 @@ type Result struct {
 	Drifted  []Drifted
 	Repaired []string
 	Retired  []string
-	Granted  []string // passwords put on the platform this pass
+	// Unmanaged names approved requests whose resource already existed and was not made by InfraPilot.
+	Unmanaged []string
+	Granted   []string // passwords put on the platform this pass
 	// Failed names the requests this pass could not check, apply or repair (backend
 	// unreachable, a broken drift check). The runner logs them and the reconciler
 	// exports their count; nothing here is fatal to the pass.
@@ -203,6 +217,10 @@ type Reconciler struct {
 	known    map[string]bool // confirmed to exist since the last full pass
 	passes   int
 }
+
+// enforceOwner is true when the source keeps an ownership record. Without one (a plain test source)
+// every resource counts as owned, as before.
+func (r *Reconciler) enforceOwner() bool { _, ok := r.Src.(OwnerRecorder); return ok }
 
 func New(src Source, be Backend, token uint64, maxAttempts int) *Reconciler {
 	return &Reconciler{Src: src, Be: be, Token: token, MaxAttempts: maxAttempts,
@@ -240,6 +258,14 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 			res.Observed = append(res.Observed, Observation{ID: d.ID, State: Unknown})
 			continue
 		}
+		if has && r.enforceOwner() && !d.Owned {
+			// Same name, made by someone else. Adopting it would let a repair rewrite it and a
+			// retirement delete it, so it is only reported until a person removes or renames one.
+			r.known[d.ID] = true
+			res.Unmanaged = append(res.Unmanaged, d.ID)
+			res.Observed = append(res.Observed, Observation{ID: d.ID, State: Unmanaged})
+			continue
+		}
 		if has {
 			r.known[d.ID] = true
 			res.Existing++
@@ -261,6 +287,12 @@ func (r *Reconciler) Pass(ctx context.Context) (Result, error) {
 		if dec := r.evaluate(d.Spec); !dec.Allowed {
 			r.kill(ctx, &res, d.ID, "policy re-check failed: "+dec.Violations[0].Code)
 			continue
+		}
+		if or, ok := r.Src.(OwnerRecorder); ok {
+			if err := or.Own(ctx, d.ID); err != nil {
+				res.Failed = append(res.Failed, d.ID)
+				continue
+			}
 		}
 		switch err := r.Be.Apply(ctx, r.Token, d); {
 		case err == nil:
@@ -324,6 +356,10 @@ func (r *Reconciler) retirements(ctx context.Context, res *Result) {
 				res.Dead = append(res.Dead, Dead{ID: d.ID, Reason: detail})
 			}
 		}
+		if r.enforceOwner() && !d.Owned {
+			finish(false, "refused: InfraPilot did not create this resource, so it will not delete it")
+			continue
+		}
 		rt, ok := r.Be.(Retirer)
 		if !ok {
 			finish(false, "backend cannot retire this resource type")
@@ -382,6 +418,10 @@ func (r *Reconciler) repairs(ctx context.Context, res *Result) {
 		has, err := r.Be.Has(ctx, d)
 		if err != nil {
 			res.Failed = append(res.Failed, d.ID)
+			continue
+		}
+		if has && r.enforceOwner() && !d.Owned {
+			finish(false, "refused: InfraPilot did not create this resource, so it will not change it")
 			continue
 		}
 		if !has { // nothing to correct; the normal pass creates it

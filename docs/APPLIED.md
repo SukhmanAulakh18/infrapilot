@@ -11,6 +11,16 @@ Elasticsearch role is still done by your platform team, or by whatever you alrea
 | Kubernetes namespace | A real namespace on the cluster, labelled as InfraPilot's, with a ResourceQuota (CPU, memory and pod count, requests and limits), a LimitRange (so a pod that names no size still starts and cannot exceed the quota), two NetworkPolicies (deny ingress, allow the namespace itself), the pod security level (baseline in dev, restricted in prod) and a RoleBinding that gives the team's group the built-in `edit` role in that namespace only. Applied with server-side apply, so a repeat changes nothing. Drift in all of those is detected, and repair is approval-gated. Retiring deletes the namespace, and **refuses while it holds PersistentVolumeClaims**. | Create workloads, Secrets or nodes. Touch a namespace it did not create: it refuses unless the namespace carries its label and the approved request's id. Replace your cluster's own network or admission policy. |
 | Redis namespace | A bookkeeping record in the shared Redis (a hash at `ph:ns:<tenant>:<name>` holding the approved limits), with the same fencing as the others. Drift in that record is detected. When a person asks for a password (below), a real Redis ACL user. | **No memory cap or eviction policy on the real data**: Redis cannot give a user either. The record says what was approved and drift is reported; nothing enforces the limit. |
 
+## A resource that was already there
+
+InfraPilot only repairs and deletes what it created. Just before the reconciler first creates a resource it records that in Postgres (`resource_owner`).
+If a request is approved for a name that already exists on the platform and has no such record (a topic someone made by hand, say), the reconciler
+does **not** adopt it: the live view shows it as **unmanaged**, the reconciler logs a warning, and an approved repair or retirement for it is closed as refused. The
+resource is left exactly as it was. To bring it under InfraPilot, remove it or request a different name. The record is written before the create, so a crash between the two
+leaves a record for something that does not exist yet, which the next pass simply creates. When this was added, every request already approved was marked as owned
+(the migration cannot tell them apart), so only requests approved after the upgrade get the check. One narrow gap remains: a resource created by someone else in the instant between
+the existence check and the create is still treated as created.
+
 ## Kubernetes namespaces: turning it on
 
 A team asks for `k8s_namespace` with `cpu_cores`, `memory_gb` and `max_pods`. The name must be `<tenant>-<something>` (so one team cannot

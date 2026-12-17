@@ -157,10 +157,14 @@ func (a RetireSource) Retirements(ctx context.Context) ([]reconciler.Desired, er
 	if err != nil {
 		return nil, err
 	}
+	owned, err := a.s.ownedSet(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []reconciler.Desired
 	for _, r := range rs {
 		if r.Status == Approved && r.RetireOf != "" {
-			out = append(out, reconciler.Desired{ID: r.ID, Spec: r.Spec, Origin: r.RetireOf})
+			out = append(out, reconciler.Desired{ID: r.ID, Spec: r.Spec, Origin: r.RetireOf, Owned: isOwned(owned, r.RetireOf)})
 		}
 	}
 	return out, nil

@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS request_access (
   issued     timestamptz NOT NULL,
   applied    timestamptz
 );
+DO $$
+BEGIN
+  IF to_regclass('resource_owner') IS NULL THEN
+    CREATE TABLE resource_owner (request_id text PRIMARY KEY, marked timestamptz NOT NULL DEFAULT now());
+    -- Everything approved before this record existed was made by InfraPilot, as far as anyone knows.
+    INSERT INTO resource_owner(request_id) SELECT id FROM requests WHERE status NOT IN ('pending_approval','declined','expired');
+  END IF;
+END $$;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS repair_of text NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS retire_of text NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN IF NOT EXISTS prev_hash text NOT NULL DEFAULT '';

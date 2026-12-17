@@ -43,7 +43,7 @@ What is done, and what is deliberately later. Nothing here is promised by date.
 
 An outside read of the code listed these. They are written down here so nobody has to discover them.
 
-- **Adopting existing resources.** Existence checks are by name (a Kafka topic, for example). Stronger proof of who owns a resource is needed before adopting, repairing or deleting one that was there first. (The Kubernetes backend already refuses a namespace without InfraPilot's label and the request id.)
+- **Adopting existing resources.** Fixed: a resource InfraPilot did not create is reported as unmanaged and never repaired or deleted (docs/APPLIED.md). What remains is a way for a person to adopt one deliberately, as an approved action; today you remove it or rename the request.
 - **Fencing is checked, not enforced by the backend.** Several backends check the fencing token just before writing rather than as part of the write itself, so a very small window remains.
 - **Capacity depends on configuration and estimates.** Pool sizes come from the limits file and some footprints from what the caller says they expect.
 - **The Kubernetes role can delete any namespace on its own.** An admission policy now limits it to namespaces InfraPilot made, but that needs Kubernetes 1.30 or newer; on older clusters only the backend's own checks apply (docs/APPLIED.md).

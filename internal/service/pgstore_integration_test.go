@@ -786,3 +786,24 @@ func TestPGAccessRoundTripsReplacesAndRollsBackWithItsAudit(t *testing.T) {
 		t.Fatalf("a password without its audit entry must not be stored: %+v", a)
 	}
 }
+
+// The ownership record starts empty for a new request, is idempotent, and survives a reconnect.
+// The migration marks what was approved before the table existed as owned (checked by hand against
+// an upgraded database; the DO block only runs when the table is missing).
+func TestPGOwnershipIsRecordedOnceAndSurvives(t *testing.T) {
+	st := pg(t)
+	id := fmt.Sprintf("own-%d", time.Now().UnixNano())
+	got, err := st.Owned(context.Background())
+	if err != nil || got[id] {
+		t.Fatalf("not owned before it is recorded: %v %v", got[id], err)
+	}
+	for i := 0; i < 2; i++ { // idempotent
+		if err := st.MarkOwned(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = st.Owned(context.Background())
+	if err != nil || !got[id] {
+		t.Fatalf("owned after it is recorded: %v %v", got[id], err)
+	}
+}

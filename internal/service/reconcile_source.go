@@ -25,6 +25,10 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 	if err != nil {
 		return nil, err
 	}
+	owned, err := a.s.ownedSet(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []reconciler.Desired
 	for _, r := range desiredOf(rs) { // repairs and retirements are actions, not desired state
 		spec := r.Spec
@@ -33,7 +37,7 @@ func (a ApprovedSource) Approved(ctx context.Context) ([]reconciler.Desired, err
 		} else if ok {
 			spec.Tier = tier
 		}
-		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Access: hashes[r.ID]})
+		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Access: hashes[r.ID], Owned: isOwned(owned, r.ID)})
 	}
 	return out, nil
 }
@@ -80,6 +84,10 @@ func (a RepairSource) Repairs(ctx context.Context) ([]reconciler.Desired, error)
 	if err != nil {
 		return nil, err
 	}
+	owned, err := a.s.ownedSet(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []reconciler.Desired
 	for _, r := range rs {
 		if r.Status != Approved || r.RepairOf == "" {
@@ -91,7 +99,7 @@ func (a RepairSource) Repairs(ctx context.Context) ([]reconciler.Desired, error)
 		} else if ok {
 			spec.Tier = tier
 		}
-		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Origin: r.RepairOf, Access: hashes[r.RepairOf]})
+		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Origin: r.RepairOf, Access: hashes[r.RepairOf], Owned: isOwned(owned, r.RepairOf)})
 	}
 	return out, nil
 }

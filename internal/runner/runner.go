@@ -122,6 +122,9 @@ func RunWithHeartbeat(ctx context.Context, l Locker, build func(token uint64) *r
 			for _, dr := range res.Drifted {
 				log.Warn("DRIFT: live settings differ from what was approved (not auto-repaired)", "request", dr.ID, "diffs", dr.Diffs)
 			}
+			for _, id := range res.Unmanaged {
+				log.Warn("UNMANAGED: a resource with the approved name already exists and InfraPilot did not create it; it will not be repaired or deleted", "request", id)
+			}
 			if res.Fenced {
 				log.Warn("fenced by a newer leader; standing down")
 				cur = nil
