@@ -21,7 +21,7 @@
 |---|---|---|
 | **Deciding whether it is worth it** | [The problem](#the-problem-and-the-answer) | Teams get a topic, an index, a cache namespace or a Kubernetes namespace in minutes instead of days, and the platform team still decides what is allowed. Every step is recorded. |
 | **Reviewing the design** | [How it works](#how-it-works) and [Guarantees](#what-it-guarantees-and-how-that-is-checked) | A fenced, leader-elected reconciler applies only what people approved. Each safety rule names the test or script that proves it. |
-| **On call for it** | [docs/RUNBOOK.md](docs/RUNBOOK.md) | Every alert links to a runbook section. Failure injection results are in [docs/CHAOS.md](docs/CHAOS.md). |
+| **On call for it** | [Observability](#observability-and-monitoring) and [docs/RUNBOOK.md](docs/RUNBOOK.md) | Every alert links to a runbook section. Failure injection results are in [docs/CHAOS.md](docs/CHAOS.md). |
 | **Just want to see it** | [Quick start](#quick-start) | `scripts/sandbox.sh` opens a console with made-up people you can switch between. No token, no account. |
 
 | Platform | What a request becomes | Proven against |
@@ -37,7 +37,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [for the company](#for-the-company) · [for principal engineers](#for-principal-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [for the company](#for-the-company) · [for principal engineers](#for-principal-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
@@ -184,6 +184,35 @@ stateDiagram-v2
 ```
 
 Every allow and deny, including reads of the audit log itself, is recorded. Every denial carries a concrete, actionable fix.
+
+## Observability and monitoring
+
+It ships with its own monitoring, and the alerts are wired to runbooks, not just to a pager.
+
+```mermaid
+flowchart LR
+    API[API<br/>/metrics] --> PR[Prometheus<br/>16 alert rules]
+    REC[Reconciler<br/>/metrics] --> PR
+    PR --> AM[Alertmanager<br/>page or ticket]
+    PR --> GF[Grafana<br/>10-panel dashboard]
+    AM --> RB[docs/RUNBOOK.md<br/>one section per alert]
+    API --> AU[(Hash-chained audit log<br/>verified every 5 min)]
+```
+
+| What is watched | Alert (page or ticket) | Why it matters |
+|---|---|---|
+| Availability and speed | `ErrorBudgetFastBurn` (page), `ErrorBudgetSlowBurn`, `SlowRequests`, `Down` (page) | Burn-rate alerts on the error budget, and p95 latency by route |
+| Security | `AuditChainBroken` (page), `RevocationListStale` (page) | A failed hash chain is treated as a security incident; a stale revocation list means a revoked token may still work |
+| Applying changes | `ReconcilerNoLeader` (page), `ReconcilerSplitLeaders`, `ReconcilerFailing` (page), `ReconcilerPassErrors`, `ReconcilerDeadLetter` | Approved work must be applied by exactly one leader, and stuck work must reach a person |
+| Reality vs approval | `ReconcilerDrift`, `ReconcilerUnmanaged` | A live resource that differs from what was approved, or that InfraPilot did not create |
+| Workflow and capacity | `ApprovalsStuck`, `PoolNearlyFull`, `OpsSnapshotFailing` (page) | Requests waiting over 4 hours, shared pools above 80%, stale queue gauges |
+
+Every alert links to a section of [docs/RUNBOOK.md](docs/RUNBOOK.md), and a test fails if one does not. The dashboard (`deploy/prometheus/grafana-dashboard.json`) shows request rate, error ratio, p95 latency,
+the approval queue and its oldest wait, audit-chain health, pool use, reconciler leadership, drift, and what was applied, repaired or dead-lettered in the last hour.
+
+**See it locally:** `MONITORING=1 deploy/compose/init.sh` starts Prometheus, Alertmanager and Grafana beside the stack (Grafana on `127.0.0.1:3030`; the generated admin password is in `deploy/compose/.env`).
+**On Kubernetes:** `deploy/k8s/observability/` has a `PodMonitor`, the same rules as a `PrometheusRule` (a test keeps the two identical) and the dashboard.
+Not done yet: tracing across the API, the reconciler and the backends. Details: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## What it guarantees, and how that is checked
 
