@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" role="img" aria-labelledby="t d">
+<title id="t">Replay of an InfraPilot request from ask to audit</title>
+<desc id="d">A developer asks for a production Kafka topic and is refused with a fix. The corrected request passes checks and waits for two human approvals. An agent and the requester are refused, two different people approve, one leader applies it, a hand edit is reported as drift and repaired after approval, and every step is in a hash chain. This is a replay drawn from the output of the walkthrough and failure-injection scripts, not a screen recording.</desc>
+<style>
+:root{--bg:#fbfaf7;--soft:#f1eee7;--rule:#e6e1d6;--ink:#1d1c1a;--mute:#67625a;--blue:#2f5d8a;--ok:#3b6e2a;--bad:#a8321f;--warn:#8a5a00}
+text{font-family:"Geist","IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+.h{font-size:21px;font-weight:600;fill:var(--ink)}.b,.m{font-size:15px;fill:var(--mute)}.m{fill:var(--mute)}
+.mono{white-space:pre;font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:14px;fill:var(--ink)}
+.ok{font-size:15px;fill:var(--ok);font-weight:500}.bad{font-size:15px;fill:var(--bad);font-weight:500}.warn{font-size:15px;fill:var(--warn);font-weight:500}
+.step{font-size:16px;fill:var(--mute)}.step.on{fill:var(--ink)}.n{font-size:13px;fill:var(--mute)}
+.dot{fill:#fff;stroke:var(--rule);stroke-width:2}.dot.on{fill:var(--blue);stroke:var(--blue)}.rail{stroke:var(--rule);stroke-width:2}
+.cap{font-size:12px;fill:var(--mute)}
+@keyframes k1{0%,0.0%{opacity:0}0.833%,14.167%{opacity:1}15.0%,100%{opacity:0}}.k1{opacity:0;animation:k1 30.0s linear infinite}
+@keyframes k2{0%,15.0%{opacity:0}15.833%,29.167%{opacity:1}30.0%,100%{opacity:0}}.k2{opacity:0;animation:k2 30.0s linear infinite}
+@keyframes k3{0%,30.0%{opacity:0}30.833%,52.5%{opacity:1}53.333%,100%{opacity:0}}.k3{opacity:0;animation:k3 30.0s linear infinite}
+@keyframes k4{0%,53.333%{opacity:0}54.167%,69.167%{opacity:1}70.0%,100%{opacity:0}}.k4{opacity:0;animation:k4 30.0s linear infinite}
+@keyframes k5{0%,70.0%{opacity:0}70.833%,89.167%{opacity:1}90.0%,100%{opacity:0}}.k5{opacity:0;animation:k5 30.0s linear infinite}
+@keyframes k6{0%,90.0%{opacity:0}90.833%,99.167%{opacity:1}100.0%,100%{opacity:0}}.k6{opacity:0;animation:k6 30.0s linear infinite}
+@keyframes k7{0%,0.0%{opacity:0}1.167%,13.833%{opacity:1}15.0%,100%{opacity:0}}.k7{opacity:0;animation:k7 30.0s linear infinite}
+@keyframes k8{0%,1.0%{opacity:0}2.167%,13.833%{opacity:1}15.0%,100%{opacity:0}}.k8{opacity:0;animation:k8 30.0s linear infinite}
+@keyframes k9{0%,2.667%{opacity:0}3.833%,13.833%{opacity:1}15.0%,100%{opacity:0}}.k9{opacity:0;animation:k9 30.0s linear infinite}
+@keyframes k10{0%,6.0%{opacity:0}7.167%,13.833%{opacity:1}15.0%,100%{opacity:0}}.k10{opacity:0;animation:k10 30.0s linear infinite}
+@keyframes k11{0%,8.667%{opacity:0}9.833%,13.833%{opacity:1}15.0%,100%{opacity:0}}.k11{opacity:0;animation:k11 30.0s linear infinite}
+@keyframes k12{0%,15.0%{opacity:0}16.167%,28.833%{opacity:1}30.0%,100%{opacity:0}}.k12{opacity:0;animation:k12 30.0s linear infinite}
+@keyframes k13{0%,16.0%{opacity:0}17.167%,28.833%{opacity:1}30.0%,100%{opacity:0}}.k13{opacity:0;animation:k13 30.0s linear infinite}
+@keyframes k14{0%,18.333%{opacity:0}19.5%,28.833%{opacity:1}30.0%,100%{opacity:0}}.k14{opacity:0;animation:k14 30.0s linear infinite}
+@keyframes k15{0%,21.667%{opacity:0}22.833%,28.833%{opacity:1}30.0%,100%{opacity:0}}.k15{opacity:0;animation:k15 30.0s linear infinite}
+@keyframes k16{0%,24.333%{opacity:0}25.5%,28.833%{opacity:1}30.0%,100%{opacity:0}}.k16{opacity:0;animation:k16 30.0s linear infinite}
+@keyframes k17{0%,30.0%{opacity:0}31.167%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k17{opacity:0;animation:k17 30.0s linear infinite}
+@keyframes k18{0%,31.0%{opacity:0}32.167%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k18{opacity:0;animation:k18 30.0s linear infinite}
+@keyframes k19{0%,33.667%{opacity:0}34.833%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k19{opacity:0;animation:k19 30.0s linear infinite}
+@keyframes k20{0%,36.333%{opacity:0}37.5%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k20{opacity:0;animation:k20 30.0s linear infinite}
+@keyframes k21{0%,39.0%{opacity:0}40.167%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k21{opacity:0;animation:k21 30.0s linear infinite}
+@keyframes k22{0%,42.0%{opacity:0}43.167%,52.167%{opacity:1}53.333%,100%{opacity:0}}.k22{opacity:0;animation:k22 30.0s linear infinite}
+@keyframes k23{0%,53.333%{opacity:0}54.5%,68.833%{opacity:1}70.0%,100%{opacity:0}}.k23{opacity:0;animation:k23 30.0s linear infinite}
+@keyframes k24{0%,54.333%{opacity:0}55.5%,68.833%{opacity:1}70.0%,100%{opacity:0}}.k24{opacity:0;animation:k24 30.0s linear infinite}
+@keyframes k25{0%,57.333%{opacity:0}58.5%,68.833%{opacity:1}70.0%,100%{opacity:0}}.k25{opacity:0;animation:k25 30.0s linear infinite}
+@keyframes k26{0%,60.333%{opacity:0}61.5%,68.833%{opacity:1}70.0%,100%{opacity:0}}.k26{opacity:0;animation:k26 30.0s linear infinite}
+@keyframes k27{0%,63.333%{opacity:0}64.5%,68.833%{opacity:1}70.0%,100%{opacity:0}}.k27{opacity:0;animation:k27 30.0s linear infinite}
+@keyframes k28{0%,70.0%{opacity:0}71.167%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k28{opacity:0;animation:k28 30.0s linear infinite}
+@keyframes k29{0%,71.0%{opacity:0}72.167%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k29{opacity:0;animation:k29 30.0s linear infinite}
+@keyframes k30{0%,74.0%{opacity:0}75.167%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k30{opacity:0;animation:k30 30.0s linear infinite}
+@keyframes k31{0%,77.333%{opacity:0}78.5%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k31{opacity:0;animation:k31 30.0s linear infinite}
+@keyframes k32{0%,80.667%{opacity:0}81.833%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k32{opacity:0;animation:k32 30.0s linear infinite}
+@keyframes k33{0%,84.0%{opacity:0}85.167%,88.833%{opacity:1}90.0%,100%{opacity:0}}.k33{opacity:0;animation:k33 30.0s linear infinite}
+@keyframes k34{0%,90.0%{opacity:0}90.833%,99.167%{opacity:1}100.0%,100%{opacity:0}}.k34{opacity:0;animation:k34 30.0s linear infinite}
+@keyframes k35{0%,90.667%{opacity:0}91.5%,99.167%{opacity:1}100.0%,100%{opacity:0}}.k35{opacity:0;animation:k35 30.0s linear infinite}
+@keyframes k36{0%,92.667%{opacity:0}93.5%,99.167%{opacity:1}100.0%,100%{opacity:0}}.k36{opacity:0;animation:k36 30.0s linear infinite}
+@keyframes k37{0%,94.667%{opacity:0}95.5%,99.167%{opacity:1}100.0%,100%{opacity:0}}.k37{opacity:0;animation:k37 30.0s linear infinite}
+@media (prefers-reduced-motion:reduce){[class*="k"]{animation:none!important}.sc1,.sc2,.sc3,.sc4,.sc5{display:none}.sc6,.sc6 *{opacity:1!important}.step.on,.dot.on{opacity:0!important}}
+</style>
+<rect width="960" height="460" rx="16" fill="var(--bg)"/>
+<rect x="14" y="14" width="932" height="432" rx="12" fill="#fffefb" stroke="var(--rule)"/>
+<circle cx="36" cy="36" r="5" fill="#d6d8de"/><circle cx="54" cy="36" r="5" fill="#d6d8de"/><circle cx="72" cy="36" r="5" fill="#d6d8de"/>
+<text x="480" y="41" class="cap" text-anchor="middle">InfraPilot · one request, start to finish</text>
+<line x1="14" y1="56" x2="946" y2="56" stroke="var(--rule)"/>
+<line x1="290" y1="70" x2="290" y2="410" stroke="var(--rule)"/>
+<line x1="62" y1="125" x2="62" y2="385" class="rail"/>
+<circle cx="62" cy="125" r="13" class="dot"/><circle cx="62" cy="125" r="13" class="dot on k1"/>
+<text x="62" y="129" class="n" text-anchor="middle">1</text>
+<text x="92" y="130" class="step" >Ask</text>
+<text x="92" y="130" class="step on k1">Ask</text>
+<circle cx="62" cy="177" r="13" class="dot"/><circle cx="62" cy="177" r="13" class="dot on k2"/>
+<text x="62" y="181" class="n" text-anchor="middle">2</text>
+<text x="92" y="182" class="step" >Check</text>
+<text x="92" y="182" class="step on k2">Check</text>
+<circle cx="62" cy="229" r="13" class="dot"/><circle cx="62" cy="229" r="13" class="dot on k3"/>
+<text x="62" y="233" class="n" text-anchor="middle">3</text>
+<text x="92" y="234" class="step" >Approve</text>
+<text x="92" y="234" class="step on k3">Approve</text>
+<circle cx="62" cy="281" r="13" class="dot"/><circle cx="62" cy="281" r="13" class="dot on k4"/>
+<text x="62" y="285" class="n" text-anchor="middle">4</text>
+<text x="92" y="286" class="step" >Apply</text>
+<text x="92" y="286" class="step on k4">Apply</text>
+<circle cx="62" cy="333" r="13" class="dot"/><circle cx="62" cy="333" r="13" class="dot on k5"/>
+<text x="62" y="337" class="n" text-anchor="middle">5</text>
+<text x="92" y="338" class="step" >Drift</text>
+<text x="92" y="338" class="step on k5">Drift</text>
+<circle cx="62" cy="385" r="13" class="dot"/><circle cx="62" cy="385" r="13" class="dot on k6"/>
+<text x="62" y="389" class="n" text-anchor="middle">6</text>
+<text x="92" y="390" class="step" >Record</text>
+<text x="92" y="390" class="step on k6">Record</text>
+<g class="k7 sc1">
+<text x="330" y="112" class="h" >A developer asks for a production topic</text>
+<text x="330" y="150" class="m k8" >dana · developer · team acme</text>
+<text x="330" y="184" class="mono k9" >POST /v1/plan   kafka_topic acme.orders.events   prod   replication 1</text>
+<text x="330" y="218" class="bad k10" >denied · kafka_replication: prod replication factor is 1, minimum is 3</text>
+<text x="330" y="252" class="ok k11" >Fix given with the refusal: set replication_factor to 3</text>
+</g>
+<g class="k12 sc2">
+<text x="330" y="112" class="h" >The platform checks it before anyone is asked</text>
+<text x="330" y="150" class="mono k13" >POST /v1/plan   same topic, replication 3</text>
+<text x="330" y="184" class="ok k14" >allowed · policy, quota and cluster room pass · monthly cost estimated</text>
+<text x="330" y="218" class="mono k15" >POST /v1/requests   →   req-0126</text>
+<text x="330" y="252" class="warn k16" >pending approval · 0 of 2 human approvals · nothing exists yet</text>
+</g>
+<g class="k17 sc3">
+<text x="330" y="112" class="h" >Two people approve. Agents cannot. Nobody self-approves.</text>
+<text x="330" y="150" class="bad k18" >an AI agent tries to approve  ·  403 refused</text>
+<text x="330" y="184" class="bad k19" >dana approves her own request  ·  403 refused</text>
+<text x="330" y="218" class="ok k20" >pat approves  ·  1 of 2</text>
+<text x="330" y="252" class="bad k21" >pat approves again  ·  409 not a second person</text>
+<text x="330" y="286" class="ok k22" >paul approves  ·  2 of 2, approved</text>
+</g>
+<g class="k23 sc4">
+<text x="330" y="112" class="h" >One leader applies it, and nothing is applied twice</text>
+<text x="330" y="150" class="mono k24" >reconciler (leader, fencing token 126) asks Kafka: does it exist?</text>
+<text x="330" y="184" class="ok k25" >topic acme.orders.events created · 6 partitions · replication 3</text>
+<text x="330" y="218" class="ok k26" >Elasticsearch template and Redis namespace: same path</text>
+<text x="330" y="252" class="m k27" >kill the leader: the standby takes over with a higher token</text>
+</g>
+<g class="k28 sc5">
+<text x="330" y="112" class="h" >Someone edits it by hand. It is reported, not silently undone.</text>
+<text x="330" y="150" class="mono k29" >retention changed by hand on the broker</text>
+<text x="330" y="184" class="warn k30" >drift · retention: approved 3 days, live 1000 ms</text>
+<text x="330" y="218" class="m k31" >several passes later the hand edit is still there</text>
+<text x="330" y="252" class="mono k32" >POST /v1/requests/req-0126/repair   →   needs approval</text>
+<text x="330" y="286" class="ok k33" >approved, then repaired to the approved settings</text>
+</g>
+<g class="k34 sc6">
+<text x="330" y="112" class="h" >Every step is in one chain of hashes</text>
+<text x="330" y="150" class="ok k35" >agents proposed · people approved · one leader applied</text>
+<text x="330" y="184" class="mono k36" >GET /v1/audit/verify   →   ok, every entry commits to the one before</text>
+<text x="330" y="218" class="m k37" >Edit, delete or reorder an entry and the check names it.</text>
+</g>
+<text x="480" y="432" class="cap" text-anchor="middle">Replay drawn from the output of scripts/walkthrough.sh and scripts/chaos.sh. Not a screen recording.</text>
+</svg>

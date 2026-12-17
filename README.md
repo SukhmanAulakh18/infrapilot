@@ -15,6 +15,8 @@
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
+<p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"><br><sub>A 30-second replay of one request, drawn from the real walkthrough and failure-injection output. It is not a screen recording.</sub></p>
+
 ## At a glance
 
 | If you are... | Read this | The short version |
