@@ -357,7 +357,9 @@ func (r *Reconciler) retirements(ctx context.Context, res *Result) {
 			}
 		}
 		if r.enforceOwner() && !d.Owned {
-			finish(false, "refused: InfraPilot did not create this resource, so it will not delete it")
+			// Close the request and free its quota, but delete nothing: the resource is not ours.
+			// Refusing instead would leave the request approved for ever, holding quota nobody can release.
+			finish(true, "request closed; the resource was not deleted because InfraPilot did not create it")
 			continue
 		}
 		rt, ok := r.Be.(Retirer)

@@ -792,18 +792,42 @@ func TestPGAccessRoundTripsReplacesAndRollsBackWithItsAudit(t *testing.T) {
 // an upgraded database; the DO block only runs when the table is missing).
 func TestPGOwnershipIsRecordedOnceAndSurvives(t *testing.T) {
 	st := pg(t)
-	id := fmt.Sprintf("own-%d", time.Now().UnixNano())
-	got, err := st.Owned(context.Background())
-	if err != nil || got[id] {
-		t.Fatalf("not owned before it is recorded: %v %v", got[id], err)
+	ctx := context.Background()
+	r, err := NewWithStore(st, time.Hour).Submit(ctx, dev, goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Owned(ctx); err != nil || got[r.ID] {
+		t.Fatalf("not owned before it is recorded: %v %v", got[r.ID], err)
 	}
 	for i := 0; i < 2; i++ { // idempotent
-		if err := st.MarkOwned(context.Background(), id); err != nil {
+		if err := st.MarkOwned(ctx, r.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err = st.Owned(context.Background())
-	if err != nil || !got[id] {
-		t.Fatalf("owned after it is recorded: %v %v", got[id], err)
+	if got, err := st.Owned(ctx); err != nil || !got[r.ID] {
+		t.Fatalf("owned after it is recorded: %v %v", got[r.ID], err)
+	}
+}
+
+func TestPGOwnedOnlyListsRequestsThatAreStillActive(t *testing.T) {
+	st := pg(t)
+	s := NewWithStore(st, time.Hour)
+	ctx := context.Background()
+	r, err := s.Submit(ctx, dev, goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkOwned(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Owned(ctx); !got[r.ID] {
+		t.Fatal("an active request is listed")
+	}
+	if _, err := st.UpdateRequest(ctx, r.ID, func(w *Request) error { w.Status = Retired; return nil }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Owned(ctx); got[r.ID] {
+		t.Fatal("a retired request must not be read every pass")
 	}
 }

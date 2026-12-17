@@ -143,6 +143,7 @@ func run(log *slog.Logger) error {
 		"infrapilot_reconciler_repaired_total", "infrapilot_reconciler_dead_letters_total", "infrapilot_reconciler_fenced_total")
 	reg.SetGauge("infrapilot_reconciler_leader", 0)
 	reg.SetGauge("infrapilot_reconciler_failed_requests", 0)
+	reg.SetGauge("infrapilot_reconciler_unmanaged_requests", 0)
 	obs := &runner.Observer{
 		Role: func(l bool) {
 			v := 0.0
@@ -208,6 +209,7 @@ func recordPass(reg *metrics.Registry, r reconciler.Result, err error) {
 	// Only a full pass sees every resource; the gauge keeps its value between them.
 	if r.Full {
 		reg.SetGauge("infrapilot_reconciler_drifted_requests", float64(len(r.Drifted)))
+		reg.SetGauge("infrapilot_reconciler_unmanaged_requests", float64(len(r.Unmanaged)))
 	}
 	reg.SetGauge("infrapilot_reconciler_last_pass_timestamp_seconds", float64(time.Now().Unix()))
 }

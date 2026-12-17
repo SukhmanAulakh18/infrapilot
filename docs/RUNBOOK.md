@@ -80,6 +80,14 @@ passes, about 5 minutes by default); the drift gauge keeps its value between swe
 3. Some Kafka repairs are refused as unsafe (more partitions, different replication factor): those need a
    human with a reassignment plan.
 
+## unmanaged
+An approved request names something that already existed and InfraPilot did not create (a topic made by hand, for instance). InfraPilot will not repair or
+delete it, and the request shows as **unmanaged** in the console. It is noticed on the next full sweep.
+1. `kubectl logs -l app=infrapilot-reconciler | grep UNMANAGED` lists the requests.
+2. If the existing resource is the one the team wants, nothing needs doing to it; ask the team to retire the request (this closes it and frees
+   its quota, and deletes nothing) and to use the resource as it is, or have the platform team replace it.
+3. If it is a name clash, retire the request the same way and have the team ask for a different name.
+
 ## pass-errors
 `Pass` returns an error when the approved-request source (Postgres) cannot be read. Check database
 reachability and the `infrapilot-reconciler-secrets` Secret.

@@ -49,6 +49,7 @@ func TestAResourceThatWasAlreadyThereIsReportedAndNeverAdopted(t *testing.T) {
 	s := &ownedSrc{ds: []Desired{{ID: "r1", Spec: good("acme.theirs.events")}}, owned: map[string]bool{}}
 	be := &retireBackend{fake: newFake()}
 	be.res["r1"] = true // made by hand before the request
+	be.res["ret-1"] = true
 	r := New(s, be, 5, 3)
 	res, err := r.Pass(ctx)
 	if err != nil {
@@ -64,17 +65,17 @@ func TestAResourceThatWasAlreadyThereIsReportedAndNeverAdopted(t *testing.T) {
 		t.Fatal("looking at it must not claim it")
 	}
 
-	// A retirement approved for it is refused, and the resource is still there.
+	// A retirement approved for it closes the request (so its quota is freed) and deletes nothing.
 	rs := newRepairSrc(Desired{ID: "ret-1", Origin: "r1", Spec: good("acme.theirs.events")})
 	r.Retires = retireAdapter{&retireSrc{repairSrc: rs, want: &src{}}}
 	if _, err := r.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(be.retired) != 0 || !be.res["r1"] {
+	if len(be.retired) != 0 || !be.res["r1"] || !be.res["ret-1"] {
 		t.Fatalf("the resource must survive: retired=%v", be.retired)
 	}
-	if got := rs.closed["ret-1"]; got == "" || got[:5] != "fail:" {
-		t.Fatalf("the retirement is closed as refused: %q", got)
+	if got := rs.closed["ret-1"]; got == "" || got[:3] != "ok:" {
+		t.Fatalf("the retirement must close the request, or it holds its quota for ever: %q", got)
 	}
 }
 
@@ -112,5 +113,24 @@ func TestACrashBetweenTheRecordAndTheCreateIsHarmless(t *testing.T) {
 	res, _ := r.Pass(ctx)
 	if len(res.Applied) != 1 || len(res.Unmanaged) != 0 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// An approved repair for a resource someone else made must not rewrite it.
+func TestARepairIsRefusedForAResourceItDidNotCreate(t *testing.T) {
+	s := &ownedSrc{ds: []Desired{{ID: "r1", Spec: good("acme.theirs.events")}}, owned: map[string]bool{}}
+	be := &repairBackend{fake: newFake()}
+	be.res["fix-1"] = true // the fake keys resources by the id it is handed
+	r := New(s, be, 5, 3)
+	rs := newRepairSrc(Desired{ID: "fix-1", Origin: "r1", Spec: good("acme.theirs.events")})
+	r.Repairs = rs
+	if _, err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if be.repairs != 0 {
+		t.Fatalf("the resource was rewritten %d times", be.repairs)
+	}
+	if got := rs.closed["fix-1"]; got == "" || got[:5] != "fail:" {
+		t.Fatalf("the repair is closed as refused: %q", got)
 	}
 }

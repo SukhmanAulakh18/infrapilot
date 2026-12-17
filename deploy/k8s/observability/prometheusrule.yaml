@@ -107,6 +107,13 @@ spec:
           annotations:
             summary: "Live resources differ from what was approved"
             runbook: "docs/RUNBOOK.md#drift"
+        - alert: InfraPilotReconcilerUnmanaged
+          expr: max(infrapilot_reconciler_unmanaged_requests) > 0
+          for: 30m
+          labels: {severity: ticket}
+          annotations:
+            summary: "An approved request names a resource InfraPilot did not create, so it is not managing it"
+            runbook: "docs/RUNBOOK.md#unmanaged"
         - alert: InfraPilotReconcilerPassErrors
           expr: increase(infrapilot_reconciler_pass_errors_total[15m]) > 3
           labels: {severity: ticket}

@@ -13,7 +13,7 @@ import (
 type OwnerStore interface {
 	// MarkOwned records that InfraPilot is about to create the resource for this request. Idempotent.
 	MarkOwned(ctx context.Context, id string) error
-	// Owned lists the requests InfraPilot created, or is known to have created.
+	// Owned lists the active requests (pending or approved) InfraPilot created, or is known to have created.
 	Owned(ctx context.Context) (map[string]bool, error)
 }
 
@@ -64,7 +64,9 @@ func (s *PGStore) MarkOwned(ctx context.Context, id string) error {
 }
 
 func (s *PGStore) Owned(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT request_id FROM resource_owner`)
+	// Only requests that can still be acted on: the table keeps a row for every request ever made,
+	// and the reconciler reads it several times a pass, so reading all of it would grow without bound.
+	rows, err := s.pool.Query(ctx, `SELECT o.request_id FROM resource_owner o JOIN requests r ON r.id = o.request_id WHERE r.status IN ('pending_approval','approved')`)
 	if err != nil {
 		return nil, err
 	}
