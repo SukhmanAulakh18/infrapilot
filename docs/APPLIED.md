@@ -30,7 +30,7 @@ quota and the cluster's `kubernetes` pool, and is priced as memory.
 
 The backend is **off unless you ask for it**. Outside a cluster set `K8S_API_URL`, `K8S_TOKEN_FILE` and `K8S_CA_FILE` (and `K8S_TLS_SERVER_NAME` if you
 reach the API by another name). Inside one, `kubectl apply -k deploy/kubernetes-backend` adds the role, mounts the service account's token for the
-reconciler only, sets `K8S_BACKEND=1` and lets the reconciler reach the API server. The token is re-read from its file on every call, so rotation needs no restart.
+reconciler only, sets `K8S_BACKEND=1` and lets the reconciler reach the API server. The token is re-read from its file on every call, so rotation needs no restart. The backend refuses to start with an `http://` API address unless it points at this machine (a local `kubectl proxy`): the token is a cluster credential and is never sent across a network in the clear.
 
 **The blast radius.** RBAC cannot grant "delete namespaces, but only ones InfraPilot made", so the role alone can delete any namespace. The role has no
 wildcards, no Secrets, no pods, no nodes, and `bind` only on the built-in `edit` role (a test pins all of that). Two guards stand between it and your other

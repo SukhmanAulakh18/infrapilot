@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -68,6 +69,9 @@ type Backend struct {
 // serverName overrides the name the certificate is checked against (for reaching a cluster
 // through an address its certificate does not list).
 func New(baseURL, tokenFile, caFile, serverName string, f reconciler.Fence) (*Backend, error) {
+	if err := checkTransport(baseURL); err != nil {
+		return nil, err
+	}
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName}
 	if caFile != "" {
 		pem, err := os.ReadFile(caFile)
@@ -82,6 +86,25 @@ func New(baseURL, tokenFile, caFile, serverName string, f reconciler.Fence) (*Ba
 	}
 	return &Backend{BaseURL: strings.TrimRight(baseURL, "/"), TokenFile: tokenFile, Fence: f,
 		HTTP: &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: tc}}}, nil
+}
+
+// checkTransport refuses to send the cluster token anywhere in the clear. Plain http is allowed only to
+// this machine (a local proxy such as `kubectl proxy`), never across a network.
+func checkTransport(baseURL string) error {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("kubernetes API address %q is not a URL", baseURL)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		h := u.Hostname()
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("kubernetes API address %q: the reconciler's token must travel over https (plain http is accepted only to localhost)", baseURL)
 }
 
 // FromEnv enables the backend when K8S_API_URL is set, or when running inside a cluster.

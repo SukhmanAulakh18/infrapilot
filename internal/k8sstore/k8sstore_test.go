@@ -392,3 +392,29 @@ func TestRetireDeletesOnlyTheNamespaceItInspected(t *testing.T) {
 		t.Fatalf("the delete must carry the UID it inspected: %v", f.deleteUIDs)
 	}
 }
+
+// The token is a cluster credential: it must not cross a network in the clear.
+func TestTheTokenOnlyTravelsOverHTTPSOrToThisMachine(t *testing.T) {
+	for _, c := range []struct {
+		url string
+		ok  bool
+	}{
+		{"https://kubernetes.example:6443", true},
+		{"https://10.0.0.5:6443", true},
+		{"http://127.0.0.1:8001", true}, // kubectl proxy
+		{"http://localhost:8001", true},
+		{"http://[::1]:8001", true},
+		{"http://10.0.0.5:8080", false},
+		{"http://kubernetes.example", false},
+		{"http://host.docker.internal:8001", false},
+		{"http://127.0.0.1.evil.example", false},
+		{"ftp://127.0.0.1", false},
+		{"kubernetes.example:6443", false},
+		{"", false},
+	} {
+		_, err := New(c.url, "token", "", "", fence{})
+		if (err == nil) != c.ok {
+			t.Errorf("%q: want ok=%v, got %v", c.url, c.ok, err)
+		}
+	}
+}
