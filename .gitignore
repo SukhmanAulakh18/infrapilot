@@ -11,3 +11,7 @@ graphify-out/
 # local Docker Compose secrets
 deploy/compose/.env
 deploy/compose/.keys.env
+
+# macOS and a stray local build
+.DS_Store
+/infrapilot
