@@ -194,6 +194,17 @@ func TestScriptParses(t *testing.T) {
 	}
 }
 
+// The console must know every status the service can end a request in, and offer adoption only for a
+// resource the reconciler found but did not create. A status the page does not know renders as an unstyled chip.
+func TestConsoleKnowsAdoptionAndOffersItOnlyForUnmanagedResources(t *testing.T) {
+	js := get(t, "/console/app.js").Body.String()
+	for _, want := range []string{"adopted: 'ok'", "adopt_failed: 'bad'", "'/adopt'", "l.state === 'unmanaged' ? confirmButton('Request adoption'"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js is missing %q", want)
+		}
+	}
+}
+
 // Someone who opens the console signed out must be told what it is and how to
 // get a token, and the help tab must exist once signed in.
 func TestSignedOutPageExplainsTheProduct(t *testing.T) {

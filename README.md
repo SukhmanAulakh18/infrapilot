@@ -3,73 +3,121 @@
 [![CI](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml/badge.svg)](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+[![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
 
-**A governed self-service control plane for shared Kafka, Elasticsearch, Redis and Kubernetes platforms,
-built so that AI agents can propose infrastructure changes but only humans can approve them.**
-
-Teams request a topic, an index template, a Redis namespace or a Kubernetes namespace through a REST API or an MCP
-agent. InfraPilot authenticates the caller, authorizes the action, checks platform policy,
-quota and capacity, collects the right approvals (two distinct people for production), writes a
-tamper-evident audit record, and hands approved work to an idempotent, leader-elected
-reconciler that applies it. What "applied" means for each resource, including that no credentials are created yet, is in [docs/APPLIED.md](docs/APPLIED.md).
+**Self-service Kafka, Elasticsearch, Redis and Kubernetes for your teams, where AI agents can propose a change and only a person can approve it.**
 
 <p align="center"><a href="docs/assets/console-request.png"><img src="docs/assets/console-request.png" alt="The InfraPilot console: a production Kafka topic with two human approvals, its journey and its history" width="900"></a></p>
 
-**Try it in a minute, no token:** `scripts/sandbox.sh` starts a sandbox where you pick a made-up person on the sign-in page and switch between them (see [showing it to someone](docs/SHOWCASE.md)). `scripts/demo.sh` starts InfraPilot with sample requests and prints a sign-in token for a developer, two approvers and an auditor. The page you open explains what you are looking at. See also the [project page](docs/index.html) and [how an AI agent uses it](docs/AGENTS.md).
+## At a glance
 
-**Prove it works:** with the Compose stack running (`deploy/compose/init.sh`), `scripts/walkthrough.sh` pushes one request through the real system and checks more than twenty rules as it goes (with `BACKENDS=1 deploy/compose/init.sh`, also that the approved Kafka topic and Elasticsearch index template really exist on a real broker and node): forged tokens refused, policy denials with fixes, tenant isolation, nobody (and no AI agent) approving their own request, two different humans for production, withdraw and decline, the reconciler applying it, and the audit hash chain verifying. It exits non-zero if any rule fails.
+| If you are... | Read this | The short version |
+|---|---|---|
+| **Deciding whether it is worth it** | [The problem](#the-problem-and-the-answer) | Teams get a topic, an index, a cache namespace or a Kubernetes namespace in minutes instead of days, and the platform team still decides what is allowed. Every step is recorded. |
+| **Reviewing the design** | [How it works](#how-it-works) and [Guarantees](#what-it-guarantees-and-how-that-is-checked) | A fenced, leader-elected reconciler applies only what people approved. Each safety rule names the test or script that proves it. |
+| **On call for it** | [docs/RUNBOOK.md](docs/RUNBOOK.md) | Every alert links to a runbook section. Failure injection results are in [docs/CHAOS.md](docs/CHAOS.md). |
+| **Just want to see it** | [Quick start](#quick-start) | `scripts/sandbox.sh` opens a console with made-up people you can switch between. No token, no account. |
 
-> **Project status: working control plane, partially verified backends.** The governance core
-> is complete and heavily tested. Kafka and Elasticsearch provisioning is implemented and
-> exercised against real service containers in CI, but has not been run against production-like
-> clusters. See [Verification status](#verification-status) before quoting any capability.
+| Platform | What a request becomes | Proven against |
+|---|---|---|
+| **Kafka** | A topic with approved partitions, replication, retention | A real broker (CI and the Compose stack) |
+| **Elasticsearch** | An index template | A real node (CI and the Compose stack) |
+| **Redis** | A namespace, and on request a password limited to its prefix | A real Redis |
+| **Kubernetes** | A namespace with CPU, memory and pod quotas, safe defaults, network policies and a team role | A real kind cluster, including the admission policy |
 
----
+What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](docs/APPLIED.md).
 
-## Contents
+> **Status: a working control plane, verified end to end on a laptop and in CI, not yet run in production.**
+> The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
+> cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-- [Why this exists](#why-this-exists)
-- [How a request flows](#how-a-request-flows)
-- [Design principles](#design-principles)
-- [Quick start](#quick-start)
-- [API](#api)
-- [Configuration](#configuration)
-- [Architecture](#architecture)
-- [Quality and evidence](#quality-and-evidence)
-- [Verification status](#verification-status)
-- [Repository layout](#repository-layout)
-- [Roadmap](#roadmap)
-- [Documentation](#documentation)
+**Jump to:** [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
-## Why this exists
+## The problem and the answer
 
-Shared messaging, search and cache clusters are efficient, and dangerous: one team's
-misconfigured topic, runaway index or unbounded cache can degrade everyone else's workloads.
-The usual control is a ticket queue, which is slow, inconsistent and hard to audit. Replacing
-it with self-service only works if the platform team can trust the guardrails, and if AI agents
-(which are increasingly the ones filing requests) are structurally prevented from approving or
-applying their own work.
+Shared Kafka, search, cache and Kubernetes clusters are efficient and risky: one team's oversized topic or runaway namespace can hurt everyone else.
+The usual control is a ticket queue, which is slow, inconsistent and hard to audit. Self-service removes the queue, but only works if the platform team can trust the guardrails,
+and if the AI agents that now file many of the requests can never approve or apply their own work.
 
-InfraPilot is a small, readable implementation of those guardrails.
+| | A ticket queue | InfraPilot |
+|---|---|---|
+| **Time to a resource** | Waits for a person to read and do it | Checked in seconds; approved by one person in dev, two in production; then applied automatically |
+| **Rules** | Whatever the person on duty remembers | Written as code: naming, size, quota, cluster room, each denial with a concrete fix |
+| **AI agents** | Either blocked or trusted with too much | Can look up, plan and propose. There is no tool to approve or apply, and tokens are checked on every call |
+| **Who did what** | Scattered across tickets and chat | One hash-chained log where a changed entry is found |
+| **Drift** | Discovered when something breaks | Compared against what was approved on every pass, reported, repaired only after approval |
+| **What already existed** | Overwritten or deleted by mistake | Never repaired or deleted unless a person adopts it on purpose |
 
-## How a request flows
+## How it works
 
 ```mermaid
 flowchart LR
-    A[REST / MCP agent] --> B[Authenticate<br/>signed token, 24h max]
-    B --> C[Authorize<br/>RBAC + tenant isolation]
-    C --> D[Policy<br/>Kafka / ES / Redis rules]
-    D --> E[Quota, capacity<br/>fair share, cost]
-    E --> F[Approval<br/>1 non-prod, 2 prod]
+    A[Console, REST or<br/>MCP agent] --> B[Authenticate<br/>signed token, 24h max]
+    B --> C[Authorize<br/>roles and tenant isolation]
+    C --> D[Policy<br/>naming, size, safety]
+    D --> E[Quota, capacity,<br/>fair share, cost]
+    E --> F[Approvals<br/>1 in dev, 2 in prod]
     F --> G[(Postgres<br/>hash-chained audit)]
-    G --> H[Reconciler<br/>leader lock + fencing]
+    G --> H[Reconciler<br/>one leader, fenced]
     H --> K[Kafka]
     H --> L[Elasticsearch]
     H --> M[Redis]
+    H --> N[Kubernetes]
 ```
 
-Every allow and deny, including reads of the audit log itself, is recorded. Every denial
-carries a concrete, actionable fix.
+The same request over time, showing who is trusted with what:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer or agent
+    participant API as InfraPilot API
+    participant DB as Postgres
+    actor Ap as Approver(s)
+    participant Rec as Reconciler (leader)
+    participant P as Platform
+    Dev->>API: plan, then submit
+    API->>API: policy, quota, capacity, cost
+    API->>DB: request + audit entry (one transaction)
+    Ap->>API: approve (humans only, never the requester)
+    API->>DB: approved + audit entry
+    loop every pass
+        Rec->>DB: what is approved?
+        Rec->>P: does it exist? (asks the platform)
+        Rec->>DB: record that InfraPilot owns it
+        Rec->>P: create it (idempotent, fenced)
+    end
+    Rec->>DB: drift, repairs and retirements as audited events
+```
+
+What can happen to a request afterwards:
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending_approval: submitted
+    pending_approval --> approved: enough different humans approve
+    pending_approval --> declined: declined or withdrawn
+    pending_approval --> expired: approval window passes
+    approved --> apply_failed: platform could not create it
+    approved --> retired: retirement approved and carried out
+    approved --> approved: a repair or an adoption runs
+    retired --> [*]
+```
+
+Every allow and deny, including reads of the audit log itself, is recorded. Every denial carries a concrete, actionable fix.
+
+## What it guarantees, and how that is checked
+
+| Guarantee | How it is enforced | How it is proven |
+|---|---|---|
+| An agent can never approve or apply | No such tool exists, and agent tokens cannot hold the roles | A test pins the tool list; the walkthrough checks the 403 |
+| Nobody approves their own request; production needs two different people | Server-side, per request | Stateful property tests over random sequences of 13 actors |
+| One team cannot see another's resources | Another team's id answers "not found", never "forbidden" | Walkthrough and unit tests |
+| Only one process applies changes | Leader lock plus a fencing token the backends check | Killing the leader in [docs/CHAOS.md](docs/CHAOS.md) hands over with a higher token and no duplicates |
+| It never changes what it did not create | An ownership record written before the first create; unmanaged resources are reported, never repaired or deleted | Unit, Postgres and a live run against a hand-made topic |
+| The Kubernetes role cannot delete other namespaces | A cluster admission policy, plus a delete that checks the namespace's id | A real-cluster test sends a direct delete and is refused |
+| The audit log shows tampering | Each entry commits to the previous hash | A test edits history as a database superuser and verification finds it |
+| The cluster token is never sent in clear text | The Kubernetes address must be https, or this machine | Unit tests over twelve addresses |
 
 ## Design principles
 
@@ -80,9 +128,10 @@ carries a concrete, actionable fix.
 | **Server cannot mint identities** | With EdDSA tokens the server holds only the public key. A verifier accepts exactly one algorithm, which closes algorithm-confusion attacks. |
 | **Deny by default** | A token that lists no environments can use none. Unknown tenants, types and tiers are refusals. |
 | **Tenants cannot see each other** | Access to another tenant's resource returns "not found", never "forbidden", so existence is not leaked. |
-| **Decisions are deterministic** | Policy, capacity and fair share are plain, testable code. No language model decides anything (an opt-in assistant drafts and orders, and a person acts), and text written by users reaches agents only as sanitized, flagged data. |
+| **Decisions are deterministic** | Policy, capacity and fair share are plain, testable code. No language model decides anything: an opt-in assistant drafts and orders, and a person acts. Text written by users reaches agents only as sanitized, flagged data. |
 | **Level-triggered reconciliation** | The reconciler compares desired and actual state on every pass and holds no memory it depends on, so crashes and restarts converge. |
 | **Fenced writes** | Leadership is a Redis lock that issues monotonically increasing fencing tokens; backends reject writes from stale leaders. |
+| **Never touch what you did not create** | Ownership is recorded before the first create. Anything else is shown as unmanaged until people approve an adoption, which changes nothing on the platform. |
 | **Tamper-evident history** | Each audit entry commits to the previous entry's SHA-256 hash. The server checks new entries every five minutes and re-reads the whole chain every hour, and alerts if it breaks. |
 
 ## Quick start
@@ -174,7 +223,7 @@ fill a Redis, Kafka or Elasticsearch sample for your team), and an approver's br
 nothing loaded from another origin. You paste a bearer token; it lives in that tab's memory and is never
 stored, so a reload signs you out. A strict Content-Security-Policy forbids inline script and style, and the
 code builds the page with `textContent` only. The look uses IBM's open-source Carbon design tokens (Gray 100 dark and White light, following your system setting): blue for a person acting, teal for times, purple for production; text and control colours are checked against WCAG contrast by a test. Every request shows its journey (submitted, checks, approvals, approved, reconciler) and every plan shows which check it stopped at. The server derives these stages (`flow` on `/v1/plan`, `/v1/requests`, `/v1/requests/{id}`); an approved request is never shown as applied, because the record cannot prove it. Set `CONSOLE=off` to stop serving it. Filters and the selected
-request live in the URL, so a link opens the same view. Approve and repair are two-step buttons, and retiring a resource shows what it deletes and asks for its name to be typed; the server
+request live in the URL, so a link opens the same view. Approve, repair and adoption are two-step buttons (an unmanaged resource on the **On the platforms** page has a **Request adoption** button), and retiring a resource shows what it deletes and asks for its name to be typed; the server
 enforces who may do what, so a button that appears for someone who cannot act simply gets a 403.
 
 The MCP server (`cmd/infrapilot-mcp`) exposes twelve tools to an agent acting for one identity:
@@ -214,20 +263,20 @@ Configuration is environment only. Secrets are never flags.
 ```mermaid
 flowchart TB
     subgraph Entry
-      REST[cmd/infrapilot<br/>REST API + metrics]
+      REST[cmd/infrapilot<br/>REST API, console, metrics]
       MCP[cmd/infrapilot-mcp<br/>agent tools]
     end
     subgraph Core[Governance core]
       AUTH[auth]-->RBAC[rbac]-->POL[policy]
-      POL-->CAP[capacity / quota<br/>alloc / cost]
-      CAP-->SVC[service<br/>workflow + audit]
+      POL-->CAP[capacity, quota<br/>alloc, cost]
+      CAP-->SVC[service<br/>workflow, audit, ownership]
     end
     subgraph State
-      PG[(Postgres<br/>row locks, append-only audit)]
+      PG[(Postgres<br/>row locks, append-only audit,<br/>resource_owner)]
       RD[(Redis<br/>limiter, lock, fence)]
     end
     subgraph Apply[cmd/infrapilot-reconciler]
-      RUN[runner<br/>leader gate] --> REC[reconciler] --> RT[backends router]
+      RUN[runner<br/>leader gate] --> REC[reconciler<br/>owner check, drift, repair,<br/>retire, adopt] --> RT[backends router]
     end
     REST --> AUTH
     MCP --> AUTH
@@ -238,7 +287,12 @@ flowchart TB
     RT --> KB[kafkastore]
     RT --> EB[esstore]
     RT --> RB[redisstore]
+    RT --> K8[k8sstore<br/>server-side apply]
+    K8 -.admission policy.-> CL[(Cluster)]
 ```
+
+The boundary that matters: everything left of the reconciler only decides and records. The reconciler is the single component with credentials to a platform, it holds them
+narrowly (the Kubernetes role is limited by an admission policy to namespaces it created), and it acts only on work that people approved.
 
 Supporting packages: `forecast` (Holt-Winters with
 prediction intervals), `metrics` (Prometheus text format), `deploycheck` (turns the Kubernetes security posture into
@@ -257,7 +311,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 515 unit test results (including subtests) and 47 integration test functions (the ones behind the `integration` build tag) across
+Current counts: 516 unit test results (including subtests) and 47 integration test functions (the ones behind the `integration` build tag) across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash
@@ -277,16 +331,18 @@ already exists" as an error value rather than a response field.
 | Component | State |
 |---|---|
 | Authentication, RBAC, policy, quota, capacity, approvals, audit chain | Implemented. Unit, property and Postgres tested. |
-| Redis rate limiter, leader lock, fencing, namespace backend | Limiter, lock and fencing implemented and tested against real Redis. The namespace backend registers the approved namespace, and when a person asks it creates a real ACL user limited to the prefix (tested against real Redis, including that other keys and dangerous commands are refused). It enforces no memory limit ([docs/APPLIED.md](docs/APPLIED.md)). |
-| Kafka topic backend (`franz-go`) | Implemented. Tested against a real broker **in CI only**. Drift is detected and logged; repair needs human approval. |
-| Elasticsearch index-template backend | Implemented. Tested against real Elasticsearch **in CI only**. |
-| Container image | Built and Trivy-scanned in CI on every push. API and reconciler images (v0.3.38) are published to GHCR, signed (keyless cosign) and attested; see [docs/RELEASING.md](docs/RELEASING.md). Never run in a real cluster. |
-| Language model | None is called anywhere. Agent behaviour is deterministic by design. |
+| Redis rate limiter (clocked by Redis), leader lock, fencing, namespace backend | Tested against real Redis. The namespace backend registers the approved namespace, and when a person asks it creates a real ACL user limited to the prefix. |
+| Kafka topic backend (`franz-go`) | Tested against a real broker in CI and in the Compose stack. Drift is detected; repair needs human approval. Single broker; no multi-broker run yet. |
+| Elasticsearch index-template backend | Tested against real Elasticsearch in CI and in the Compose stack. Single node. |
+| Kubernetes namespace backend | Tested against a real kind cluster (`scripts/k8s-test.sh`), including the admission policy. Not run on a managed or multi-node cluster. |
+| Ownership and adoption | Unit, Postgres and live-stack tested: a resource InfraPilot did not create is reported, never changed, and can be adopted by approval. |
+| Autoscaling and failure behaviour | Measured on a local cluster: [docs/LOAD.md](docs/LOAD.md) and [docs/CHAOS.md](docs/CHAOS.md). |
+| Container images | Built, scanned and signed (keyless cosign) in CI; API and reconciler images (v0.3.38) are on GHCR with an attestation. See [docs/RELEASING.md](docs/RELEASING.md). |
+| Language model | Not used for any decision. An opt-in assistant drafts and orders suggestions, and a person always acts. |
 
-Known limits (anchor storage location, HS256 shared secret,
-single-Redis lock, static capacity numbers) are listed with their mitigations in
-[SECURITY.md](SECURITY.md). Do not describe InfraPilot as a production Kafka or Elasticsearch
-provisioner until the backends have been exercised against real clusters outside CI.
+Known limits, with their mitigations, are in [SECURITY.md](SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md): fencing is checked just before a write rather than inside it, capacity
+comes from a limits file and caller estimates, and all audit writes go through one chain (measured near 1,200 to 1,300 a second). Do not describe InfraPilot as a production provisioner until
+the backends have run against real production-like clusters.
 
 ## Repository layout
 
@@ -304,26 +360,29 @@ internal/
   reconciler, runner,
   lock, backends           level-triggered applying, leader gating, fencing
   redisstore, kafkastore,
-  esstore                  real backend adapters
+  esstore, k8sstore        real backend adapters (k8sstore talks to the API with net/http only)
   mcpserver, metrics,
   ratelimit, deploycheck   agent tools, Prometheus, limiter, manifest posture tests
-deploy/                    hardened Kubernetes manifests, Prometheus SLO alerts
-scripts/                   throwaway-container integration test runners
+deploy/                    hardened Kubernetes manifests, autoscaling, the Kubernetes-backend role and admission policy, Prometheus alerts
+scripts/                   integration runners, the walkthrough, failure injection (chaos.sh), the real-cluster test
 docs/                      DESIGN.md (decisions), STATUS.md (progress and findings)
 ```
 
 ## Roadmap
 
-1. Run the Kafka and Elasticsearch backends against realistic multi-broker and multi-node
-   clusters, and add scheduled repair proposals and Kafka partition reassignment.
-2. Ship audit anchors to retention-locked object storage (local anchor file exists).
-3. Support RS256/ES256 for identity providers that cannot issue Ed25519, and push revocations to replicas instead of polling.
-4. Enforce signatures at admission; add a Helm chart.
-5. Optional language-model step that only phrases explanations, with the deterministic report
-   as the fallback.
+The full list, with what is deliberately not planned, is [docs/ROADMAP.md](docs/ROADMAP.md). Next:
+
+1. Run Kafka and Elasticsearch on multi-node clusters, and Kubernetes on a managed cluster.
+2. Fence writes inside the backend where it offers a compare-and-set, instead of just before the write.
+3. A hosted sandbox anyone can open (the project page is hosted; the app itself is not yet).
+4. Ship audit anchors to retention-locked object storage, and push token revocations to replicas.
+5. Kafka ACLs and quotas, Elasticsearch roles, and a per-user Redis memory limit.
 
 ## Documentation
 
+- [docs/APPLIED.md](docs/APPLIED.md): exactly what each platform gets, what is never touched, and the ownership and adoption rules.
+- [docs/CHAOS.md](docs/CHAOS.md): failure-injection results: leader kill, Kafka and Redis down, drift, pods deleted under load.
+- [docs/RUNBOOK.md](docs/RUNBOOK.md): what to do for each alert.
 - [docs/DESIGN.md](docs/DESIGN.md): prior art, decisions and the alternatives not chosen.
 - [docs/SHOWCASE.md](docs/SHOWCASE.md): how to show it to someone with no token: the sandbox, a five-minute script, the design decisions and what is not real yet.
 - [docs/LOAD.md](docs/LOAD.md): measured throughput and latency, and how to re-run it.

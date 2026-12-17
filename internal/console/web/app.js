@@ -32,7 +32,7 @@
   const put = (n, ...kids) => { n.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false)); return n; };
   const say = (t) => { $('live').textContent = t; };
   const label = (s) => String(s).replaceAll('_', ' ');
-  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', apply_failed: 'bad', repair_failed: 'bad', retired: 'ok', retire_failed: 'bad' };
+  const statusClass = { approved: 'ok', repaired: 'ok', pending_approval: 'wait', expired: 'bad', declined: 'bad', apply_failed: 'bad', repair_failed: 'bad', adopted: 'ok', adopt_failed: 'bad', retired: 'ok', retire_failed: 'bad' };
   const chip = (s) => h('span', { class: 'chip ' + (statusClass[s] || ''), text: label(s) });
   const rel = (iso) => {
     const d = (new Date(iso) - Date.now()) / 1000, a = Math.abs(d), f = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -305,7 +305,7 @@
   }
 
   // ---------- overview cards (counts come from the list the page already loaded) ----------
-  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'];
+  const statusOrder = ['approved', 'pending_approval', 'repaired', 'repair_failed', 'adopted', 'adopt_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'];
   function stackBar(items) {
     const parts = items.filter(([, n]) => n > 0);
     if (!parts.length) return [h('div', { class: 'stackbar empty', 'aria-hidden': 'true' }), null];
@@ -358,7 +358,7 @@
   // ---------- requests ----------
   async function viewRequests() {
     const { q } = route();
-    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
+    const status = h('select', { id: 'f-status', class: 'fixed' }, ['all', 'pending_approval', 'approved', 'repaired', 'repair_failed', 'adopted', 'adopt_failed', 'retired', 'retire_failed', 'apply_failed', 'expired', 'declined'].map((s) => h('option', { value: s, text: s === 'all' ? 'All statuses' : label(s) })));
     const search = h('input', { id: 'f-q', type: 'search', 'data-search': '', placeholder: 'Name, tenant, requester or id', autocomplete: 'off' });
     status.value = q.get('status') || 'all'; search.value = q.get('q') || '';
     const list = h('div', {}), detail = h('aside', { 'aria-label': 'Request detail' });
@@ -381,7 +381,7 @@
       list.append(h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Requests, newest first' }),
         h('thead', {}, h('tr', {}, ['Resource', 'Env', 'Status', 'Approvals', 'Requester', 'Created'].map((t) => h('th', { scope: 'col', text: t })))),
         h('tbody', {}, vis.map((r) => h('tr', { 'data-row': '', tabindex: '0', 'aria-selected': String(selected === r.id), onclick: () => pick(r.id), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(r.id); } } },
-          h('td', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + (r.repair_of ? ', repair' : r.retire_of ? ', retirement' : '') })),
+          h('td', {}, h('div', { class: 'name', text: r.spec.name }), h('div', { class: 'kind', text: label(r.spec.type) + (r.adopt ? ', adoption' : r.repair_of ? ', repair' : r.retire_of ? ', retirement' : '') })),
           h('td', {}, h('span', { class: 'chip ' + (r.spec.env === 'prod' ? 'prod' : ''), text: r.spec.env })),
           h('td', {}, chip(r.status)),
           h('td', {}, quorum(r)),
@@ -458,7 +458,7 @@
       briefPanel(r, briefWasOpen),
       hist,
       h('details', {}, h('summary', { text: 'Spec' }), h('dl', { class: 'spec' }, spec.map(([k, v]) => [h('dt', { text: k }), h('dd', { text: Array.isArray(v) ? v.join(', ') : String(v) })]))),
-      r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
+      r.adopt ? h('p', { class: 'help', text: 'Takes over the existing resource from request ' + r.repair_of + '. Approving it changes nothing on the platform: it only records that InfraPilot now manages it.' }) : r.repair_of ? h('p', { class: 'help', text: 'Repairs request ' + r.repair_of }) : null,
       r.retire_of ? h('div', { class: 'viol' }, h('b', { text: 'This asks to delete a resource' }), h('div', { text: 'It retires the resource approved in ' + r.retire_of + '. Nothing is deleted until the approvals are in and the reconciler runs.' })) : null,
       accessPanel(r),
       retirePanel(r, reload),
@@ -718,7 +718,7 @@
   const liveState = {
     in_sync: ['ok', 'Matches', 'Found on the platform, and its settings match the approval.'],
     drifted: ['bad', 'Drifted', 'Found, but its live settings differ from the approval.'],
-    unmanaged: ['bad', 'Not made by InfraPilot', 'A resource with this name was already there. InfraPilot will not change or delete it. Rename the request or ask the platform team to remove the old one.'],
+    unmanaged: ['bad', 'Not made by InfraPilot', 'A resource with this name was already there. InfraPilot will not change or delete it. To manage it, request adoption (people approve it, and nothing on the platform changes). Otherwise rename the request.'],
     missing: ['bad', 'Missing', 'Approved, but not on the platform, and the reconciler could not create it.'],
     unknown: ['wait', 'Could not check', 'The platform did not answer, so nothing is known about this one.'],
     not_checked: ['wait', 'Not checked yet', 'The reconciler has not looked at this one yet.'],
@@ -771,13 +771,18 @@
           h('td', {}, h('span', { class: 'chip ' + cls, title: why, text: word })),
           h('td', { class: 'sub' }, (l.diffs || []).length ? h('ul', { class: 'plain' }, l.diffs.map((d) => h('li', { text: d }))) : (l.state === 'in_sync' ? '' : why)),
           h('td', {}, l.checked_at ? when(l.checked_at) : 'never'),
-          h('td', {}, h('button', { class: 'quiet', text: l.state === 'drifted' ? 'Open to repair' : 'Open', onclick: () => go('requests?id=' + encodeURIComponent(l.request_id)) })));
+          h('td', {}, h('div', { class: 'actions' },
+            l.state === 'unmanaged' ? confirmButton('Request adoption', '', async () => {
+              const a = await api('/v1/requests/' + encodeURIComponent(l.request_id) + '/adopt', { method: 'POST' });
+              if (a.ok) go('requests?id=' + encodeURIComponent(a.body.id)); else say(errText(a));
+            }) : null,
+            h('button', { class: 'quiet', text: l.state === 'drifted' ? 'Open to repair' : 'Open', onclick: () => go('requests?id=' + encodeURIComponent(l.request_id)) }))));
       };
       put(clear(body),
         v.stale && lines.length ? h('div', { class: 'msg warn', role: 'status', text: 'The reconciler has not reported for a while, so this may be out of date. Check that it is running (docs/OPERATIONS.md).' }) : null,
         h('div', { class: 'overview' },
           stat(c.in_sync || 0, 'match what was approved', 'Found on the platform with the approved settings.'),
-          stat(trouble, 'need a person', trouble ? 'Drifted or missing. Open one to propose a repair.' : 'Nothing has drifted or gone missing.')),
+          stat(trouble, 'need a person', trouble ? 'Drifted, missing or not made by InfraPilot. Open one to propose a repair or an adoption.' : 'Nothing has drifted or gone missing.')),
         triage && trouble ? triage : null,
         lines.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('caption', { class: 'sr', text: 'Approved resources against the platform, worst first' }),
           h('thead', {}, h('tr', {}, ['Resource', teams ? 'Team' : null, 'Kind', 'On the platform', 'What differs', 'Checked', ''].filter((t) => t !== null).map((t) => h('th', { scope: 'col', text: t })))),
