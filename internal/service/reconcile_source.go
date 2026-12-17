@@ -99,7 +99,7 @@ func (a RepairSource) Repairs(ctx context.Context) ([]reconciler.Desired, error)
 		} else if ok {
 			spec.Tier = tier
 		}
-		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Origin: r.RepairOf, Access: hashes[r.RepairOf], Owned: isOwned(owned, r.RepairOf)})
+		out = append(out, reconciler.Desired{ID: r.ID, Spec: spec, Origin: r.RepairOf, Adopt: r.Adopt, Access: hashes[r.RepairOf], Owned: isOwned(owned, r.RepairOf)})
 	}
 	return out, nil
 }
@@ -111,9 +111,13 @@ func (a RepairSource) Complete(ctx context.Context, id string, ok bool, detail s
 		if w.Status != Approved || w.RepairOf == "" {
 			return fmt.Errorf("%w: %s is not an open repair", ErrConflict, id)
 		}
-		w.Status = Repaired
+		done, failed := Repaired, RepairFailed
+		if w.Adopt {
+			done, failed = Adopted, AdoptFailed
+		}
+		w.Status = done
 		if !ok {
-			w.Status = RepairFailed
+			w.Status = failed
 		}
 		return nil
 	}, func(u Request) *AuditEntry {

@@ -161,7 +161,7 @@ func (a *Assistant) problems(ctx context.Context, p rbac.Principal) ([]TriageIte
 	}
 	for _, r := range rs {
 		switch r.Status {
-		case service.ApplyFailed, service.RepairFailed, service.RetireFailed:
+		case service.ApplyFailed, service.RepairFailed, service.RetireFailed, service.AdoptFailed:
 			add(TriageItem{RequestID: r.ID, Name: r.Spec.Name, Type: string(r.Spec.Type), Env: string(r.Spec.Env), State: string(r.Status)}, ActionInvestigate)
 		}
 	}

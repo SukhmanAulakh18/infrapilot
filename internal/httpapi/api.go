@@ -74,6 +74,7 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux.HandleFunc("POST /v1/requests/{id}/approve", a.authed(a.approve))
 	mux.HandleFunc("POST /v1/requests/{id}/decline", a.authed(a.decline))
 	mux.HandleFunc("POST /v1/requests/{id}/repair", a.authed(a.repair))
+	mux.HandleFunc("POST /v1/requests/{id}/adopt", a.authed(a.adopt))
 	mux.HandleFunc("GET /v1/requests/{id}/access", a.authed(a.accessInfo))
 	mux.HandleFunc("POST /v1/requests/{id}/access", a.authed(a.accessIssue))
 	mux.HandleFunc("GET /v1/requests/{id}/retire-plan", a.authed(a.retirePlan))
@@ -532,6 +533,17 @@ func (a *API) accessIssue(w http.ResponseWriter, r *http.Request, p rbac.Princip
 // body is ignored: the spec comes from the original request.
 func (a *API) repair(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
 	req, err := a.svc.RequestRepair(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, req)
+}
+
+// adopt opens an approval-gated request to take over an existing resource InfraPilot did not create.
+// Approving it changes nothing on the platform; it only records that InfraPilot now manages it.
+func (a *API) adopt(w http.ResponseWriter, r *http.Request, p rbac.Principal) {
+	req, err := a.svc.RequestAdopt(r.Context(), p, r.PathValue("id"))
 	if err != nil {
 		fail(w, err)
 		return

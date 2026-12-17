@@ -149,6 +149,7 @@ strict JSON capped at 64 KiB. Each subject is rate limited, and the limiter fail
 | `POST /v1/requests/{id}/approve` | Approve as a human with an approving role. |
 | `POST /v1/requests/{id}/decline` | Close a pending request: the requester withdraws it, or a human approver declines it. Optional body `{"reason": "..."}` (200 characters at most). It is audited and frees the quota and capacity it reserved. An approved request cannot be declined. |
 | `POST /v1/tokens/revoke` | Admin humans only. Revoke one token (`jti` or `token`) or every token a `subject` holds up to now. Audited. |
+| `POST /v1/requests/{id}/adopt` | Propose taking over an approved resource that already existed and so shows as unmanaged. Needs the same approvals as the original; the body is ignored. Approving changes nothing on the platform: it only records that InfraPilot now manages it. |
 | `POST /v1/requests/{id}/repair` | Propose restoring a drifted, approved resource to its approved settings. Needs the same approvals as the original; the body is ignored. |
 | `POST /v1/requests/{id}/access` | A password for an approved Redis namespace, shown once and never stored (only its hash is). A person on the owning team only; agents get 403. The reconciler turns it into a Redis ACL user limited to the namespace's prefix. See [docs/APPLIED.md](docs/APPLIED.md). |
 | `GET /v1/requests/{id}/access` | Whether that password is `none`, `pending` or `ready`. Never the password. |
@@ -256,7 +257,7 @@ The test suite is designed to show that the safety properties hold and that the 
 | **Property tests** | Fair share, proposals and the reconciler's convergence under failure, crash and stale-instance races. |
 | **Manifest posture tests** | Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy and replica/Redis consistency, with seven weakened variants proven to fail. |
 
-Current counts: 512 unit test results (including subtests) and 46 integration test functions (the ones behind the `integration` build tag) across
+Current counts: 515 unit test results (including subtests) and 47 integration test functions (the ones behind the `integration` build tag) across
 Postgres, Redis, Kafka, Elasticsearch, the leader lock and an end-to-end flow.
 
 ```bash

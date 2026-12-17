@@ -290,6 +290,39 @@ func TestRepairOverHTTPIsProposedByAgentsAndApprovedByHumans(t *testing.T) {
 	}
 }
 
+// Adopting is proposed like a repair, approved by humans, and takes no body: the spec comes from the original.
+func TestAdoptOverHTTPIsProposedByAgentsAndApprovedByHumans(t *testing.T) {
+	e := newEnv(t, nil)
+	bot := e.token("dana-agent", rbac.KindAgent, "acme", rbac.TenantDeveloper)
+	dev := e.token("dana", rbac.KindHuman, "acme", rbac.TenantDeveloper)
+	pa1 := e.token("pat", rbac.KindHuman, "", rbac.PlatformApprover)
+	pa2 := e.token("paul", rbac.KindHuman, "", rbac.PlatformApprover)
+	globex := e.token("olga", rbac.KindHuman, "globex", rbac.TenantAdmin)
+
+	_, body := e.do("POST", "/v1/requests", dev, topic(3))
+	id := body["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/adopt", bot, nil); code != 409 {
+		t.Fatalf("adopting an unapproved request: want 409, got %d", code)
+	}
+	for _, a := range []string{pa1, pa2} {
+		e.do("POST", "/v1/requests/"+id+"/approve", a, nil)
+	}
+	if code, _ := e.do("POST", "/v1/requests/"+id+"/adopt", globex, nil); code != 404 {
+		t.Fatalf("other tenant: want 404, got %d", code)
+	}
+	code, ad := e.do("POST", "/v1/requests/"+id+"/adopt", bot, topic(1))
+	if code != 201 || ad["adopt"] != true || ad["repair_of"] != id || ad["status"] != "pending_approval" {
+		t.Fatalf("%d %v", code, ad)
+	}
+	if spec := ad["spec"].(map[string]any); spec["replication_factor"] != float64(3) {
+		t.Fatalf("the spec came from the client, not the original: %v", spec)
+	}
+	aid := ad["id"].(string)
+	if code, _ := e.do("POST", "/v1/requests/"+aid+"/approve", bot, nil); code != 403 && code != 404 {
+		t.Fatalf("an agent approved an adoption: %d", code)
+	}
+}
+
 func newEnvWithRevocations(t *testing.T) *env {
 	v, _ := auth.NewVerifier([]byte("0123456789abcdef0123456789abcdef"), "infrapilot", "infrapilot-api")
 	svc := service.New(map[string]string{"acme": "B"}, time.Hour)

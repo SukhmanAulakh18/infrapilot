@@ -16,7 +16,7 @@ Elasticsearch role is still done by your platform team, or by whatever you alrea
 InfraPilot only repairs and deletes what it created. Just before the reconciler first creates a resource it records that in Postgres (`resource_owner`).
 If a request is approved for a name that already exists on the platform and has no such record (a topic someone made by hand, say), the reconciler
 does **not** adopt it: the live view shows it as **unmanaged**, the reconciler logs a warning, and an approved repair for it is closed as refused, and an approved retirement closes the request (so its quota is freed) without deleting anything. The
-resource is left exactly as it was. To bring it under InfraPilot, remove it or request a different name. The record is written before the create, so a crash between the two
+resource is left exactly as it was. To bring it under InfraPilot on purpose, `POST /v1/requests/{id}/adopt`: it needs the same approvals as the original (two humans in prod), and approving it **writes nothing to the platform**, it only records that InfraPilot now manages the resource. Drift is then reported, and a repair (which would change it to the approved settings) is a separate request. Or remove it, or request a different name. The record is written before the create, so a crash between the two
 leaves a record for something that does not exist yet, which the next pass simply creates. When this was added, every request already approved was marked as owned
 (the migration cannot tell them apart), so only requests approved after the upgrade get the check. One narrow gap remains: a resource created by someone else in the instant between
 the existence check and the create is still treated as created.

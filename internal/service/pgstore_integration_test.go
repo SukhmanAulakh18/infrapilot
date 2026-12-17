@@ -831,3 +831,36 @@ func TestPGOwnedOnlyListsRequestsThatAreStillActive(t *testing.T) {
 		t.Fatal("a retired request must not be read every pass")
 	}
 }
+
+// An adoption is a repair request with a flag; the flag must survive the database and close as Adopted.
+func TestPGAdoptionRoundTripsAndCompletesAsAdopted(t *testing.T) {
+	st := pg(t)
+	ctx := context.Background()
+	if err := st.UpsertTenant(ctx, "acme", "B"); err != nil {
+		t.Fatal(err)
+	}
+	s := NewWithStore(st, time.Hour)
+	orig, err := s.Submit(ctx, dev, goodSpec(policy.Dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Approve(ctx, pa1, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	ad, err := s.RequestAdopt(ctx, dev, orig.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, _ := st.GetRequest(ctx, ad.ID); !ok || !got.Adopt || got.RepairOf != orig.ID {
+		t.Fatalf("the adopt flag did not persist: %+v", got)
+	}
+	if _, err := s.Approve(ctx, pa1, ad.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RepairSource().Complete(ctx, ad.ID, true, "adopted"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := st.GetRequest(ctx, ad.ID); got.Status != Adopted {
+		t.Fatalf("status %s", got.Status)
+	}
+}

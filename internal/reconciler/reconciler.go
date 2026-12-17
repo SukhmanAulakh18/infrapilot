@@ -34,6 +34,8 @@ type Desired struct {
 	// that exists without it was made by someone else: it is reported, never repaired or deleted.
 	// Only checked when the Source is an OwnerRecorder; any other Source's resources are all owned.
 	Owned bool
+	// Adopt marks a repair that must not change the resource: it only records that InfraPilot now owns it.
+	Adopt bool
 }
 
 // OwnerRecorder is an optional capability of a Source: durably record, before the first create,
@@ -420,6 +422,23 @@ func (r *Reconciler) repairs(ctx context.Context, res *Result) {
 		has, err := r.Be.Has(ctx, d)
 		if err != nil {
 			res.Failed = append(res.Failed, d.ID)
+			continue
+		}
+		if d.Adopt {
+			// Taking over an existing resource: approved by people, and it changes nothing on the platform.
+			oo, can := r.Src.(OwnerRecorder)
+			switch {
+			case !has:
+				finish(false, "nothing to adopt: the resource does not exist")
+			case !can || d.Owned:
+				finish(false, "nothing to adopt: InfraPilot already manages this resource")
+			default:
+				if err := oo.Own(ctx, d.Resource()); err != nil {
+					res.Failed = append(res.Failed, d.ID)
+					break
+				}
+				finish(true, "adopted: InfraPilot now manages this resource; it was not changed")
+			}
 			continue
 		}
 		if has && r.enforceOwner() && !d.Owned {

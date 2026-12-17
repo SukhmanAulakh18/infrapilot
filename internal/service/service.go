@@ -37,6 +37,9 @@ const (
 	// resource, RepairFailed if it could not (the reason is in the audit log).
 	Repaired     Status = "repaired"
 	RepairFailed Status = "repair_failed"
+	// Adoption requests only: Adopted once InfraPilot manages the existing resource, AdoptFailed if not.
+	Adopted     Status = "adopted"
+	AdoptFailed Status = "adopt_failed"
 	// Retired: the resource was deleted from the platform and its quota freed. On the
 	// original request it is the end of its life; on a retirement request it is the outcome.
 	// RetireFailed (retirement requests only): the reconciler could not delete it, so the
@@ -62,6 +65,9 @@ type Request struct {
 	// RetireOf is set when this request asks to delete an already approved resource. As with
 	// RepairOf, the spec is copied server-side from that request.
 	RetireOf string `json:"retire_of,omitempty"`
+	// Adopt marks a RepairOf request that does not change the resource at all: it only records that
+	// InfraPilot now manages a resource someone else made. The approvers are agreeing to that, nothing more.
+	Adopt bool `json:"adopt,omitempty"`
 }
 
 type AuditEntry struct {
@@ -681,25 +687,41 @@ func (s *Service) TierOf(ctx context.Context, tenant string) (string, bool, erro
 // only the original request: the spec is copied from it, so a repair can never
 // be used to change what was approved. Agents may propose; only humans approve.
 func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalID string) (*Request, error) {
+	return s.requestFollowUp(ctx, p, originalID, false)
+}
+
+// RequestAdopt proposes taking over a resource that already existed when the request was approved, so
+// InfraPilot did not create it and refuses to touch it. Approving it changes nothing on the platform: it only
+// records that InfraPilot now manages the resource, after which drift is reported and a repair or a retirement
+// can be requested like for any other. It needs the same approvals as the original (two humans in prod).
+func (s *Service) RequestAdopt(ctx context.Context, p rbac.Principal, originalID string) (*Request, error) {
+	return s.requestFollowUp(ctx, p, originalID, true)
+}
+
+func (s *Service) requestFollowUp(ctx context.Context, p rbac.Principal, originalID string, adopt bool) (*Request, error) {
+	kind := "repair"
+	if adopt {
+		kind = "adopt"
+	}
 	orig, err := s.get(ctx, p, originalID)
 	if err != nil {
-		if lerr := s.log(ctx, p.Subject, "repair", originalID, "deny", originalID, err.Error()); lerr != nil {
+		if lerr := s.log(ctx, p.Subject, kind, originalID, "deny", originalID, err.Error()); lerr != nil {
 			return nil, lerr
 		}
 		return nil, err
 	}
-	spec, err := s.check(ctx, p, "repair", orig.Spec)
+	spec, err := s.check(ctx, p, kind, orig.Spec)
 	if err != nil {
 		return nil, err
 	}
 	deny := func(detail string, err error) (*Request, error) {
-		if lerr := s.log(ctx, p.Subject, "repair", spec.Name, "deny", originalID, detail); lerr != nil {
+		if lerr := s.log(ctx, p.Subject, kind, spec.Name, "deny", originalID, detail); lerr != nil {
 			return nil, lerr
 		}
 		return nil, err
 	}
 	if orig.RepairOf != "" || orig.Status != Approved {
-		return deny("not an approved resource", fmt.Errorf("%w: only an approved resource can be repaired (request is %s)", ErrConflict, orig.Status))
+		return deny("not an approved resource", fmt.Errorf("%w: only an approved resource can be changed this way (request is %s)", ErrConflict, orig.Status))
 	}
 	if d := policy.EvaluateWith(spec, s.lim.PolicyTiers()); !d.Allowed { // policy may have tightened since approval
 		return deny("policy", &PolicyError{d})
@@ -715,15 +737,15 @@ func (s *Service) RequestRepair(ctx context.Context, p rbac.Principal, originalI
 	}
 	for _, r := range all {
 		if r.RepairOf == originalID && (r.Status == PendingApproval || r.Status == Approved) {
-			return deny("repair already open", fmt.Errorf("%w: repair %s is already open for this resource", ErrConflict, r.ID))
+			return deny("repair already open", fmt.Errorf("%w: repair or adoption %s is already open for this resource", ErrConflict, r.ID))
 		}
 	}
 	r := &Request{
-		Tenant: orig.Tenant, Requester: p.Subject, Spec: orig.Spec, Status: PendingApproval, RepairOf: originalID,
+		Tenant: orig.Tenant, Requester: p.Subject, Spec: orig.Spec, Status: PendingApproval, RepairOf: originalID, Adopt: adopt,
 		Needed: needed(orig.Spec.Env), Created: s.now(), Expires: s.now().Add(s.ttl),
 	}
 	if err := s.store.CreateRequest(ctx, r, func(c Request) AuditEntry {
-		return s.entry(p.Subject, "repair.request", spec.Name, "allow", c.ID, "repair of "+originalID)
+		return s.entry(p.Subject, kind+".request", spec.Name, "allow", c.ID, kind+" of "+originalID)
 	}); err != nil {
 		return nil, err
 	}

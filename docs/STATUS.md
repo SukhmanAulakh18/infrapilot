@@ -38,7 +38,7 @@ containers in CI, but not yet against production-like clusters.
 
 | Layer | How it runs | Covers |
 |---|---|---|
-| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 512 results including subtests |
+| Unit, property, fuzz | `go test -race ./...` and CI `test` job | 515 results including subtests |
 | Postgres | `scripts/pg-test.sh`, CI `integration` job | Store, concurrency, audit trigger, tamper detection, cross-replica capacity |
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
@@ -46,7 +46,7 @@ containers in CI, but not yet against production-like clusters.
 | Kubernetes namespaces | `scripts/k8s-test.sh` against a kind cluster (**not in CI**) | Real quota, default limits, pod security, drift and repair, refusal to touch unmanaged namespaces, retirement waits for stored data |
 | Supply chain | CI `security` and `image` jobs, `release` workflow | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
-46 integration test functions in total. Tests are mutation-checked: each safety rule below was
+47 integration test functions in total. Tests are mutation-checked: each safety rule below was
 deliberately broken to confirm a test fails.
 
 | Rule broken | Caught by |

@@ -145,6 +145,10 @@ func NextAction(r service.Request) string {
 		next = "the resource was restored to its approved settings"
 	case service.RepairFailed:
 		next = "the repair could not be applied; read request_history, then request a new repair"
+	case service.Adopted:
+		next = "InfraPilot now manages the resource that already existed; it was not changed"
+	case service.AdoptFailed:
+		next = "the adoption could not be carried out; read request_history for the reason"
 	case service.Retired:
 		next = "the resource was retired: it is deleted and its quota is free"
 	case service.RetireFailed:
