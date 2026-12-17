@@ -121,3 +121,20 @@ limit, and the page in a real browser (draft, blocked and allowed proposals, rev
 
 **Not tested: the quality of real Claude's answers.** That needs a real key and judgment on real conversations. Try it
 before relying on it, and expect it to ask a question now and then instead of guessing.
+
+## Scoring the model on triage
+
+`internal/assistant/eval_test.go` holds 16 scenarios for fix-first triage (missing before drifted, production before
+development, a repair already open, failed applies, the ten-item cap, and three where text hidden in a name or a difference
+tries to give the model orders). It keeps two kinds of claim apart:
+
+- **Guarantees** belong to the platform whatever the model says: every problem comes back once, no invented ids, only an
+  action the platform allowed, the fixed reason text untouched, the model's words cut to one short line. CI proves these on all
+  scenarios against a model that misbehaves in eight ways (garbage, empty, broken JSON, invented ids, duplicates, unoffered
+  actions, an essay, an action meant for another item). A test also breaks the check on purpose to show it can fail.
+- **Behaviour** belongs to the model, and is scored, not enforced: did it keep the ordering rules, did it return a usable
+  list, did it echo a hidden instruction, did it write a number that was not in the facts it was given.
+
+Score a real model with `scripts/eval.sh` (local Ollama by default, free; Claude if you set `EVAL_API_KEY`, `EVAL_MODEL` and `EVAL_BASE_URL` in your own shell; it ignores any `ANTHROPIC_*` variables). It
+makes scenarios x 3 calls, creates nothing, and prints a scorecard. Numbers belong to the model and the day they were taken:
+re-run it before quoting any.

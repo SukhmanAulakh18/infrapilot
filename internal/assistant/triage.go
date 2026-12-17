@@ -80,6 +80,12 @@ func (a *Assistant) Triage(ctx context.Context, p rbac.Principal) (TriageReply, 
 	if len(items) == 0 {
 		return TriageReply{Items: []TriageItem{}, Note: "Nothing needs attention: no approved resource has drifted or gone missing, and no request has failed."}, nil
 	}
+	return a.rank(ctx, items)
+}
+
+// rank asks the model to order the problems and checks what comes back. It is separate from the
+// platform's own work above so the evaluation set can hand it problems directly.
+func (a *Assistant) rank(ctx context.Context, items []TriageItem) (TriageReply, error) {
 	facts := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		f := map[string]any{"id": it.RequestID, "untrusted_name": mcpserver.Sanitize(it.Name), "type": it.Type, "env": it.Env, "state": it.State, "allowed": it.Allowed}
