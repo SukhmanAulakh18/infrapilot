@@ -168,12 +168,13 @@
     const out = h('div');
     const submit = async () => {
       token = input.value.trim(); input.value = '';
-      if (!token) return;
+      if (!token) { token = null; clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: 'Paste your token first. It is the long string with two dots in it.' })); input.focus(); return; }
+      clear(out).append(h('div', { class: 'msg', role: 'status', text: 'Checking your token…' }));
       try {
         const r = await api('/v1/me');
         if (!r.ok) { token = null; clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: errText(r) })); return; }
         me = r.body; start();
-      } catch (_) { /* 401 already rendered */ }
+      } catch (_) { token = null; clear(out).append(h('div', { class: 'msg bad', role: 'alert', text: 'Could not reach the server. Check your connection and try again.' })); }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     const tokenForm = [
