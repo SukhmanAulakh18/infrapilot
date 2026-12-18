@@ -24,9 +24,9 @@ h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height:1.04; margin:0 0 22px; f
 .lead { color:var(--ink2); font-size:1.15rem; max-width: 50ch; margin:0 0 28px; }
 .cta { display:flex; gap:12px; flex-wrap:wrap; }
 .btn { display:inline-block; padding:12px 20px; background:var(--ink); color:var(--bg); text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
-.sbx { position:relative; display:block; width:max-content; max-width:100%; margin:14px 0 0; padding:10px 14px; border:1px solid var(--down); border-radius:10px; color:var(--down); background:var(--paper); font-size:.92rem; cursor:help; }
+.sbx { position:relative; display:block; width:max-content; max-width:100%; margin:14px 0 0; padding:10px 14px; border:1px solid var(--rule); border-radius:10px; color:var(--mute); background:var(--paper); font-size:.92rem; cursor:help; }
 .sbx strong { font-weight:600; }
-.sbx.up { border-color:var(--up); color:var(--up); }
+.sbx.up { border-color:var(--up); color:var(--up); } .sbx.down { border-color:var(--down); color:var(--down); }
 .sbx .tip { position:absolute; left:0; top:calc(100% + 8px); z-index:5; width:min(430px, 86vw); padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink2); box-shadow:0 8px 24px rgba(0,0,0,.14); font-size:.85rem; line-height:1.5; opacity:0; visibility:hidden; transform:translateY(-4px); transition:opacity .15s ease, transform .15s ease, visibility .15s; }
 .sbx:hover .tip, .sbx:focus .tip, .sbx:focus-within .tip { opacity:1; visibility:visible; transform:none; }
 .sbx > [data-s="msg"] b { font-weight:600; } .sbx a { color:inherit; } .sbx .tip b { color:var(--ink); font-weight:600; } .sbx .tip i { font-style:normal; color:var(--mute); }
@@ -192,7 +192,7 @@ p.cmd a { color:var(--ink); }
   <h1>AI agents propose. People approve.</h1>
   <p class="lead">Self-service Kafka, Elasticsearch, Redis and Kubernetes for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
   <div class="cta"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Test it yourself in the sandbox</a><a class="btn ghost" href="built.html">See the system run</a><a class="btn ghost" href="#monitoring">Monitoring</a><a class="btn ghost" href="#replay">Watch one request</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Run it locally</a></div>
-  <p class="sbx" id="sandbox-note" tabindex="0"><strong>Sandbox temporarily down.</strong> <span data-s="msg">Render, where it runs, has an outage with free services.</span> The walkthrough and the code work as normal.<span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
+  <p class="sbx" id="sandbox-note" tabindex="0" aria-live="polite"><strong data-s="head">Checking the sandbox…</strong> <span data-s="msg"></span><span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
   <p class="cmd">No account and no token. Pick a person, ask for a resource, approve it as two different people and check the audit log. <a href="#live">See the path</a></p>
   <div class="stage">
     <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/console-request.png" alt="The InfraPilot console: overview cards, a production Kafka topic with two human approvals, its journey and its history"></div></div>
@@ -269,7 +269,7 @@ p.cmd a { color:var(--ink); }
   <h2>Test it yourself in the sandbox</h2>
   <p class="sub">No account and no key. Open the live sandbox, click one of the people on the right, and follow the same path as the recording: Dana asks, Pat and Paul approve, and the request moves on. The first load can take about a minute because the free host sleeps when nobody is using it.</p>
   <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/live-sandbox.gif" alt="A recording of the live sandbox: opening a production request, approving it as two different people, and watching it become approved." loading="lazy"></div></div>
-  <p class="sbx" id="sandbox-note2" tabindex="0"><strong>Sandbox temporarily down.</strong> <span data-s="msg">Render free services are recovering.</span> The animated walkthrough shows the same flow.<span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
+  <p class="sbx" id="sandbox-note2" tabindex="0" aria-live="polite"><strong data-s="head">Checking the sandbox…</strong> <span data-s="msg"></span><span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
   <p class="sub"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Open the sandbox</a> <a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#test-it-yourself-in-the-sandbox">Step-by-step guide</a></p>
 </section>
 
@@ -455,21 +455,27 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
 (function(){
   var notes=document.querySelectorAll('.sbx'); if(!notes.length) return;
   function set(k,t){document.querySelectorAll('[data-s="'+k+'"]').forEach(function(e){e.textContent=t})}
-  var img=new Image(), done=false;
-  function finish(up){
-    if(done) return; done=true;
-    set('box', up?'online':'not responding');
-    if(up){ notes.forEach(function(n){ n.classList.add('up'); n.querySelector('strong').textContent='Sandbox is online.'; n.querySelector('[data-s="msg"]').textContent='Open it with the button above.'; }); }
+  var render='', up=null;
+  function paint(){
+    if(up===null) return;
+    notes.forEach(function(n){
+      n.classList.toggle('up',up); n.classList.toggle('down',!up);
+      n.querySelector('[data-s="head"]').textContent = up ? 'Sandbox online.' : 'Sandbox temporarily down.';
+      var m=n.querySelector('[data-s="msg"]');
+      m.textContent='';
+      if(render){ m.appendChild(document.createTextNode('Render status: ')); var b=document.createElement('b'); b.textContent=render; m.appendChild(b); m.appendChild(document.createTextNode(' ')); var a=document.createElement('a'); a.href='https://status.render.com/'; a.textContent='status.render.com'; m.appendChild(a); m.appendChild(document.createTextNode('.')); }
+      if(!up) m.appendChild(document.createTextNode(' The walkthrough and the code work as normal.'));
+    });
   }
+  var img=new Image(), done=false;
+  function finish(ok){ if(done) return; done=true; up=ok; set('box', ok?'online':'not responding'); paint(); }
   img.onload=function(){finish(true)}; img.onerror=function(){finish(false)};
   setTimeout(function(){finish(false)},12000);
   img.src='https://infrapilot-sandbox.onrender.com/console/monitoring-grafana.jpg?t='+Date.now();
   fetch('https://status.render.com/api/v2/summary.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     var inc=(d.incidents||[])[0];
-    var txt=inc ? inc.name+' ('+inc.status+')' : d.status.description;
-    set('render', txt);
-    document.querySelectorAll('.sbx [data-s="msg"]').forEach(function(m){ if(!m.closest('.up')) m.innerHTML='Render status: <b></b> <a href="https://status.render.com/">status.render.com</a>.'; });
-    document.querySelectorAll('.sbx [data-s="msg"] b').forEach(function(b){ b.textContent=txt; });
+    render = inc ? inc.name+' ('+inc.status+')' : d.status.description;
+    set('render', render); paint();
   }).catch(function(){set('render','status unavailable')});
 })();
 </script>

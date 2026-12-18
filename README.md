@@ -5,7 +5,7 @@
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 [![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
-[![Test it in the sandbox](https://img.shields.io/badge/test%20it-live%20sandbox-2f8f4e)](https://infrapilot-sandbox.onrender.com/console/)
+[![Sandbox status](https://img.shields.io/website?url=https%3A%2F%2Finfrapilot-sandbox.onrender.com%2Freadyz&label=sandbox&up_message=online&down_message=down%20%28see%20status.render.com%29&up_color=2f8f4e&down_color=b3261e)](https://infrapilot-sandbox.onrender.com/console/)
 [![Deploy the sandbox to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SukhmanAulakh18/infrapilot)
 
 ### Give every team the keys to shared infrastructure. Keep the lock.
@@ -21,8 +21,6 @@
 <p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"></p>
 
 ## Test it yourself in the sandbox
-
-> **Temporarily down:** the hosted sandbox runs on Render's free tier, and Render has an open incident where free services are not spinning up ([status](https://status.render.com/)). The sandbox has nothing wrong with it and will answer again when Render recovers. To run the same demo yourself, see [Quick start](#quick-start).
 
 No account, no token and no key. The sandbox is a live copy with made-up people and made-up requests.
 
