@@ -24,9 +24,9 @@ h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height:1.04; margin:0 0 22px; f
 .lead { color:var(--ink2); font-size:1.15rem; max-width: 50ch; margin:0 0 28px; }
 .cta { display:flex; gap:12px; flex-wrap:wrap; }
 .btn { display:inline-block; padding:12px 20px; background:var(--ink); color:var(--bg); text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
-.sbx { position:relative; display:block; width:max-content; max-width:100%; margin:14px 0 0; padding:10px 14px; border:1px solid var(--rule); border-radius:10px; color:var(--mute); background:var(--paper); font-size:.92rem; cursor:help; }
+.sbx { position:relative; display:none; width:max-content; max-width:100%; margin:14px 0 0; padding:10px 14px; border:1px solid var(--rule); border-radius:10px; color:var(--mute); background:var(--paper); font-size:.92rem; cursor:help; }
 .sbx strong { font-weight:600; }
-.sbx.up { border-color:var(--up); color:var(--up); } .sbx.down { border-color:var(--down); color:var(--down); }
+.sbx.down, .sbx.wake { display:block; } .sbx.down { border-color:var(--down); color:var(--down); }
 .sbx .tip { position:absolute; left:0; top:calc(100% + 8px); z-index:5; width:min(430px, 86vw); padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink2); box-shadow:0 8px 24px rgba(0,0,0,.14); font-size:.85rem; line-height:1.5; opacity:0; visibility:hidden; transform:translateY(-4px); transition:opacity .15s ease, transform .15s ease, visibility .15s; }
 .sbx:hover .tip, .sbx:focus .tip, .sbx:focus-within .tip { opacity:1; visibility:visible; transform:none; }
 .sbx > [data-s="msg"] b { font-weight:600; } .sbx a { color:inherit; } .sbx .tip b { color:var(--ink); font-weight:600; } .sbx .tip i { font-style:normal; color:var(--mute); }
@@ -455,23 +455,27 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
 (function(){
   var notes=document.querySelectorAll('.sbx'); if(!notes.length) return;
   function set(k,t){document.querySelectorAll('[data-s="'+k+'"]').forEach(function(e){e.textContent=t})}
-  var render='', up=null;
+  var render='', state=null, ok=function(){return !render||/All Systems Operational/i.test(render)};
   function paint(){
-    if(up===null) return;
+    if(state===null) return;
     notes.forEach(function(n){
-      n.classList.toggle('up',up); n.classList.toggle('down',!up);
-      n.querySelector('[data-s="head"]').textContent = up ? 'Sandbox online.' : 'Sandbox temporarily down.';
-      var m=n.querySelector('[data-s="msg"]');
-      m.textContent='';
+      n.classList.toggle('down',state==='down'); n.classList.toggle('wake',state==='wake');
+      if(state==='up') return;
+      n.querySelector('[data-s="head"]').textContent = state==='wake' ? 'Sandbox is waking up.' : 'Sandbox temporarily down.';
+      var m=n.querySelector('[data-s="msg"]'); m.textContent='';
+      if(state==='wake'){ m.appendChild(document.createTextNode('The free tier sleeps when idle; the first visit can take up to a minute.')); return; }
       if(render){ m.appendChild(document.createTextNode('Render status: ')); var b=document.createElement('b'); b.textContent=render; m.appendChild(b); m.appendChild(document.createTextNode(' ')); var a=document.createElement('a'); a.href='https://status.render.com/'; a.textContent='status.render.com'; m.appendChild(a); m.appendChild(document.createTextNode('.')); }
-      if(!up) m.appendChild(document.createTextNode(' The walkthrough and the code work as normal.'));
+      m.appendChild(document.createTextNode(' The walkthrough and the code work as normal.'));
     });
   }
-  var img=new Image(), done=false;
-  function finish(ok){ if(done) return; done=true; up=ok; set('box', ok?'online':'not responding'); paint(); }
-  img.onload=function(){finish(true)}; img.onerror=function(){finish(false)};
-  setTimeout(function(){finish(false)},12000);
-  img.src='https://infrapilot-sandbox.onrender.com/console/monitoring-grafana.jpg?t='+Date.now();
+  var done=false;
+  function finish(s){ if(done) return; done=true; state=s; set('box', s==='up'?'online':'not responding'); paint(); }
+  setTimeout(function(){ if(done) return; if(ok()){ state='wake'; set('box','waking up'); paint(); } else finish('down'); },12000);
+  setTimeout(function(){ if(!done) finish('down'); },75000);
+  /* /readyz allows cross-site reads. A reply with a status is the sandbox itself answering; a network error is a
+     down sandbox, or one still on a build from before that header, so only an open Render incident calls it down. */
+  fetch('https://infrapilot-sandbox.onrender.com/readyz',{cache:'no-store'}).then(function(r){ finish(r.ok?'up':'down'); })
+    .catch(function(){ setTimeout(function(){ finish(ok()?'up':'down'); },1500); });
   fetch('https://status.render.com/api/v2/summary.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     var inc=(d.incidents||[])[0];
     render = inc ? inc.name+' ('+inc.status+')' : d.status.description;
