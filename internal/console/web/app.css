@@ -376,7 +376,7 @@ tr[data-row][aria-selected="true"] { outline-offset: -2px; background: color-mix
 @media (max-width: 48rem) { .welcome { padding-top: var(--space-lg); gap: var(--space-lg); } .welcome .intro h1 { font-size: 2rem; } }
 
 /* gloss: a livelier, rounder surface with soft light behind it. Colour comes only from tokens. */
-:root { --glow: radial-gradient(60rem 28rem at 12% -8%, color-mix(in srgb, var(--color-accent) 20%, transparent), transparent 70%), radial-gradient(48rem 24rem at 96% 2%, color-mix(in srgb, var(--color-prod) 14%, transparent), transparent 70%); --grad: linear-gradient(135deg, var(--color-accent), var(--color-prod)); --lift: 0 1px 2px color-mix(in srgb, var(--color-ink) 10%, transparent), 0 18px 44px color-mix(in srgb, var(--color-accent) 12%, transparent); }
+:root { --glow: radial-gradient(60rem 28rem at 12% -8%, color-mix(in srgb, var(--color-accent) 20%, transparent), transparent 70%), radial-gradient(48rem 24rem at 96% 2%, color-mix(in srgb, var(--color-cool) 12%, transparent), transparent 70%); --grad: linear-gradient(135deg, var(--color-accent), var(--color-cool)); --lift: 0 1px 2px color-mix(in srgb, var(--color-ink) 10%, transparent), 0 18px 44px color-mix(in srgb, var(--color-accent) 12%, transparent); }
 body { background-image: var(--glow); background-repeat: no-repeat; background-attachment: fixed; }
 .mark { background: var(--grad); border-radius: 8px; }
 .panel, .card, .signin { border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-paper-2) 94%, transparent); }
