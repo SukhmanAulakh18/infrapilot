@@ -40,6 +40,12 @@ The recording above is that exact path. To do it yourself:
 | 5 | Switch to **Ada** (auditor), open **Audit**, press **Verify chain** | Your own approvals are in the log, and the chain reports intact. |
 | 6 | Switch to **Gia** (a different team) | An empty list. She cannot see team acme's requests. |
 
+### The AI assistant
+
+The console also has an **Assistant**: describe what you need in plain words ("a Redis cache for the orders team, dev, 2 GB") and it drafts a request, which the platform then checks against policy. It can propose and explain, but it **cannot submit or approve anything**; you review the draft on the New request page and submit it yourself. It can also order what to fix first when something has drifted, and write a plain-words summary beside the facts an approver reads.
+
+The assistant is **off** in the public sandbox and in `scripts/sandbox.sh`, which runs with a clean environment, so nobody's model key is spent by visitors. It switches on when the server is given a key, for example in the local Compose stack with your own `ASSISTANT_API_KEY`. You set the key yourself in your shell; it is read by the API only and never stored or logged. Setup, the safety rules and what it can and cannot do are in [docs/ASSISTANT.md](docs/ASSISTANT.md).
+
 Two approvals from the same person do not count twice, and an AI agent can never approve. Those rules are tested in the real stack: run `scripts/walkthrough.sh` for a terminal version of the same story, with a forged token refused, an agent refused, two people for production, Kafka and Elasticsearch created for real, and the audit chain verified. Its latest output is on the [project page](https://sukhmanaulakh18.github.io/infrapilot/#watch).
 
 ## At a glance
