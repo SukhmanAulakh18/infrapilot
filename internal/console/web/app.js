@@ -646,7 +646,7 @@
     return b;
   }
 
-  // ---------- assistant: Claude turns plain words into a proposal; a person reviews and submits ----------
+  // ---------- assistant: a model turns plain words into a proposal; a person reviews and submits ----------
   function viewAssistant() {
     const thread = h('div', { class: 'thread', 'aria-live': 'polite', 'aria-label': 'Conversation' });
     const box = h('textarea', { id: 'a-in', class: 'ask', rows: '3', maxlength: '4000', placeholder: 'For example: a Kafka topic for order events, about 2 MB a second, kept a week.' });
@@ -678,7 +678,7 @@
     send.addEventListener('click', ask);
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); } });
     clear($('main')).append(
-      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Assistant' }), h('p', { class: 'sub', text: 'Describe what you need. Claude drafts a request and checks it against the real policy, quota and capacity. It cannot submit or approve anything: you review the draft, submit it, and people approve it.' }))),
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Assistant' }), h('p', { class: 'sub', text: 'Describe what you need. The assistant drafts a request and checks it against the real policy, quota and capacity. It cannot submit or approve anything: you review the draft, submit it, and people approve it.' }))),
       h('section', { class: 'panel' }, h('div', { class: 'pad stack' }, thread, h('div', {}, h('label', { for: 'a-in', text: 'What do you need?' }), box, h('p', { class: 'help', text: 'Your questions and your team’s request names are sent to Anthropic’s API to answer. Ctrl or Cmd + Enter sends.' })),
         h('div', { class: 'actions' }, send, again), status)));
     draw();
