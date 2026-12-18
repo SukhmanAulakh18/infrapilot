@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 860" role="img" aria-labelledby="t d"><title id="t">Security model</title><desc id="d">Eight threats, the control that stops each, and the test that proves it.</desc>
+<style>
+:root{--bg:#fbfaf7;--card:#ffffff;--line:#d9d6cf;--ink:#1c1b19;--mute:#6b6962;--acc:#2f5d8a;--accbg:#e6eef6;--ok:#2f7a5a;--okbg:#e4f1ea;--bad:#a8321f;--badbg:#f7e7e3;--warn:#8a6414;--warnbg:#f6eedb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#151517;--line:#2b2b2f;--ink:#f1efe9;--mute:#9a978f;--acc:#8db3e0;--accbg:#1a2736;--ok:#7fc4ad;--okbg:#14261f;--bad:#f0836f;--badbg:#2b1713;--warn:#d9b45c;--warnbg:#2a2210}}
+text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line);stroke-width:1.2}.acc{fill:var(--accbg);stroke:var(--acc);stroke-width:1.2}.ok{fill:var(--okbg);stroke:var(--ok);stroke-width:1.2}.bad{fill:var(--badbg);stroke:var(--bad);stroke-width:1.2}.warn{fill:var(--warnbg);stroke:var(--warn);stroke-width:1.2}
+.dash{fill:none;stroke:var(--mute);stroke-width:1.2;stroke-dasharray:6 5}.ln{stroke:var(--acc);stroke-width:1.8;fill:none}.lnm{stroke:var(--mute);stroke-width:1.4;fill:none}
+.h{font-size:17px;font-weight:650}.t{font-size:14px}.s{font-size:12.5px;fill:var(--mute)}.b{font-weight:650}.c{text-anchor:middle}.n{font-size:13px;font-weight:700;fill:#fff}.dot{fill:var(--acc)}.lab{font-size:12px;fill:var(--mute)}.ac{fill:var(--acc)}.okt{fill:var(--ok)}.badt{fill:var(--bad)}
+</style><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<rect class="bg" width="1100" height="860" rx="18"/>
+<text x="54" y="44" class="h" >Threat</text>
+<text x="404" y="44" class="h" >Control in the code</text>
+<text x="834" y="44" class="h" >Proof in the repository</text>
+<rect class="bad" x="40" y="62" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="62" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="62" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 100L390 100" marker-end="url(#a)"/>
+<path class="ln" d="M800 100L820 100" marker-end="url(#a)"/>
+<text x="56" y="90" class="t b" >An AI agent approves its own request</text>
+<text x="406" y="90" class="t" >No approve tool exists. RBAC refuses agent tokens</text>
+<text x="406" y="109" class="t" >for approve and apply, whatever roles they claim.</text>
+<text x="836" y="90" class="t" >RBAC matrix, invariant</text>
+<text x="836" y="109" class="t" >fuzzer</text>
+<rect class="bad" x="40" y="150" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="150" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="150" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 188L390 188" marker-end="url(#a)"/>
+<path class="ln" d="M800 188L820 188" marker-end="url(#a)"/>
+<text x="56" y="178" class="t b" >The requester approves a production</text>
+<text x="56" y="197" class="t b" >change</text>
+<text x="406" y="178" class="t" >Two different humans, never the requester, counted</text>
+<text x="406" y="197" class="t" >under a row lock.</text>
+<text x="836" y="178" class="t" >30 concurrent approvers:</text>
+<text x="836" y="197" class="t" >one winner</text>
+<rect class="bad" x="40" y="238" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="238" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="238" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 276L390 276" marker-end="url(#a)"/>
+<path class="ln" d="M800 276L820 276" marker-end="url(#a)"/>
+<text x="56" y="266" class="t b" >One team reads or changes another</text>
+<text x="56" y="285" class="t b" >team's resources</text>
+<text x="406" y="266" class="t" >Cross-tenant access answers "not found", not</text>
+<text x="406" y="285" class="t" >"forbidden". Tier is read server-side.</text>
+<text x="836" y="266" class="t" >Isolation fuzzer, RBAC</text>
+<text x="836" y="285" class="t" >matrix</text>
+<rect class="bad" x="40" y="326" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="326" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="326" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 364L390 364" marker-end="url(#a)"/>
+<path class="ln" d="M800 364L820 364" marker-end="url(#a)"/>
+<text x="56" y="354" class="t b" >Text in a request tries to steer an</text>
+<text x="56" y="373" class="t b" >agent</text>
+<text x="406" y="354" class="t" >User text is sanitized, truncated and flagged</text>
+<text x="406" y="373" class="t" >before an agent sees it. Decisions never read it.</text>
+<text x="836" y="354" class="t" >Prompt-injection test</text>
+<rect class="bad" x="40" y="414" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="414" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="414" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 452L390 452" marker-end="url(#a)"/>
+<path class="ln" d="M800 452L820 452" marker-end="url(#a)"/>
+<text x="56" y="442" class="t b" >Someone edits the audit log afterwards</text>
+<text x="406" y="442" class="t" >Append-only trigger plus a SHA-256 hash chain,</text>
+<text x="406" y="461" class="t" >re-verified every five minutes with an alert.</text>
+<text x="836" y="442" class="t" >Tamper test with the</text>
+<text x="836" y="461" class="t" >trigger disabled</text>
+<rect class="bad" x="40" y="502" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="502" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="502" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 540L390 540" marker-end="url(#a)"/>
+<path class="ln" d="M800 540L820 540" marker-end="url(#a)"/>
+<text x="56" y="530" class="t b" >Two API replicas overbook shared</text>
+<text x="56" y="549" class="t b" >capacity</text>
+<text x="406" y="530" class="t" >Check-and-reserve is atomic across replicas with a</text>
+<text x="406" y="549" class="t" >Postgres advisory lock.</text>
+<text x="836" y="530" class="t" >Two-replica test:</text>
+<text x="836" y="549" class="t" >overbooked 3 of 3 without</text>
+<text x="836" y="568" class="t" >it</text>
+<rect class="bad" x="40" y="590" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="590" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="590" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 628L390 628" marker-end="url(#a)"/>
+<path class="ln" d="M800 628L820 628" marker-end="url(#a)"/>
+<text x="56" y="618" class="t b" >A stale leader applies old work</text>
+<text x="406" y="618" class="t" >The lock issues increasing fence tokens. Backends</text>
+<text x="406" y="637" class="t" >reject any lower token.</text>
+<text x="836" y="618" class="t" >Redis, lock and reconciler</text>
+<text x="836" y="637" class="t" >tests</text>
+<rect class="bad" x="40" y="678" width="330" height="76" rx="12"/>
+<rect class="card" x="390" y="678" width="410" height="76" rx="12"/>
+<rect class="ok" x="820" y="678" width="240" height="76" rx="12"/>
+<path class="ln" d="M370 716L390 716" marker-end="url(#a)"/>
+<path class="ln" d="M800 716L820 716" marker-end="url(#a)"/>
+<text x="56" y="706" class="t b" >A token leaks or is forged</text>
+<text x="406" y="706" class="t" >24 hour limit, key ids, public-key mode so the</text>
+<text x="406" y="725" class="t" >server cannot mint tokens, revocation shared by</text>
+<text x="406" y="744" class="t" >every replica.</text>
+<text x="836" y="706" class="t" >Auth tests, live key</text>
+<text x="836" y="725" class="t" >rotation</text>
+<rect class="acc" x="40" y="772" width="1020" height="64" rx="12"/>
+<text x="60" y="798" class="t b" >Also in the deployment itself</text>
+<text x="60" y="820" class="t" >Restricted Pod Security, read-only root filesystem, dropped capabilities, no service-account token, default-deny network policy. Each is a test.</text>
+</svg>

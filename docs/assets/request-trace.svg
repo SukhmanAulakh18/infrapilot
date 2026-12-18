@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 950" role="img" aria-labelledby="t d"><title id="t">Tracing one request</title><desc id="d">Ten numbered steps from a plan, through checks and two human approvals, to a fenced apply, drift detection and a hash-chained audit.</desc>
+<style>
+:root{--bg:#fbfaf7;--card:#ffffff;--line:#d9d6cf;--ink:#1c1b19;--mute:#6b6962;--acc:#2f5d8a;--accbg:#e6eef6;--ok:#2f7a5a;--okbg:#e4f1ea;--bad:#a8321f;--badbg:#f7e7e3;--warn:#8a6414;--warnbg:#f6eedb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#151517;--line:#2b2b2f;--ink:#f1efe9;--mute:#9a978f;--acc:#8db3e0;--accbg:#1a2736;--ok:#7fc4ad;--okbg:#14261f;--bad:#f0836f;--badbg:#2b1713;--warn:#d9b45c;--warnbg:#2a2210}}
+text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line);stroke-width:1.2}.acc{fill:var(--accbg);stroke:var(--acc);stroke-width:1.2}.ok{fill:var(--okbg);stroke:var(--ok);stroke-width:1.2}.bad{fill:var(--badbg);stroke:var(--bad);stroke-width:1.2}.warn{fill:var(--warnbg);stroke:var(--warn);stroke-width:1.2}
+.dash{fill:none;stroke:var(--mute);stroke-width:1.2;stroke-dasharray:6 5}.ln{stroke:var(--acc);stroke-width:1.8;fill:none}.lnm{stroke:var(--mute);stroke-width:1.4;fill:none}
+.h{font-size:17px;font-weight:650}.t{font-size:14px}.s{font-size:12.5px;fill:var(--mute)}.b{font-weight:650}.c{text-anchor:middle}.n{font-size:13px;font-weight:700;fill:#fff}.dot{fill:var(--acc)}.lab{font-size:12px;fill:var(--mute)}.ac{fill:var(--acc)}.okt{fill:var(--ok)}.badt{fill:var(--bad)}
+</style><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<rect class="bg" width="1180" height="950" rx="18"/>
+<rect class="acc" x="38" y="24" width="104" height="52" rx="10"/>
+<text x="90" y="46" class="t b c" >Developer</text>
+<text x="90" y="64" class="t b c" >or agent</text>
+<path class="dash" d="M90 80V920"/>
+<rect class="acc" x="158" y="24" width="104" height="52" rx="10"/>
+<text x="210" y="46" class="t b c" >InfraPilot</text>
+<text x="210" y="64" class="t b c" >API</text>
+<path class="dash" d="M210 80V920"/>
+<rect class="acc" x="278" y="24" width="104" height="52" rx="10"/>
+<text x="330" y="46" class="t b c" >Postgres</text>
+<text x="330" y="64" class="t b c" >(audit)</text>
+<path class="dash" d="M330 80V920"/>
+<rect class="acc" x="398" y="24" width="104" height="52" rx="10"/>
+<text x="450" y="46" class="t b c" >Approvers</text>
+<text x="450" y="64" class="t b c" >(people)</text>
+<path class="dash" d="M450 80V920"/>
+<rect class="acc" x="518" y="24" width="104" height="52" rx="10"/>
+<text x="570" y="46" class="t b c" >Reconciler</text>
+<text x="570" y="64" class="t b c" >(leader)</text>
+<path class="dash" d="M570 80V920"/>
+<rect class="acc" x="638" y="24" width="104" height="52" rx="10"/>
+<text x="690" y="46" class="t b c" >Platform</text>
+<text x="690" y="64" class="t b c" >(target)</text>
+<path class="dash" d="M690 80V920"/>
+<path class="ln" d="M103 124L204 124" marker-end="url(#a)"/>
+<circle class="dot" cx="90" cy="124" r="11"/><text x="90" y="128.5" class="n c">1</text>
+<rect class="bg" x="120.0" y="98" width="60" height="18" rx="5"/>
+<text x="150.0" y="112" class="lab c" >plan</text>
+<text x="790" y="118" class="t b" >Plan.</text>
+<text x="790" y="137" class="s" >A dry run: policy, quota, cost and the exact fix</text>
+<text x="790" y="153" class="s" >for any refusal. Nothing is stored.</text>
+<circle class="dot" cx="768" cy="124" r="11"/><text x="768" y="128.5" class="n c">1</text>
+<rect class="card" x="166" y="183" width="88" height="32" rx="8"/>
+<text x="210" y="204" class="lab c" >checks</text>
+<circle class="dot" cx="166" cy="199" r="11"/><text x="166" y="203.5" class="n c">2</text>
+<text x="790" y="193" class="t b" >Check.</text>
+<text x="790" y="212" class="s" >Authenticate, authorize, policy, quota, capacity,</text>
+<text x="790" y="228" class="s" >fair share, cost. Same code on every path.</text>
+<circle class="dot" cx="768" cy="199" r="11"/><text x="768" y="203.5" class="n c">2</text>
+<path class="ln" d="M103 274L204 274" marker-end="url(#a)"/>
+<circle class="dot" cx="90" cy="274" r="11"/><text x="90" y="278.5" class="n c">3</text>
+<rect class="bg" x="120.0" y="248" width="60" height="18" rx="5"/>
+<text x="150.0" y="262" class="lab c" >submit</text>
+<text x="790" y="268" class="t b" >Submit.</text>
+<text x="790" y="287" class="s" >Same checks again, then the request is stored. The</text>
+<text x="790" y="303" class="s" >tier comes from the tenant record, never from the</text>
+<text x="790" y="319" class="s" >caller.</text>
+<circle class="dot" cx="768" cy="274" r="11"/><text x="768" y="278.5" class="n c">3</text>
+<path class="ln" d="M223 349L324 349" marker-end="url(#a)"/>
+<circle class="dot" cx="210" cy="349" r="11"/><text x="210" y="353.5" class="n c">4</text>
+<rect class="bg" x="240.0" y="323" width="60" height="18" rx="5"/>
+<text x="270.0" y="337" class="lab c" >1 tx</text>
+<text x="790" y="343" class="t b" >Record.</text>
+<text x="790" y="362" class="s" >The request and its audit entry are written in one</text>
+<text x="790" y="378" class="s" >transaction. If the audit write fails, nothing is</text>
+<text x="790" y="394" class="s" >saved.</text>
+<circle class="dot" cx="768" cy="349" r="11"/><text x="768" y="353.5" class="n c">4</text>
+<path class="ln" d="M437 424L216 424" marker-end="url(#a)"/>
+<circle class="dot" cx="450" cy="424" r="11"/><text x="450" y="428.5" class="n c">5</text>
+<rect class="bg" x="300.0" y="398" width="60" height="18" rx="5"/>
+<text x="330.0" y="412" class="lab c" >approve</text>
+<text x="790" y="418" class="t b" >Approve.</text>
+<text x="790" y="437" class="s" >Humans only, never the requester. Agent tokens are</text>
+<text x="790" y="453" class="s" >refused (403) whatever roles they claim.</text>
+<circle class="dot" cx="768" cy="424" r="11"/><text x="768" y="428.5" class="n c">5</text>
+<path class="ln" d="M223 499L324 499" marker-end="url(#a)"/>
+<circle class="dot" cx="210" cy="499" r="11"/><text x="210" y="503.5" class="n c">6</text>
+<rect class="bg" x="240.0" y="473" width="60" height="18" rx="5"/>
+<text x="270.0" y="487" class="lab c" >lock</text>
+<text x="790" y="493" class="t b" >Count.</text>
+<text x="790" y="512" class="s" >Approvals are counted under a row lock: one in</text>
+<text x="790" y="528" class="s" >dev, two different people in prod. The audit entry</text>
+<text x="790" y="544" class="s" >commits with it.</text>
+<circle class="dot" cx="768" cy="499" r="11"/><text x="768" y="503.5" class="n c">6</text>
+<path class="ln" d="M557 574L336 574" marker-end="url(#a)"/>
+<circle class="dot" cx="570" cy="574" r="11"/><text x="570" y="578.5" class="n c">7</text>
+<rect class="bg" x="420.0" y="548" width="60" height="18" rx="5"/>
+<text x="450.0" y="562" class="lab c" >poll</text>
+<text x="790" y="568" class="t b" >Pick up.</text>
+<text x="790" y="587" class="s" >The leader reads what is approved. Only one leader</text>
+<text x="790" y="603" class="s" >runs, and each apply carries an increasing fence</text>
+<text x="790" y="619" class="s" >token.</text>
+<circle class="dot" cx="768" cy="574" r="11"/><text x="768" y="578.5" class="n c">7</text>
+<path class="ln" d="M583 649L684 649" marker-end="url(#a)"/>
+<circle class="dot" cx="570" cy="649" r="11"/><text x="570" y="653.5" class="n c">8</text>
+<rect class="bg" x="600.0" y="623" width="60" height="18" rx="5"/>
+<text x="630.0" y="637" class="lab c" >apply</text>
+<text x="790" y="643" class="t b" >Apply.</text>
+<text x="790" y="662" class="s" >It asks the platform what exists, then creates it.</text>
+<text x="790" y="678" class="s" >Idempotent, fenced, and policy is re-checked</text>
+<text x="790" y="694" class="s" >first.</text>
+<circle class="dot" cx="768" cy="649" r="11"/><text x="768" y="653.5" class="n c">8</text>
+<path class="ln" d="M557 724L336 724" marker-end="url(#a)"/>
+<circle class="dot" cx="570" cy="724" r="11"/><text x="570" y="728.5" class="n c">9</text>
+<rect class="bg" x="420.0" y="698" width="60" height="18" rx="5"/>
+<text x="450.0" y="712" class="lab c" >owns</text>
+<text x="790" y="718" class="t b" >Remember.</text>
+<text x="790" y="737" class="s" >Ownership and outcome are recorded with an audit</text>
+<text x="790" y="753" class="s" >entry, so later runs know what InfraPilot created.</text>
+<circle class="dot" cx="768" cy="724" r="11"/><text x="768" y="728.5" class="n c">9</text>
+<path class="ln" d="M583 799L684 799" marker-end="url(#a)"/>
+<circle class="dot" cx="570" cy="799" r="11"/><text x="570" y="803.5" class="n c">10</text>
+<rect class="bg" x="600.0" y="773" width="60" height="18" rx="5"/>
+<text x="630.0" y="787" class="lab c" >compare</text>
+<text x="790" y="793" class="t b" >Watch.</text>
+<text x="790" y="812" class="s" >Hand edits are reported as drift, with an audit</text>
+<text x="790" y="828" class="s" >entry. They are never silently undone; a repair</text>
+<text x="790" y="844" class="s" >needs approval.</text>
+<circle class="dot" cx="768" cy="799" r="11"/><text x="768" y="803.5" class="n c">10</text>
+<text x="790" y="866" class="s" style="font-style:italic">Every numbered write is one more link in the audit chain.</text>
+<rect class="ok" x="40" y="912" width="1100" height="28" rx="8"/>
+<text x="590" y="931" class="t c" >Anyone can later re-verify the whole chain from the console or the API. A single changed entry breaks every hash after it.</text>
+</svg>

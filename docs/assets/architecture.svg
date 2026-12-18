@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" role="img" aria-labelledby="t d"><title id="t">InfraPilot architecture</title><desc id="d">Callers reach an API that decides and records in Postgres. One fenced reconciler, the only part with platform credentials, applies approved work to Kafka, Elasticsearch, Redis and Kubernetes.</desc>
+<style>
+:root{--bg:#fbfaf7;--card:#ffffff;--line:#d9d6cf;--ink:#1c1b19;--mute:#6b6962;--acc:#2f5d8a;--accbg:#e6eef6;--ok:#2f7a5a;--okbg:#e4f1ea;--bad:#a8321f;--badbg:#f7e7e3;--warn:#8a6414;--warnbg:#f6eedb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0c;--card:#151517;--line:#2b2b2f;--ink:#f1efe9;--mute:#9a978f;--acc:#8db3e0;--accbg:#1a2736;--ok:#7fc4ad;--okbg:#14261f;--bad:#f0836f;--badbg:#2b1713;--warn:#d9b45c;--warnbg:#2a2210}}
+text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;fill:var(--ink)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line);stroke-width:1.2}.acc{fill:var(--accbg);stroke:var(--acc);stroke-width:1.2}.ok{fill:var(--okbg);stroke:var(--ok);stroke-width:1.2}.bad{fill:var(--badbg);stroke:var(--bad);stroke-width:1.2}.warn{fill:var(--warnbg);stroke:var(--warn);stroke-width:1.2}
+.dash{fill:none;stroke:var(--mute);stroke-width:1.2;stroke-dasharray:6 5}.ln{stroke:var(--acc);stroke-width:1.8;fill:none}.lnm{stroke:var(--mute);stroke-width:1.4;fill:none}
+.h{font-size:17px;font-weight:650}.t{font-size:14px}.s{font-size:12.5px;fill:var(--mute)}.b{font-weight:650}.c{text-anchor:middle}.n{font-size:13px;font-weight:700;fill:#fff}.dot{fill:var(--acc)}.lab{font-size:12px;fill:var(--mute)}.ac{fill:var(--acc)}.okt{fill:var(--ok)}.badt{fill:var(--bad)}
+</style><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<rect class="bg" width="1100" height="760" rx="18"/>
+<text x="40" y="44" class="h" >1  Who asks</text>
+<rect class="card" x="40" y="60" width="325" height="64" rx="12"/>
+<text x="58" y="88" class="t b" >Web console</text>
+<text x="58" y="108" class="s" >people, with a signed token</text>
+<rect class="card" x="385" y="60" width="325" height="64" rx="12"/>
+<text x="403" y="88" class="t b" >REST client</text>
+<text x="403" y="108" class="s" >scripts and CI</text>
+<rect class="acc" x="730" y="60" width="325" height="64" rx="12"/>
+<text x="748" y="88" class="t b" >AI agent over MCP</text>
+<text x="748" y="108" class="s" >can look up and propose, never approve</text>
+<path class="lnm" d="M202 124L202 168" marker-end="url(#am)"/>
+<path class="lnm" d="M547 124L547 168" marker-end="url(#am)"/>
+<path class="lnm" d="M892 124L892 168" marker-end="url(#am)"/>
+<text x="40" y="158" class="t" ></text>
+<rect class="card" x="40" y="172" width="1020" height="214" rx="16"/>
+<text x="60" y="200" class="h" >2  InfraPilot API: decides and records. It holds no platform credentials.</text>
+<rect class="card" x="60" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="82" cy="246" r="11"/><text x="82" y="250.5" class="n c">1</text>
+<text x="100" y="251" class="t b" >Authenticate</text>
+<text x="74" y="282" class="s" >signed token,</text>
+<text x="74" y="300" class="s" >24h at most</text>
+<path class="ln" d="M212 280L226 280" marker-end="url(#a)"/>
+<rect class="card" x="226" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="248" cy="246" r="11"/><text x="248" y="250.5" class="n c">2</text>
+<text x="266" y="251" class="t b" >Authorize</text>
+<text x="240" y="282" class="s" >roles and</text>
+<text x="240" y="300" class="s" >tenant isolation</text>
+<path class="ln" d="M378 280L392 280" marker-end="url(#a)"/>
+<rect class="card" x="392" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="414" cy="246" r="11"/><text x="414" y="250.5" class="n c">3</text>
+<text x="432" y="251" class="t b" >Policy</text>
+<text x="406" y="282" class="s" >naming, size,</text>
+<text x="406" y="300" class="s" >safety rules</text>
+<path class="ln" d="M544 280L558 280" marker-end="url(#a)"/>
+<rect class="card" x="558" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="580" cy="246" r="11"/><text x="580" y="250.5" class="n c">4</text>
+<text x="598" y="251" class="t b" >Quota and cost</text>
+<text x="572" y="282" class="s" >capacity, fair share,</text>
+<text x="572" y="300" class="s" >price up front</text>
+<path class="ln" d="M710 280L724 280" marker-end="url(#a)"/>
+<rect class="card" x="724" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="746" cy="246" r="11"/><text x="746" y="250.5" class="n c">5</text>
+<text x="764" y="251" class="t b" >Approvals</text>
+<text x="738" y="282" class="s" >1 human in dev,</text>
+<text x="738" y="300" class="s" >2 different in prod</text>
+<path class="ln" d="M876 280L890 280" marker-end="url(#a)"/>
+<rect class="ok" x="890" y="222" width="152" height="116" rx="10"/>
+<circle class="dot" cx="912" cy="246" r="11"/><text x="912" y="250.5" class="n c">6</text>
+<text x="930" y="251" class="t b" >Audit</text>
+<text x="904" y="282" class="s" >hash-chained,</text>
+<text x="904" y="300" class="s" >same transaction</text>
+<text x="60" y="366" class="s" >Every allow and deny is recorded, including reads of the audit log. Every refusal carries the fix.</text>
+<path class="ln" d="M300 386L300 430" marker-end="url(#a)"/>
+<path class="lnm" d="M800 386L800 430" marker-end="url(#am)"/>
+<rect class="card" x="40" y="430" width="520" height="118" rx="14"/>
+<text x="60" y="458" class="h" >3  Postgres: the source of truth</text>
+<text x="60" y="486" class="t" >requests, approvals under a row lock</text>
+<text x="60" y="506" class="t" >append-only audit with a SHA-256 hash chain</text>
+<text x="60" y="526" class="t" >resource ownership: what InfraPilot created</text>
+<rect class="card" x="580" y="430" width="480" height="118" rx="14"/>
+<text x="600" y="458" class="h" >Redis: speed and coordination only</text>
+<text x="600" y="486" class="t" >per-person rate limit (fails closed)</text>
+<text x="600" y="506" class="t" >leader lock and fencing counter</text>
+<text x="600" y="526" class="t" >nothing here is the record of truth</text>
+<path class="ln" d="M300 548L300 590" marker-end="url(#a)"/>
+<path class="dash" d="M40 578H1060"/>
+<text x="1060" y="570" class="lab" text-anchor="end">Trust boundary: only what is below holds platform credentials</text>
+<rect class="card" x="40" y="596" width="1020" height="92" rx="16"/>
+<text x="60" y="624" class="h" >4  Reconciler: one elected leader, fenced, idempotent. Applies only what people approved.</text>
+<text x="60" y="654" class="t" >asks the platform first</text>
+<text x="315" y="654" class="t" >records ownership</text>
+<text x="570" y="654" class="t" >reports drift, never undoes it</text>
+<text x="825" y="654" class="t" >repairs and retires on approval</text>
+<text x="60" y="676" class="s" ></text>
+<path class="ln" d="M150 688L150 720" marker-end="url(#a)"/>
+<path class="ln" d="M405 688L405 720" marker-end="url(#a)"/>
+<path class="ln" d="M660 688L660 720" marker-end="url(#a)"/>
+<path class="ln" d="M915 688L915 720" marker-end="url(#a)"/>
+<rect class="warn" x="40" y="720" width="235" height="30" rx="8"/>
+<text x="157" y="740" class="t c" >Kafka  ·  topics</text>
+<rect class="warn" x="295" y="720" width="235" height="30" rx="8"/>
+<text x="412" y="740" class="t c" >Elasticsearch  ·  index templates</text>
+<rect class="warn" x="550" y="720" width="235" height="30" rx="8"/>
+<text x="667" y="740" class="t c" >Redis  ·  namespaces, users</text>
+<rect class="warn" x="805" y="720" width="235" height="30" rx="8"/>
+<text x="922" y="740" class="t c" >Kubernetes  ·  namespaces, quotas</text>
+</svg>

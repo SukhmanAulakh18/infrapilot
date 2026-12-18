@@ -58,6 +58,24 @@ In the hosted sandbox the assistant is on only when its owner has added a model 
 
 Two approvals from the same person do not count twice, and an AI agent can never approve. Those rules are tested in the real stack: run `scripts/walkthrough.sh` for a terminal version of the same story, with a forged token refused, an agent refused, two people for production, Kafka and Elasticsearch created for real, and the audit chain verified. Its latest output is on the [project page](https://sukhmanaulakh18.github.io/infrapilot/#watch).
 
+## How it is built
+
+One page, three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
+
+### The system
+
+<p align="center"><img src="docs/assets/architecture.svg" alt="Architecture: callers reach an API that decides and records in Postgres; one fenced reconciler, the only part holding platform credentials, applies approved work to Kafka, Elasticsearch, Redis and Kubernetes" width="900"></p>
+
+### One request, traced
+
+<p align="center"><img src="docs/assets/request-trace.svg" alt="Ten numbered steps: plan, check, submit, record, approve, count, pick up, apply, remember and watch for drift, across the developer, API, Postgres, approvers, reconciler and platform" width="900"></p>
+
+### Security: threat, control, proof
+
+<p align="center"><img src="docs/assets/security.svg" alt="Eight threats, the control in the code that stops each and the test that proves it" width="900"></p>
+
+The full model, including what is not defended, is in [SECURITY.md](SECURITY.md). The same flow as text that GitHub renders is under [How it works](#how-it-works) and [Architecture](#architecture).
+
 ## At a glance
 
 | If you are... | Read this | The short version |
@@ -80,7 +98,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [how it is built](#how-it-is-built) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 

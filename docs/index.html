@@ -159,6 +159,7 @@ nav .right { display:flex; align-items:center; }
 @keyframes t1 { 0%,45% { opacity:1; } 55%,92% { opacity:0; } 100% { opacity:1; } } @keyframes t2 { 0%,45% { opacity:0; } 55%,92% { opacity:1; } 100% { opacity:0; } }
 @keyframes flipa { 0%,45% { background:var(--soft); color:var(--ink2); } 55%,92% { background:#c9402f; color:#fff; border-color:#c9402f; } 100% { background:var(--soft); color:var(--ink2); } }
 @media (max-width:1000px){ .ctl-grid{grid-template-columns:repeat(2,minmax(0,1fr));} } @media (max-width:560px){ .ctl-grid{grid-template-columns:minmax(0,1fr);} }
+.fig { margin:22px 0 0; } .fig img { width:100%; height:auto; display:block; border-radius:18px; border:1px solid var(--rule); }
 .review-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin-top:22px; }
 .review-grid a { display:grid; gap:6px; padding:20px 22px; border:1px solid var(--rule); border-radius:16px; background:var(--paper); color:var(--ink); text-decoration:none; transition:border-color .2s; }
 .review-grid a:hover { border-color:var(--ink2); }
@@ -171,7 +172,7 @@ p.cmd a { color:var(--ink); }
 </head>
 <body>
 <div class="wrap">
-<nav><div class="brand"><i></i>InfraPilot</div><div class="right"><button class="theme" id="theme" type="button" aria-pressed="false">Dark mode</button><a class="pill" href="#live">Sandbox</a><a class="pill" href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></div></nav>
+<nav><div class="brand"><i></i>InfraPilot</div><div class="right"><button class="theme" id="theme" type="button" aria-pressed="false">Dark mode</button><a class="pill" href="#live">Sandbox</a><a class="pill" href="#built">Architecture</a><a class="pill" href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></div></nav>
 
 <header class="hero">
   <div class="marks" aria-hidden="true">
@@ -200,6 +201,14 @@ p.cmd a { color:var(--ink); }
     <li><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><div><strong>Drift you can see</strong>Reported, never silently undone.</div></li>
     <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 12h6M12 9v6"/></svg><div><strong>Cost and quota up front</strong>Know the price before anyone approves.</div></li>
   </ul>
+</section>
+
+<section id="built">
+  <h2>How it is built</h2>
+  <p class="sub">The parts, one request traced hop by hop, and each threat with the control and the test that covers it.</p>
+  <figure class="fig"><img src="assets/architecture.svg" alt="Architecture: callers, an API that decides and records, Postgres, one fenced reconciler, and four platforms"></figure>
+  <figure class="fig"><img src="assets/request-trace.svg" alt="One request traced in ten numbered steps"></figure>
+  <figure class="fig"><img src="assets/security.svg" alt="Eight threats, the control that stops each and the proof"></figure>
 </section>
 
 <section class="review">
