@@ -62,7 +62,7 @@ Two approvals from the same person do not count twice, and an AI agent can never
 
 **[Open the animated walkthrough](https://sukhmanaulakh18.github.io/infrapilot/built.html)**: the whole system, the layers, one request traced hop by hop and an agent refused, with light and dark themes. Or read it as three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
 
-<p align="center"><a href="https://sukhmanaulakh18.github.io/infrapilot/built.html"><img src="docs/assets/built-walkthrough.gif" alt="The animated walkthrough: the whole system, one request traced hop by hop, and an agent refused when it tries to approve" width="900"></a></p>
+<p align="center"><a href="https://sukhmanaulakh18.github.io/infrapilot/built.html"><img src="docs/assets/built-system.png" alt="The animated walkthrough, first scene: callers, the control plane, the reconciler behind a trust boundary, and Kafka, Elasticsearch, Redis and Kubernetes, with the step list beside it" width="900"></a></p>
 
 ### The system
 
