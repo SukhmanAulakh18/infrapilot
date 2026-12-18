@@ -295,6 +295,18 @@ func TestQuotaEndpointShowsTheTeamsOwnUsage(t *testing.T) {
 	}
 }
 
+func TestReadyzCanBeReadFromAnotherSite(t *testing.T) {
+	e := newEnv(t, nil)
+	resp, err := http.Get(e.srv.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("the project page reads /readyz from another origin; Access-Control-Allow-Origin = %q", got)
+	}
+}
+
 func TestReadyzAndOpsEndpoint(t *testing.T) {
 	e := newEnv(t, nil)
 	if c, _ := e.raw("GET", "/readyz", ""); c != 200 {

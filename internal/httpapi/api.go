@@ -51,6 +51,9 @@ func NewFull(svc *service.Service, v *auth.Verifier, rl ratelimit.Limiter, rev *
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		// Public and carries no data, so any site may read it: the project page uses
+		// it to show whether the hosted sandbox is up.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := a.svc.Ready(ctx); err != nil {
