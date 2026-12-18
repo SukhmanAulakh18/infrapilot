@@ -1,0 +1,22 @@
+# A public, throwaway sandbox on Render's free plan: the signed API image in demo mode.
+# It has made-up people, sample data held in memory, and no reconciler, so it stops at "approved".
+# Nothing here is a real credential: the signing keys are made fresh each time it starts.
+# Free web services sleep when idle (the first visit takes about a minute) and restart now and then.
+# Setup: docs/SHOWCASE.md, "Host the sandbox on Render".
+services:
+  - type: web
+    name: infrapilot-sandbox
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/sukhmanaulakh18/infrapilot@sha256:f10889836b65ad2e51e781ada76810ebf6bbce73b91fe0edb688b97cab5bc44a
+    healthCheckPath: /readyz
+    envVars:
+      - key: DEMO_MODE
+        value: "1"
+      - key: DEMO_MAX_AGE
+        value: 6h
+      - key: PORT
+        value: "10000"
+      - key: LISTEN_ADDR
+        value: 0.0.0.0:10000

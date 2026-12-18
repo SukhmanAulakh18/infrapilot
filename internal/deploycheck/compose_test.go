@@ -43,6 +43,17 @@ func TestComposeServicesAreHardenedAndBoundToThisMachineByDefault(t *testing.T) 
 
 // The Render sandbox runs the same signed API image as everything else.
 func TestRenderSandboxRunsTheReleasedAPIImage(t *testing.T) {
+	root, err := os.ReadFile("../../render.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blueprint, err := os.ReadFile("../../deploy/render/render.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(root) != string(blueprint) {
+		t.Fatal("render.yaml at the repository root (used by the Deploy to Render button) differs from deploy/render/render.yaml")
+	}
 	render := images(t, "../../deploy/render/render.yaml")
 	k8s := images(t, "../../deploy/k8s/deployment.yaml")
 	if len(render) != 1 || len(k8s) != 1 || render[0] != k8s[0] {

@@ -36,7 +36,7 @@ git push origin v0.2.0
 ```
 
 Read both digests from each job's summary and put them in `deploy/k8s/deployment.yaml` and
-`deploy/k8s/reconciler-deployment.yaml`, the same two digests in `deploy/compose/compose.yaml`, and the API digest in `deploy/render/render.yaml` (`image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:...`). A
+`deploy/k8s/reconciler-deployment.yaml`, the same two digests in `deploy/compose/compose.yaml`, and the API digest in `deploy/render/render.yaml` (then copy that file to `render.yaml` at the repository root; a test fails if they differ) (`image: ghcr.io/sukhmanaulakh18/infrapilot@sha256:...`). A
 test fails if a manifest references a tag instead of a digest. Release the code first and pin the
 manifests afterwards: a manifest must never describe behaviour (a probe, a variable) that the image
 it pins does not have yet.
