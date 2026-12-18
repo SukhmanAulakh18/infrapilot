@@ -374,3 +374,30 @@ tr[data-row][aria-selected="true"] { outline-offset: -2px; background: color-mix
 .turn { border-radius: 12px; }
 
 @media (max-width: 48rem) { .welcome { padding-top: var(--space-lg); gap: var(--space-lg); } .welcome .intro h1 { font-size: 2rem; } }
+
+/* gloss: a livelier, rounder surface with soft light behind it. Colour comes only from tokens. */
+:root { --glow: radial-gradient(60rem 28rem at 12% -8%, color-mix(in srgb, var(--color-accent) 20%, transparent), transparent 70%), radial-gradient(48rem 24rem at 96% 2%, color-mix(in srgb, var(--color-prod) 14%, transparent), transparent 70%); --grad: linear-gradient(135deg, var(--color-accent), var(--color-prod)); --lift: 0 1px 2px color-mix(in srgb, var(--color-ink) 10%, transparent), 0 18px 44px color-mix(in srgb, var(--color-accent) 12%, transparent); }
+body { background-image: var(--glow); background-repeat: no-repeat; background-attachment: fixed; }
+.mark { background: var(--grad); border-radius: 8px; }
+.panel, .card, .signin { border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-paper-2) 94%, transparent); }
+.card { transition: transform var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
+.card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-rule)); }
+.big strong { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 600; }
+button.primary, .btn.primary { background: var(--grad); border-color: transparent; color: var(--color-accent-ink); border-radius: 999px; padding-inline: var(--space-lg); font-weight: 600; box-shadow: 0 8px 22px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+button.primary:hover:not([disabled]) { filter: brightness(1.08); transform: translateY(-1px); }
+button, .btn { border-radius: 999px; }
+nav button { border-radius: 12px; }
+.chip { border-radius: 999px; font-weight: 500; }
+.welcome .intro h1 { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: clamp(2.4rem, 5vw, 3.8rem); max-width: 14ch; font-weight: 700; letter-spacing: -0.035em; }
+.persona { border-radius: 16px; position: relative; padding-left: var(--space-xl); }
+.persona::before { content: ""; position: absolute; left: var(--space-md); top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--grad); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent); }
+.persona:hover { transform: translateY(-2px); box-shadow: var(--lift); }
+.stackbar .seg:nth-child(odd), .meter > i { background-image: linear-gradient(90deg, var(--color-accent), var(--color-cool)); }
+tr[data-row] { transition: background-color var(--dur-micro) var(--ease-out); }
+.demobar { background: color-mix(in srgb, var(--color-accent) 14%, var(--color-paper-2)); }
+@media (prefers-reduced-motion: no-preference) {
+  .card, .panel, .signin, .persona { animation: rise var(--dur-long) var(--ease-out) both; }
+  .card:nth-child(2) { animation-delay: 60ms; } .card:nth-child(3) { animation-delay: 120ms; }
+  .persona:nth-child(2) { animation-delay: 50ms; } .persona:nth-child(3) { animation-delay: 100ms; } .persona:nth-child(4) { animation-delay: 150ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+}

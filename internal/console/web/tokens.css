@@ -10,43 +10,43 @@
   /* Dark is true black with Gray steps above it, light is White.
      Meaning: slate blue is a person acting (primary action, selection, a signed seat),
      green is an instrument (a time, a reading), plum marks production. */
-  --color-paper: #000000; --color-paper-2: #11100f; --color-paper-3: #1c1b19; --color-field: #070706;
-  --color-ink: #f2eee6; --color-ink-2: #cfc9bd; --color-muted: #a39d90;
-  --color-rule: #2c2a27; --color-rule-2: #7d7769;
-  --color-accent: #8db3e0; --color-accent-ink: #0b0b0a; --color-accent-soft: #14253a; --color-focus: #f2eee6; --color-button: #8db3e0;
+  --color-paper: #07070b; --color-paper-2: #101018; --color-paper-3: #191924; --color-field: #0b0b11;
+  --color-ink: #f4f3fa; --color-ink-2: #cfcde0; --color-muted: #a5a3ba;
+  --color-rule: #2a2a3a; --color-rule-2: #7a7893;
+  --color-accent: #a592ff; --color-accent-ink: #0b0a14; --color-accent-soft: #1f1b3d; --color-focus: #f4f3fa; --color-button: #a592ff;
   --color-cool: #7fc4ad; --color-cool-soft: #0f2b24;
   --color-prod: #d6a3c8; --color-prod-soft: #2a1626;
   --color-ok: #9ccf7e; --color-ok-soft: #15230f; --color-bad: #f0836f; --color-bad-soft: #2f1410; --color-warn: #e0b050;
-  --series-1: #8db3e0; --series-2: #5d86ae; --series-3: #b8a98c; --series-4: #7a9a86; --series-5: #5d5a50;
+  --series-1: #a592ff; --series-2: #6f8fe0; --series-3: #e0a3c9; --series-4: #7fc4ad; --series-5: #5d5a70;
   --color-error: var(--color-bad); --color-success: var(--color-ok);
   --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --font-body: var(--font-display);
   --font-outlier: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --radius-card: 16px; --radius-pill: 8px; --radius-chip: 999px; --rule-hair: 1px;
+  --radius-card: 20px; --radius-pill: 8px; --radius-chip: 999px; --rule-hair: 1px;
   --shadow-card: none;
   --tracking-display: -0.01em; --display-weight: 400;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --color-paper: #fbfaf7; --color-paper-2: #ffffff; --color-paper-3: #f1eee7; --color-field: #ffffff;
-    --color-ink: #1d1c1a; --color-ink-2: #45423c; --color-muted: #67625a;
-    --color-rule: #e6e1d6; --color-rule-2: #8c867a;
-    --color-accent: #2f5d8a; --color-accent-ink: #ffffff; --color-accent-soft: #e8eef5; --color-focus: #2f5d8a; --color-button: #2f5d8a;
+    --color-paper: #faf9ff; --color-paper-2: #ffffff; --color-paper-3: #f0eefb; --color-field: #ffffff;
+    --color-ink: #16141f; --color-ink-2: #3d3a4f; --color-muted: #5f5c74;
+    --color-rule: #e4e1f2; --color-rule-2: #85829b;
+    --color-accent: #5a43d6; --color-accent-ink: #ffffff; --color-accent-soft: #ece8ff; --color-focus: #5a43d6; --color-button: #5a43d6;
     --color-cool: #2f6f5e; --color-cool-soft: #e4f0ec;
     --color-prod: #7a3e6b; --color-prod-soft: #f5ebf2;
     --color-ok: #3b6e2a; --color-ok-soft: #e9f1e2; --color-bad: #a8321f; --color-bad-soft: #fbebe6; --color-warn: #8a5d00;
-    --series-1: #2f5d8a; --series-2: #5d86ae; --series-3: #9bb6d0; --series-4: #d3c29c; --series-5: #e8dfcb;
+    --series-1: #5a43d6; --series-2: #7d8fe0; --series-3: #c77aa8; --series-4: #5fa892; --series-5: #d9d5ee;
   }
 }
 /* A person's own choice (the theme button) beats the system setting. */
 :root[data-theme="light"] {
-    --color-paper: #fbfaf7; --color-paper-2: #ffffff; --color-paper-3: #f1eee7; --color-field: #ffffff;
-    --color-ink: #1d1c1a; --color-ink-2: #45423c; --color-muted: #67625a;
-    --color-rule: #e6e1d6; --color-rule-2: #8c867a;
-    --color-accent: #2f5d8a; --color-accent-ink: #ffffff; --color-accent-soft: #e8eef5; --color-focus: #2f5d8a; --color-button: #2f5d8a;
+    --color-paper: #faf9ff; --color-paper-2: #ffffff; --color-paper-3: #f0eefb; --color-field: #ffffff;
+    --color-ink: #16141f; --color-ink-2: #3d3a4f; --color-muted: #5f5c74;
+    --color-rule: #e4e1f2; --color-rule-2: #85829b;
+    --color-accent: #5a43d6; --color-accent-ink: #ffffff; --color-accent-soft: #ece8ff; --color-focus: #5a43d6; --color-button: #5a43d6;
     --color-cool: #2f6f5e; --color-cool-soft: #e4f0ec;
     --color-prod: #7a3e6b; --color-prod-soft: #f5ebf2;
     --color-ok: #3b6e2a; --color-ok-soft: #e9f1e2; --color-bad: #a8321f; --color-bad-soft: #fbebe6; --color-warn: #8a5d00;
-    --series-1: #2f5d8a; --series-2: #5d86ae; --series-3: #9bb6d0; --series-4: #d3c29c; --series-5: #e8dfcb;
+    --series-1: #5a43d6; --series-2: #7d8fe0; --series-3: #c77aa8; --series-4: #5fa892; --series-5: #d9d5ee;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
