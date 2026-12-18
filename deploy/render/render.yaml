@@ -9,7 +9,7 @@ services:
     runtime: image
     plan: free
     image:
-      url: ghcr.io/sukhmanaulakh18/infrapilot@sha256:f10889836b65ad2e51e781ada76810ebf6bbce73b91fe0edb688b97cab5bc44a
+      url: ghcr.io/sukhmanaulakh18/infrapilot@sha256:88efbf666c89b9979b33e3c82ceec37f55a3fdcfd972064b953411048ab5be6c
     healthCheckPath: /readyz
     envVars:
       - key: DEMO_MODE
