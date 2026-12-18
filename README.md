@@ -534,5 +534,6 @@ The full list, with what is deliberately not planned, is [docs/ROADMAP.md](docs/
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is done, what comes next, and what is deliberately not planned.
 - [docs/STATUS.md](docs/STATUS.md): progress, review findings and what remains.
 - [SECURITY.md](SECURITY.md): threat model and known limits.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to run the checks and what a change must include.
 
 Released under the [MIT License](LICENSE).

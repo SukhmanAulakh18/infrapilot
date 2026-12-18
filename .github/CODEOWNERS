@@ -1,0 +1,10 @@
+# Safety-critical paths need the owner's review.
+*                              @SukhmanAulakh18
+/internal/auth/                @SukhmanAulakh18
+/internal/rbac/                @SukhmanAulakh18
+/internal/policy/              @SukhmanAulakh18
+/internal/reconciler/          @SukhmanAulakh18
+/deploy/                       @SukhmanAulakh18
+/.github/                      @SukhmanAulakh18
+/internal/service/           @SukhmanAulakh18
+/internal/lock/              @SukhmanAulakh18
