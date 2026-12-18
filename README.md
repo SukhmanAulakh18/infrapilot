@@ -4,6 +4,7 @@
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 [![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
+[![Deploy the sandbox to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SukhmanAulakh18/infrapilot)
 
 ### Give every team the keys to shared infrastructure. Keep the lock.
 
