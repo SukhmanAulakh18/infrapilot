@@ -183,7 +183,7 @@ p.cmd a { color:var(--ink); }
   </div>
   <h1>AI agents propose. People approve.</h1>
   <p class="lead">Self-service Kafka, Elasticsearch, Redis and Kubernetes for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
-  <div class="cta"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Test it yourself in the sandbox</a><a class="btn ghost" href="built.html">See the system run</a><a class="btn ghost" href="#replay">Watch one request</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Run it locally</a></div>
+  <div class="cta"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Test it yourself in the sandbox</a><a class="btn ghost" href="built.html">See the system run</a><a class="btn ghost" href="#monitoring">Monitoring</a><a class="btn ghost" href="#replay">Watch one request</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Run it locally</a></div>
   <p class="cmd">No account and no token. Pick a person, ask for a resource, approve it as two different people and check the audit log. <a href="#live">See the path</a></p>
   <div class="stage">
     <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/console-request.png" alt="The InfraPilot console: overview cards, a production Kafka topic with two human approvals, its journey and its history"></div></div>
@@ -207,6 +207,14 @@ p.cmd a { color:var(--ink); }
   <h2>See the system run</h2>
   <p class="sub">The whole system at once, one request traced hop by hop, and an AI agent refused when it tries to approve. Animated, about two minutes.</p>
   <p><a class="btn" href="built.html">Open the animated walkthrough</a></p>
+</section>
+
+<section id="monitoring">
+  <h2>Monitoring that ships with it</h2>
+  <p class="sub">Prometheus metrics from the API and the reconciler, 16 alert rules that each link to a runbook, and a Grafana dashboard. Captured from the local Compose stack under load.</p>
+  <figure class="fig"><img src="assets/monitoring-grafana.jpg" alt="The InfraPilot Grafana dashboard with request rate, error ratio, p95 latency, queue, audit chain, pool use and reconciler panels"></figure>
+  <figure class="fig"><img src="assets/monitoring-alerts.jpg" alt="Prometheus showing the 16 InfraPilot alert rules"></figure>
+  <p><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/OPERATIONS.md">Operations guide</a> <a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/RUNBOOK.md">Runbook</a> <a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/deploy/prometheus/grafana-dashboard.json">Dashboard JSON</a></p>
 </section>
 
 <section class="review">

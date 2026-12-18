@@ -100,7 +100,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [see it run](#see-the-system-run) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [see it run](#see-the-system-run) · [monitoring](#observability-and-monitoring) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
@@ -272,6 +272,14 @@ flowchart LR
 
 Every alert links to a section of [docs/RUNBOOK.md](docs/RUNBOOK.md), and a test fails if one does not. The dashboard (`deploy/prometheus/grafana-dashboard.json`) shows request rate, error ratio, p95 latency,
 the approval queue and its oldest wait, audit-chain health, pool use, reconciler leadership, drift, and what was applied, repaired or dead-lettered in the last hour.
+
+<p align="center"><img src="docs/assets/monitoring-grafana.jpg" alt="The InfraPilot Grafana dashboard: request rate, error ratio, p95 latency, approval queue, audit chain, pool use, reconciler leader and drift" width="900"></p>
+<p align="center"><sub>The shipped Grafana dashboard on the local Compose stack while a load tool ran against it. The hosted sandbox has no Prometheus.</sub></p>
+
+<p align="center"><img src="docs/assets/monitoring-alerts.jpg" alt="Prometheus with the 16 InfraPilot alert rules; drift is firing and an unmanaged resource is pending" width="900"></p>
+<p align="center"><sub>The 16 alert rules in Prometheus. Drift is firing and an unmanaged resource is pending because resources were changed by hand during failure tests.</sub></p>
+
+The same view is in the console under **Monitoring** (in the sandbox: [open it](https://infrapilot-sandbox.onrender.com/console/#/monitoring) after picking a person), and operators also get it linked from **Operations**.
 
 **See it locally:** `MONITORING=1 deploy/compose/init.sh` starts Prometheus, Alertmanager and Grafana beside the stack (Grafana on `127.0.0.1:3030`; the generated admin password is in `deploy/compose/.env`).
 **On Kubernetes:** `deploy/k8s/observability/` has a `PodMonitor`, the same rules as a `PrometheusRule` (a test keeps the two identical) and the dashboard.
