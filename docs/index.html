@@ -29,7 +29,7 @@ h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height:1.04; margin:0 0 22px; f
 .sbx.up { border-color:var(--up); color:var(--up); }
 .sbx .tip { position:absolute; left:0; top:calc(100% + 8px); z-index:5; width:min(430px, 86vw); padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink2); box-shadow:0 8px 24px rgba(0,0,0,.14); font-size:.85rem; line-height:1.5; opacity:0; visibility:hidden; transform:translateY(-4px); transition:opacity .15s ease, transform .15s ease, visibility .15s; }
 .sbx:hover .tip, .sbx:focus .tip, .sbx:focus-within .tip { opacity:1; visibility:visible; transform:none; }
-.sbx .tip b { color:var(--ink); font-weight:600; } .sbx .tip i { font-style:normal; color:var(--mute); }
+.sbx > [data-s="msg"] b { font-weight:600; } .sbx a { color:inherit; } .sbx .tip b { color:var(--ink); font-weight:600; } .sbx .tip i { font-style:normal; color:var(--mute); }
 .sbx:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) { .sbx .tip { transition:none; } }
 .btn.ghost { background:var(--paper); color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
@@ -466,7 +466,10 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
   img.src='https://infrapilot-sandbox.onrender.com/console/monitoring-grafana.jpg?t='+Date.now();
   fetch('https://status.render.com/api/v2/summary.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     var inc=(d.incidents||[])[0];
-    set('render', inc ? inc.name+' ('+inc.status+')' : d.status.description);
+    var txt=inc ? inc.name+' ('+inc.status+')' : d.status.description;
+    set('render', txt);
+    document.querySelectorAll('.sbx [data-s="msg"]').forEach(function(m){ if(!m.closest('.up')) m.innerHTML='Render status: <b></b> <a href="https://status.render.com/">status.render.com</a>.'; });
+    document.querySelectorAll('.sbx [data-s="msg"] b').forEach(function(b){ b.textContent=txt; });
   }).catch(function(){set('render','status unavailable')});
 })();
 </script>
