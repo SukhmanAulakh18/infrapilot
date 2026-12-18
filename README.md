@@ -488,7 +488,7 @@ already exists" as an error value rather than a response field.
 | Kubernetes namespace backend | Tested against a real kind cluster (`scripts/k8s-test.sh`), including the admission policy. Not run on a managed or multi-node cluster. |
 | Ownership and adoption | Unit, Postgres and live-stack tested: a resource InfraPilot did not create is reported, never changed, and can be adopted by approval. |
 | Autoscaling and failure behaviour | Measured on a local cluster: [docs/LOAD.md](docs/LOAD.md) and [docs/CHAOS.md](docs/CHAOS.md). |
-| Container images | Built, scanned and signed (keyless cosign) in CI; API and reconciler images (v0.3.41) are on GHCR with an attestation. See [docs/RELEASING.md](docs/RELEASING.md). |
+| Container images | Built, scanned and signed (keyless cosign) in CI; API and reconciler images (v0.3.42) are on GHCR with an attestation. See [docs/RELEASING.md](docs/RELEASING.md). |
 | Language model | Not used for any decision. An opt-in assistant drafts and orders suggestions, and a person always acts. |
 
 Known limits, with their mitigations, are in [SECURITY.md](SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md): fencing is checked just before a write rather than inside it, capacity
