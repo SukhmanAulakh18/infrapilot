@@ -60,7 +60,7 @@ Two approvals from the same person do not count twice, and an AI agent can never
 
 ## How it is built
 
-One page, three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
+**[Watch it animated](https://sukhmanaulakh18.github.io/infrapilot/built.html)**: the system, one request traced and an agent refused, as three short films. Or read it as three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
 
 ### The system
 

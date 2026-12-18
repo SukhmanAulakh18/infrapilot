@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How InfraPilot is built</title>
+<meta name="description" content="An animated walk through InfraPilot: the system, one request traced hop by hop, and an AI agent trying to approve its own work.">
+<style>
+:root { --bg:#fbfaf7; --soft:#f1eee7; --paper:#fffefb; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --bluebg:#e6eef6; --ok:#2f7a5a; --okbg:#e4f1ea; --bad:#a8321f; --badbg:#f7e7e3; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0b0b0c; --soft:#151517; --paper:#121214; --rule:#2b2b2f; --ink:#f1efe9; --ink2:#c9c6be; --mute:#9a978f; --blue:#8db3e0; --bluebg:#1a2736; --ok:#7fc4ad; --okbg:#14261f; --bad:#f0836f; --badbg:#2b1713; } }
+* { box-sizing:border-box; } html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px 80px; }
+nav { display:flex; justify-content:space-between; align-items:center; padding:22px 0; }
+nav a { color:var(--ink); text-decoration:none; font-size:.92rem; padding:8px 16px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); }
+.brand { font-weight:650; letter-spacing:-.01em; }
+h1 { font-size:clamp(2.2rem,1.4rem + 3vw,3.6rem); line-height:1.04; letter-spacing:-.035em; margin:28px 0 12px; font-weight:650; text-wrap:balance; }
+.lead { color:var(--ink2); font-size:1.15rem; max-width:60ch; margin:0 0 28px; }
+.tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+.tabs button { font:inherit; font-size:.95rem; padding:9px 18px; border-radius:999px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; transition:background-color .2s, border-color .2s, color .2s; }
+.tabs button[aria-selected="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+.tabs button:focus-visible, .ctl button:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.stage { background:var(--soft); border:1px solid var(--rule); border-radius:24px; padding:clamp(10px,2vw,22px); }
+svg { display:block; width:100%; height:auto; }
+.nd rect { fill:var(--paper); stroke:var(--rule); stroke-width:1.4; transition:fill .45s, stroke .45s, opacity .45s; }
+.nd text { fill:var(--ink); font-size:15px; font-weight:600; }
+.nd .sub { font-weight:400; font-size:12.5px; fill:var(--mute); }
+.nd { opacity:.45; transition:opacity .45s; } .nd.seen { opacity:.8; } .nd.on { opacity:1; } .nd.chip.on rect { animation:pop .5s both; } @keyframes pop { 0%{transform:scale(.96);} 60%{transform:scale(1.03);} 100%{transform:scale(1);} } .nd.on:not(.chip):not(.zone) rect { animation:glow 2.4s ease-in-out infinite; } @keyframes glow { 0%,100%{filter:drop-shadow(0 0 0 transparent);} 50%{filter:drop-shadow(0 0 10px color-mix(in srgb, var(--blue) 55%, transparent));} } .nd rect { transform-box:fill-box; transform-origin:center; } .fl { fill:none; stroke:#fff; stroke-width:2.2; stroke-dasharray:3 14; stroke-linecap:round; opacity:0; } .fl.on { opacity:.9; animation:flow 1s linear infinite; } @keyframes flow { to { stroke-dashoffset:-34; } } .nd.on.ok.chip rect{}
+.nd.on rect { fill:var(--bluebg); stroke:var(--blue); }
+.nd.ok.on rect { fill:var(--okbg); stroke:var(--ok); } .nd.bad.on rect { fill:var(--badbg); stroke:var(--bad); }
+.nd.zone rect { fill:none; stroke-dasharray:7 6; } .nd.zone.on rect { fill:none; }
+.ed { fill:none; stroke:var(--blue); stroke-width:2.2; stroke-linecap:round; stroke-dasharray:var(--len) var(--len); stroke-dashoffset:var(--len); transition:stroke-dashoffset .8s cubic-bezier(.2,.7,.2,1), opacity .4s; opacity:.0; }
+.ed.seen { stroke-dashoffset:0; opacity:.35; } .ed.on { stroke-dashoffset:0; opacity:1; }
+.ed.bad { stroke:var(--bad); } .ed.ok { stroke:var(--ok); }
+.lb { font-size:12.5px; fill:var(--mute); text-anchor:middle; opacity:0; transition:opacity .4s; } .lb.seen,.lb.on { opacity:1; } .lb.on { fill:var(--ink); font-weight:600; }
+.pk { fill:var(--blue); transition:transform .8s cubic-bezier(.2,.7,.2,1), fill .3s; filter:drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 60%, transparent)); }
+.pk.bad { fill:var(--bad); } .pk.ok { fill:var(--ok); }
+.narr { display:grid; grid-template-columns:auto 1fr; gap:6px 18px; align-items:start; margin-top:20px; min-height:92px; }
+.cnt { font-size:.85rem; color:var(--mute); padding-top:4px; font-variant-numeric:tabular-nums; }
+.narr h2 { margin:0; font-size:1.35rem; letter-spacing:-.02em; } .narr p { grid-column:2; margin:0; color:var(--ink2); max-width:70ch; }
+.narr h2, .narr p { transition:opacity .3s; } .narr.sw h2, .narr.sw p { opacity:0; }
+.ctl { display:flex; gap:10px; align-items:center; margin-top:16px; }
+.ctl button { font:inherit; font-size:.92rem; padding:9px 18px; border-radius:10px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; }
+.ctl button.p { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+.bar { flex:1; height:4px; border-radius:4px; background:var(--rule); overflow:hidden; } .bar i { display:block; height:100%; width:0; background:var(--blue); transition:width .5s; }
+.more { margin-top:56px; display:grid; gap:18px; }
+.more h2 { font-size:1.6rem; letter-spacing:-.025em; margin:0; } .more img { width:100%; border:1px solid var(--rule); border-radius:18px; }
+.more a { color:var(--blue); }
+@media (prefers-reduced-motion: reduce) { .fl.on,.nd.on rect,.nd.chip.on rect { animation:none; } .nd, .ed, .lb, .pk, .narr h2, .narr p { transition:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><span class="brand">InfraPilot</span><span><a href="index.html">Project page</a> <a href="https://infrapilot-sandbox.onrender.com/console/">Test it in the sandbox</a></span></nav>
+<h1>How it is built</h1>
+<p class="lead">Four short films: the whole system at once, the layers one by one, one request traced hop by hop, and an AI agent trying to approve its own work. Press play, or step through with the arrow keys.</p>
+<div class="tabs" role="tablist" aria-label="Scenes" id="tabs"></div>
+<div class="stage"><svg id="svg" viewBox="0 0 1000 560" role="img" aria-label="Animated diagram"></svg></div>
+<div class="narr" id="narr"><span class="cnt" id="cnt"></span><h2 id="ttl"></h2><p id="txt"></p></div>
+<div class="ctl"><button id="prev" type="button">Back</button><button id="play" class="p" type="button">Pause</button><button id="next" type="button">Next</button><div class="bar" aria-hidden="true"><i id="fill"></i></div></div>
+
+<section class="more">
+<h2>The same, on one page</h2>
+<img src="assets/architecture.svg" alt="Architecture diagram">
+<img src="assets/request-trace.svg" alt="One request traced in ten steps">
+<img src="assets/security.svg" alt="Eight threats with the control and proof for each">
+<p>Threat model and what is not defended: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/SECURITY.md">SECURITY.md</a>. Each guarantee and its test: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/STATUS.md">verification status</a>.</p>
+</section>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+const N=(id,x,y,w,h,t,s,c)=>({id,x,y,w,h,t,s,c:c||''});
+const lane=(id,x,t,s)=>N(id,x-62,24,124,52,t,s);
+const CH=['Authenticate','Authorize','Policy','Quota and cost','Approvals','Audit'].map((t,i)=>N('ck'+i,50+i*152,232,140,38,t,'','chip'));
+const SCENES=[
+{name:'Whole system',nodes:[
+ N('con',30,40,200,64,'Web console','people'),N('rest',30,110,200,64,'REST client','scripts, CI'),N('agt',30,180,200,64,'AI agent (MCP)','propose only','ok'),N('asst',30,250,200,64,'AI assistant','drafts, never submits','ok'),
+ N('api',290,40,250,200,'InfraPilot API','checks, then approvals'),
+ N('pg',290,290,250,70,'Postgres','requests, approvals, ownership'),N('rd',290,380,250,70,'Redis','rate limit, leader lock, fence'),N('obs',290,470,250,60,'Metrics and alerts','Prometheus, runbooks'),
+ N('rec',590,40,170,130,'Reconciler','one leader, fenced','ok'),N('adm',590,200,170,70,'Admission policy','limits its role'),N('aud',590,300,170,70,'Audit chain','hash-chained'),
+ N('kf',800,40,170,76,'Kafka','orders.events'),N('es',800,130,170,76,'Elasticsearch','acme-logs template'),N('rr',800,220,170,76,'Redis','acme:cache'),N('k8',800,310,170,76,'Kubernetes','acme-batch + quota')],
+ edges:[['w1',[230,68],[290,100]],['w2',[230,138],[290,130]],['w3',[230,208],[290,160]],['w4',[230,278],[290,190],'','' ],['w5',[415,240],[415,290]],['w6',[540,325],[590,140]],['w7',[760,70],[800,78]],['w8',[760,100],[800,168]],['w9',[760,130],[800,258]],['w10',[760,155],[800,348]],['w11',[675,170],[675,200]],['w12',[675,370],[675,300]]],
+ steps:[
+ {t:'The whole system at once',x:'People and agents ask on the left. The API decides and records in Postgres. One fenced reconciler, the only part with platform credentials, applies approved work to Kafka, Elasticsearch, Redis and Kubernetes. Everything is audited and watched.',n:['con','rest','agt','asst','api','pg','rd','obs','rec','adm','aud','kf','es','rr','k8'],e:['w1','w2','w3','w4','w5','w6','w7','w8','w9','w10']},
+ {t:'A Kafka topic, end to end',x:'An agent proposes orders.events in production. The API checks policy, quota and cost, two different people approve, Postgres records it, and the leader creates the topic with the approved partitions, replication and retention.',n:['agt','api','pg','rec','kf'],e:['w3','w5','w6','w7'],p:['w7']},
+ {t:'A Kubernetes namespace, safely',x:'The same path ends at Kubernetes: a namespace with CPU, memory and pod quotas, default network policies and a team role. An admission policy limits the reconciler to namespaces it created.',n:['rec','adm','k8'],e:['w6','w10','w11'],p:['w10']},
+ {t:'Elasticsearch and Redis',x:'An index template for a tenant prefix, and a Redis namespace with an optional password limited to its prefix. Each is checked against the platform before it is created, and recorded as owned by InfraPilot.',n:['rec','es','rr'],e:['w6','w8','w9'],p:['w8']},
+ {t:'What watches it',x:'Every allow and deny lands in the audit chain, re-verified every five minutes. Metrics and alerts link to runbooks, and drift from hand edits is reported, never silently undone.',n:['aud','obs','pg'],e:['w5','w12'],p:['w12']}]},
+{name:'Layers, step by step',nodes:[
+ N('con',30,24,280,64,'Web console','people, signed token'),N('rest',360,24,280,64,'REST client','scripts and CI'),N('agt',690,24,280,64,'AI agent over MCP','look up and propose only','ok'),
+ N('api',30,160,940,128,'InfraPilot API: decides and records','Authenticate, authorize, policy, quota and cost, approvals, audit. No platform credentials.'),
+ N('pg',30,340,520,92,'Postgres: source of truth','requests, approvals, hash-chained audit, ownership'),N('rd',580,340,390,92,'Redis: coordination only','rate limit, leader lock, fence counter'),
+ ...CH,
+ N('zone',20,458,960,0,'','' ,'zone'),
+ N('rec',30,470,940,70,'Reconciler: one elected leader, fenced, idempotent','the only part with platform credentials; applies only what people approved','ok')],
+ edges:[['e1',[170,88],[170,160]],['e2',[500,88],[500,160]],['e3',[830,88],[830,160]],['e4',[290,288],[290,340]],['e5',[775,288],[775,340]],['e6',[290,432],[290,470]],['e7',[775,432],[775,470]]],
+ steps:[
+ {t:'Three ways in',x:'A person in the console, a script over REST, or an AI agent over MCP. The agent is a first-class caller that can look things up and propose, and nothing more.',n:['con','rest','agt'],e:[]},
+ {t:'One door, one set of checks',x:'Every path reaches the same API and the same code. Console, REST and agent get identical rules, so there is no side entrance.',n:['con','rest','agt','api'],e:['e1','e2','e3']},
+ {t:'The API decides and records',x:'Authenticate a signed token, authorize by role and tenant, check policy, quota, capacity, fair share and cost, then collect approvals: one human in dev, two different humans in prod. It holds no platform credentials.',n:['api',...CH.map(c=>c.id)],e:[]},
+ {t:'Postgres is the record',x:'The request, the approvals under a row lock and the audit entry commit in one transaction. The audit is append-only and every entry hashes the one before it.',n:['api','pg'],e:['e4']},
+ {t:'Redis only coordinates',x:'Rate limiting that fails closed, the leader lock and the fencing counter. Nothing in Redis is the source of truth, so losing it never loses a decision.',n:['rd'],e:['e5']},
+ {t:'Across the trust boundary',x:'One elected reconciler reads what people approved. It carries an increasing fence token, so a stale leader is rejected by the backends, and it re-checks policy before every apply.',n:['pg','rec'],e:['e6','e7']},
+ {t:'Applied, then watched',x:'It asks the platform what exists before it creates anything. Kafka topics, Elasticsearch templates, Redis namespaces and Kubernetes namespaces. Drift is reported and audited, never silently undone.',n:['rec'],e:[]}]},
+{name:'One request, traced',lanes:true,nodes:[lane('d',90,'Developer','or agent'),lane('a',260,'InfraPilot','API'),lane('p',430,'Postgres','audit'),lane('h',600,'Approvers','people'),lane('r',770,'Reconciler','leader'),lane('f',930,'Platform','target')],
+ edges:[],steps:[]},
+{name:'An agent tries to approve',nodes:[N('ag',30,200,220,110,'AI agent','proposes work','ok'),N('ap',390,200,220,110,'InfraPilot API','RBAC and approval rules'),N('hu',750,60,220,110,'Pat and Paul','two different humans','ok'),N('rc',750,340,220,110,'Reconciler','fenced apply')],
+ edges:[['x1',[250,235],[390,235],'','propose'],['x2',[250,275],[390,275],'bad','approve: 403 refused'],['x3',[610,235],[750,115],'','needs two people'],['x4',[860,170],[610,215],'ok','2 approvals'],['x5',[610,285],[750,395],'','apply']],
+ steps:[
+ {t:'The agent asks for a topic',x:'An agent such as orders-agent proposes a production Kafka topic. Its text is sanitized and flagged before anyone reads it, and the request is stored as pending.',n:['ag','ap'],e:['x1'],p:['x1']},
+ {t:'It tries to approve its own request',x:'The agent calls approve. There is no approve tool in the agent interface, and RBAC refuses agent tokens for approve whatever roles they claim. The answer is 403, and the refusal is audited.',n:['ag','ap'],e:['x1','x2'],p:['x2'],bad:1},
+ {t:'The request waits for people',x:'Production needs two different humans. The requester can never be one of them, and an agent token never counts toward the two.',n:['ap','hu'],e:['x1','x3'],p:['x3']},
+ {t:'Two people approve',x:'Pat approves, then Paul. Counting happens under a row lock, so thirty simultaneous approvers still produce one winner. Each approval is a link in the audit chain.',n:['hu','ap'],e:['x1','x3','x4'],p:['x4'],ok:1},
+ {t:'Only then does anything change',x:'The reconciler picks up the approved request and applies it, idempotent and fenced. The agent proposed, people approved, code applied.',n:['ap','rc'],e:['x1','x3','x4','x5'],p:['x5'],ok:1}]}];
+// scene 2 built from data
+(function(){const s=SCENES.find(x=>x.lanes),X={d:90,a:260,p:430,h:600,r:770,f:930};
+ const st=[['d','a','plan','Plan, a dry run','Policy, quota, cost and the exact fix for any refusal. Nothing is stored.'],
+ ['a','a','check','Checks run','Authenticate, authorize, policy, quota, capacity, fair share and cost. The same code on every path.'],
+ ['d','a','submit','Submit','Same checks again, then the request is stored. The tier comes from the tenant record, never from the caller.'],
+ ['a','p','record','Request and audit, one transaction','If the audit write fails, nothing is saved.'],
+ ['h','a','approve','A human approves','Never the requester. Agent tokens are refused with 403 whatever roles they claim.'],
+ ['a','p','count','Approvals counted under a row lock','One in dev, two different people in prod. The audit entry commits with it.'],
+ ['r','p','poll','The leader picks up approved work','Only one leader runs, and each apply carries an increasing fence token.'],
+ ['r','f','apply','Applied to the platform','It asks what exists, then creates it. Idempotent, fenced, policy re-checked first.'],
+ ['r','p','owns','Ownership recorded','InfraPilot now knows what it created, with an audit entry.'],
+ ['r','f','drift','Drift watched','Hand edits are reported and audited. They are never silently undone; a repair needs approval.']];
+ st.forEach((a,i)=>{const y=130+i*42,id='t'+i;
+  if(a[0]===a[1]){s.nodes.push(N('c'+i,X[a[0]]-45,y-14,90,28,a[2],'','chip'));s.steps.push({t:a[3],x:a[4],n:['c'+i,a[0]],e:[],p:null,at:[X[a[0]],y]});}
+  else{s.edges.push([id,[X[a[0]],y],[X[a[1]],y],'',a[2]]);s.steps.push({t:a[3],x:a[4],n:[a[0],a[1]],e:[id],p:[id]});}});
+ s.steps.forEach((q,i)=>{q.e=Array.from({length:i+1},(_,k)=>'t'+k).filter(id=>s.edges.some(e=>e[0]===id));});})();
+const svg=document.getElementById('svg'),tabs=document.getElementById('tabs');
+const $=id=>document.getElementById(id);
+let sc=0,si=0,playing=true,timer=null,els={};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mk(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e;}
+function build(){svg.innerHTML='';els={n:{},e:{},l:{},f:{}};const S=SCENES[sc];
+ svg.setAttribute('viewBox',S.lanes?'0 0 1000 560':'0 0 1000 560');
+ if(S.lanes)S.nodes.forEach(n=>{mk('path',{d:`M${n.x+62} 80V545`,stroke:'var(--rule)','stroke-dasharray':'5 6',fill:'none'});});
+ S.nodes.forEach((n,ni)=>{const g=mk('g',{class:'nd '+n.c});if(n.c==='chip')g.style.transitionDelay=(ni%7)*70+'ms';if(n.c==='zone'){mk('path',{d:'M20 458H980',stroke:'var(--mute)','stroke-dasharray':'7 6',fill:'none'},g);mk('text',{x:980,y:452,'text-anchor':'end',class:'sub'},g).textContent='Trust boundary: only what is below holds platform credentials';els.n[n.id]=g;return;}
+  mk('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:n.c==='chip'?8:14},g);
+  const cx=n.x+n.w/2,two=!!n.s;
+  if(n.c==='chip'||S.lanes&&n.y===24){const l1=mk('text',{x:cx,y:n.y+(n.c==='chip'?n.h/2+5:30),'text-anchor':'middle'},g);l1.textContent=n.t;l1.style.fontSize=n.c==='chip'?'12.5px':'14px';if(n.s)mk('text',{x:cx,y:n.y+48,'text-anchor':'middle',class:'sub'},g).textContent=n.s;}
+  else{mk('text',{x:n.x+20,y:n.y+30},g).textContent=n.t;if(two)mk('text',{x:n.x+20,y:n.y+54,class:'sub'},g).textContent=n.s;}
+  els.n[n.id]=g;});
+ S.edges.forEach(e=>{const[ id,a,b,c,lab]=e,len=Math.hypot(b[0]-a[0],b[1]-a[1])+4;
+  const dd=`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`;const p=mk('path',{d:dd,class:'ed '+(c||''),style:`--len:${len}`});els.e[id]=p;const f=mk('path',{d:dd,class:'fl'});els.f=els.f||{};els.f[id]=f;
+  if(lab){const t=mk('text',{x:(a[0]+b[0])/2,y:a[1]-8,class:'lb'});t.textContent=lab;els.l[id]=t;}});
+ els.pk=mk('circle',{r:9,class:'pk',cx:0,cy:0,style:'opacity:0'});}
+function show(i,instant){const S=SCENES[sc],q=S.steps[i];si=i;
+ const nr=$('narr');if(!instant&&!reduce){nr.classList.add('sw');setTimeout(()=>{set();nr.classList.remove('sw');},180);}else set();
+ function set(){$('cnt').textContent=(i+1)+' / '+S.steps.length;$('ttl').textContent=q.t;$('txt').textContent=q.x;}
+ const seenN=new Set();for(let k=0;k<=i;k++)(S.steps[k].n||[]).forEach(x=>seenN.add(x));
+ for(const id in els.n){const g=els.n[id];g.classList.toggle('on',q.n.includes(id));g.classList.toggle('seen',!q.n.includes(id)&&seenN.has(id));}
+ const seenE=new Set();for(let k=0;k<=i;k++)(S.steps[k].e||[]).forEach(x=>seenE.add(x));
+ for(const id in els.e){const on=(q.p||[]).includes(id),seen=seenE.has(id);els.e[id].classList.toggle('on',on);els.e[id].classList.toggle('seen',seen&&!on);els.e[id].classList.toggle('bad',els.e[id].getAttribute('class').includes('bad')||false);if(els.f&&els.f[id])els.f[id].classList.toggle('on',on);if(els.l[id]){els.l[id].classList.toggle('on',on);els.l[id].classList.toggle('seen',seen&&!on);}}
+ // packet
+ const pk=els.pk;const last=q.p&&q.p[0]?S.edges.find(e=>e[0]===q.p[0]):null;
+ if(last){pk.style.opacity=1;pk.setAttribute('class','pk '+(q.bad?'bad':q.ok?'ok':''));
+  if(instant||reduce){pk.style.transform=`translate(${last[2][0]}px,${last[2][1]}px)`;}
+  else{pk.style.transition='none';pk.style.transform=`translate(${last[1][0]}px,${last[1][1]}px)`;pk.getBoundingClientRect();pk.style.transition='';requestAnimationFrame(()=>{pk.style.transform=`translate(${last[2][0]}px,${last[2][1]}px)`;});}}
+ else pk.style.opacity=0;
+ $('fill').style.width=((i+1)/S.steps.length*100)+'%';}
+function tick(){clearTimeout(timer);if(!playing||reduce)return;timer=setTimeout(()=>{const S=SCENES[sc];if(si<S.steps.length-1)show(si+1);else{ if(sc<SCENES.length-1){pick(sc+1);return;} playing=false;$('play').textContent='Replay';return;}tick();},4800);}
+function pick(i){sc=i;[...tabs.children].forEach((b,k)=>b.setAttribute('aria-selected',k===i));build();show(0,true);tick();}
+SCENES.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.role='tab';b.textContent=(i+1)+'. '+s.name;b.onclick=()=>{playing=true;$('play').textContent='Pause';pick(i);};tabs.appendChild(b);});
+$('next').onclick=()=>{const S=SCENES[sc];if(si<S.steps.length-1)show(si+1);else if(sc<SCENES.length-1)pick(sc+1);tick();};
+$('prev').onclick=()=>{if(si>0)show(si-1);else if(sc>0){pick(sc-1);show(SCENES[sc].steps.length-1,true);}tick();};
+$('play').onclick=()=>{if($('play').textContent==='Replay'){pick(0);playing=true;$('play').textContent='Pause';tick();return;}playing=!playing;$('play').textContent=playing?'Pause':'Play';tick();};
+addEventListener('keydown',e=>{if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click();if(e.key===' '&&e.target===document.body){e.preventDefault();$('play').click();}});
+if(reduce){playing=false;$('play').textContent='Play';}
+pick(0);
+</script>
+</body>
+</html>
