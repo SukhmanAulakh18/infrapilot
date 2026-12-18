@@ -27,7 +27,7 @@ No account, no token and no key. The sandbox is a live copy with made-up people 
 
 > The sandbox sleeps when nobody uses it, so the first load can take about a minute. Nothing in it is real, and it resets itself when it restarts.
 
-<p align="center"><img src="docs/assets/live-sandbox.gif" alt="A recording of the live sandbox: signing in as Dana, opening a production Redis request that needs two approvals, approving it as Paul and then as Pat, and watching it move to Approved" width="900"></p>
+<p align="center"><img src="docs/assets/live-sandbox.gif" alt="A full-resolution recording of the live sandbox: signing in as Dana, opening a production Redis request that needs two approvals, approving it as Pat and then as Paul, and watching it move to Approved" width="900"></p>
 
 The recording above is that exact path. To do it yourself:
 
