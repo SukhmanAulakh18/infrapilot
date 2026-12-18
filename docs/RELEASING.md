@@ -46,11 +46,11 @@ it pins does not have yet.
 Always verify the digest you are about to deploy, not a tag:
 
 ```bash
-IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:88efbf666c89b9979b33e3c82ceec37f55a3fdcfd972064b953411048ab5be6c   # API, v0.3.40
-# reconciler v0.3.40: ...@sha256:7a407b1e3e76346b409f8fa5e0bea7a05c1fd0892d07ad028916295743bb4333
+IMG=ghcr.io/sukhmanaulakh18/infrapilot@sha256:124ca9fb62e2abb8d5a963f0e413cde11763e28a7ec243674386eaf3187fc4e0   # API, v0.3.41
+# reconciler v0.3.41: ...@sha256:8e91c49cfa9376b21340607301c88843353aec3d78bda76e45831fae1b5c5121
 
 cosign verify "$IMG" \
-  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.40 \
+  --certificate-identity https://github.com/SukhmanAulakh18/infrapilot/.github/workflows/release.yml@refs/tags/v0.3.41 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 gh attestation verify "oci://$IMG" --repo SukhmanAulakh18/infrapilot
