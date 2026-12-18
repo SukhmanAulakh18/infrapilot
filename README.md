@@ -4,7 +4,7 @@
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 [![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
-[![Live sandbox](https://img.shields.io/badge/live%20sandbox-open-2f8f4e)](https://infrapilot-sandbox.onrender.com/console/)
+[![Test it in the sandbox](https://img.shields.io/badge/test%20it-live%20sandbox-2f8f4e)](https://infrapilot-sandbox.onrender.com/console/)
 [![Deploy the sandbox to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/SukhmanAulakh18/infrapilot)
 
 ### Give every team the keys to shared infrastructure. Keep the lock.
@@ -19,11 +19,11 @@
 
 <p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"></p>
 
-## Try it yourself in five minutes
+## Test it yourself in the sandbox
 
 No account, no token and no key. The sandbox is a live copy with made-up people and made-up requests.
 
-**[Open the live sandbox](https://infrapilot-sandbox.onrender.com/console/)**, then click one of the people on the right ("Try it as someone"). You can switch person at any time from the top bar.
+**[Open the sandbox](https://infrapilot-sandbox.onrender.com/console/)**, then click one of the six people on the sign-in page. Dana is marked "Start here". You can switch person at any time from the top bar.
 
 > The sandbox sleeps when nobody uses it, so the first load can take about a minute. Nothing in it is real, and it resets itself when it restarts.
 
@@ -80,7 +80,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [try it](#try-it-yourself-in-five-minutes) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
