@@ -8,6 +8,7 @@
 <meta property="og:title" content="InfraPilot: agents propose, people approve">
 <meta property="og:description" content="Self-service Kafka, Elasticsearch, Redis and Kubernetes with policy checks, two-person approval for production and a tamper-evident audit log.">
 <meta property="og:image" content="https://sukhmanaulakh18.github.io/infrapilot/assets/console-request.png">
+<script>try{var t=localStorage.getItem("ip-theme");document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light");document.documentElement.classList.add("js")}catch(e){document.documentElement.classList.add("js")}</script>
 <style>
 :root { --bg:#fbfaf7; --soft:#f1eee7; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --blue2:#5d86ae; --blue3:#9bb6d0; --c-kafka:#d9531e; --c-es:#1f8a70; --c-redis:#c23a4b; --c-k8s:#3a63d1; --paper:#fffefb; color-scheme: light; }
 * { box-sizing: border-box; }
@@ -22,8 +23,8 @@ nav a.pill { color:var(--ink); text-decoration:none; padding:8px 16px; border:1p
 h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height:1.04; margin:0 0 22px; font-weight:500; letter-spacing:-0.035em; max-width: 13ch; }
 .lead { color:var(--ink2); font-size:1.15rem; max-width: 50ch; margin:0 0 28px; }
 .cta { display:flex; gap:12px; flex-wrap:wrap; }
-.btn { display:inline-block; padding:12px 20px; background:var(--ink); color:#fff; text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
-.btn.ghost { background:#fff; color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.btn { display:inline-block; padding:12px 20px; background:var(--ink); color:var(--bg); text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
+.btn.ghost { background:var(--paper); color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
 .btn:hover { opacity:.88; } .btn:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .frame { margin-top: 48px; padding: clamp(14px, 4vw, 44px); background:var(--soft); border:1px solid var(--rule); border-radius:20px; }
 .window { background:#fffefb; border:1px solid var(--rule); border-radius:12px; overflow:hidden; box-shadow: 0 20px 50px rgba(29,28,26,.08); }
@@ -86,35 +87,74 @@ footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute
 .tile strong { display:block; font-weight:600; } .tile span { color:var(--mute); font-size:.88rem; }
 .links { display:flex; gap:18px; flex-wrap:wrap; margin-top:22px; }
 @media (max-width: 860px) { .feat { grid-template-columns:minmax(0,1fr); } .works { grid-template-columns:repeat(2,minmax(0,1fr)); } .float { position:static; max-width:none; margin-top:12px; } }
-.ctl { background:#141416; color:#ecebe8; margin:0 calc(50% - 50vw); padding:88px 0 96px; }
+.ctl { margin:0 calc(50% - 50vw); padding:88px 0 96px; background:var(--soft); border-block:1px solid var(--rule); }
 .ctl .in { max-width:1120px; margin:0 auto; padding:0 24px; }
-.ctl h2 { color:#fff; } .ctl .sub { color:#9b9a96; }
 .ctl-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:56px 28px; margin-top:48px; }
 .ctl-item .mini { height:176px; display:grid; place-items:center; }
-.ctl-item p { margin:22px 0 0; color:#8f8e8a; font-size:1rem; line-height:1.5; }
-.ctl-item p b { color:#fff; font-weight:600; }
-.m { width:100%; max-width:232px; background:#1c1c1f; border:1px solid #2c2c30; border-radius:14px; padding:14px 16px; font-size:.82rem; color:#cfcdc8; }
+.ctl-item p { margin:22px 0 0; color:var(--mute); font-size:1rem; line-height:1.5; }
+.ctl-item p b { color:var(--ink); font-weight:600; }
+.m { width:100%; max-width:232px; background:var(--paper); border:1px solid var(--rule); border-radius:14px; padding:14px 16px; font-size:.82rem; color:var(--ink2); box-shadow:0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent), 0 10px 24px color-mix(in srgb, var(--ink) 6%, transparent); }
 .m .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:5px 0; }
-.m .row + .row { border-top:1px solid #26262a; }
-.m .hd { color:#fff; font-weight:600; margin-bottom:4px; }
-.m .dim { color:#7f7e7a; }
+.m .row + .row { border-top:1px solid var(--rule); }
+.m .hd { color:var(--ink); font-weight:600; margin-bottom:4px; }
+.m .dim { color:var(--mute); }
 .m .mono { font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace; font-size:.74rem; }
-.yes,.no { flex:none; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:.68rem; font-weight:700; color:#0d0d0e; }
-.yes { background:#4cc26b; } .no { background:#ef5b4c; }
-.pill { padding:1px 9px; border-radius:999px; background:#2a2a2f; color:#d9d7d2; font-size:.72rem; }
-.m .meter2 { height:6px; border-radius:6px; background:#2a2a2f; overflow:hidden; margin-top:4px; } .m .meter2 i { display:block; height:100%; background:#7fc4ad; }
-.m .btns { display:flex; justify-content:flex-end; gap:10px; margin-top:10px; align-items:center; } .m .btns .a { background:#fff; color:#111; border-radius:999px; padding:4px 14px; font-weight:600; font-size:.78rem; }
+.yes,.no { flex:none; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:.68rem; font-weight:700; color:#fff; }
+.yes { background:#2f8f4e; } .no { background:#c9402f; }
+.pill2 { padding:1px 9px; border-radius:999px; background:var(--soft); color:var(--ink2); font-size:.72rem; border:1px solid var(--rule); }
+.m .meter2 { height:6px; border-radius:6px; background:var(--soft); overflow:hidden; margin-top:4px; } .m .meter2 i { display:block; height:100%; background:var(--c-es); transform-origin:left; }
+.m .btns { display:flex; justify-content:flex-end; gap:10px; margin-top:10px; align-items:center; } .m .btns .a { background:var(--ink); color:var(--bg); border-radius:999px; padding:4px 14px; font-weight:600; font-size:.78rem; }
 .chain { display:flex; align-items:center; gap:6px; }
-.chain .b { flex:1; text-align:center; border:1px solid #38383d; border-radius:8px; padding:6px 0; font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:.7rem; color:#d9d7d2; background:#232327; }
-.chain .ar { color:#6a6965; }
-.bars { display:flex; align-items:flex-end; gap:6px; height:60px; margin:6px 0 4px; } .bars i { flex:1; background:#2f2f34; border-radius:4px; } .bars i.hi { background:#ff5fa2; }
+.chain .b { flex:1; text-align:center; border:1px solid var(--rule); border-radius:8px; padding:6px 0; font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:.7rem; color:var(--ink2); background:var(--soft); }
+.chain .ar { color:var(--mute); }
+.bars { display:flex; align-items:flex-end; gap:6px; height:60px; margin:6px 0 4px; } .bars i { flex:1; background:var(--rule); border-radius:4px; transform-origin:bottom; } .bars i.hi { background:var(--c-redis); }
+.warnv { color:#a8660a; } .badv { color:#c9402f; } .goodv { color:#2f8f4e; }
+.strike { text-decoration:line-through; text-decoration-color:#c9402f; }
+html[data-theme="dark"] { --bg:#131315; --soft:#1b1b1e; --rule:#2c2c31; --ink:#f2efe8; --ink2:#cfccc5; --mute:#9d9a93; --blue:#8db3e0; --blue2:#6e97c2; --blue3:#3b5878; --paper:#1f1f23; color-scheme:dark; }
+html[data-theme="dark"] .warnv { color:#e0b050; } html[data-theme="dark"] .goodv { color:#5fcf80; }
+.theme { font:inherit; cursor:pointer; background:none; color:var(--ink); padding:8px 16px; border:1px solid var(--rule); border-radius:999px; margin-right:8px; }
+.theme:hover { background:var(--soft); }
+nav .right { display:flex; align-items:center; }
+.theme:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+
+/* motion: only when the visitor allows it, and only once a card scrolls into view */
+@media (prefers-reduced-motion:no-preference) {
+  .js .ctl-item { opacity:0; transform:translateY(18px); transition:opacity .6s ease, transform .6s cubic-bezier(.16,1,.3,1); }
+  .js .ctl-item.go { opacity:1; transform:none; }
+  .ctl-item:nth-child(5n+2){transition-delay:.07s} .ctl-item:nth-child(5n+3){transition-delay:.14s} .ctl-item:nth-child(5n+4){transition-delay:.21s} .ctl-item:nth-child(5n+5){transition-delay:.28s}
+  .js .go .row, .js .go .chain .b { animation:slidein .5s cubic-bezier(.16,1,.3,1) both; }
+  .js .go .row:nth-child(2){animation-delay:.25s} .js .go .row:nth-child(3){animation-delay:.4s} .js .go .row:nth-child(4){animation-delay:.55s} .js .go .row:nth-child(5){animation-delay:.7s}
+  .js .go .yes, .js .go .no { animation:pop .45s cubic-bezier(.34,1.56,.64,1) both; animation-delay:.9s; }
+  .js .go .row:nth-child(3) .yes, .js .go .row:nth-child(3) .no { animation-delay:1.1s; } .js .go .row:nth-child(4) .no, .js .go .row:nth-child(4) .yes { animation-delay:1.3s; } .js .go .row:nth-child(5) .no { animation-delay:1.5s; }
+  .js .go .no { animation-name:pop, shake; animation-duration:.45s, .5s; animation-delay:1.2s, 1.7s; animation-iteration-count:1,1; }
+  .js .go .chain .b { animation:slidein .5s both, glow 3.2s ease-in-out 1.2s infinite; }
+  .js .go .chain .b:nth-of-type(2){ animation-delay:.2s, 1.9s } .js .go .chain .b:nth-of-type(3){ animation-delay:.4s, 2.6s } .js .go .chain .b:nth-of-type(1){ animation-delay:0s, 1.2s }
+  .js .go .meter2 i { animation:fill 1.2s cubic-bezier(.16,1,.3,1) .4s both; }
+  .js .go .bars i { animation:grow .8s cubic-bezier(.16,1,.3,1) both; } .js .go .bars i:nth-child(2){animation-delay:.1s} .js .go .bars i:nth-child(3){animation-delay:.2s} .js .go .bars i:nth-child(4){animation-delay:.3s} .js .go .bars i:nth-child(5){animation-delay:.4s} .js .go .bars i:nth-child(6){animation-delay:.5s}
+  .js .go .bars i.hi { animation:grow .8s cubic-bezier(.16,1,.3,1) .3s both, beat 2.4s ease-in-out 1.4s infinite; }
+  .js .go .btns .a { animation:ring 2.4s ease-out 1.2s infinite; }
+  .js .go .typed { display:inline-block; overflow:hidden; white-space:nowrap; vertical-align:bottom; animation:type 1s steps(13) 1.1s both; }
+  .js .go .strike { animation:strike .5s ease .6s both; }
+  .js .go .flash { animation:flash 2.4s ease-in-out 1s infinite; }
+}
+@keyframes slidein { from { opacity:0; transform:translateX(-10px); } to { opacity:1; transform:none; } }
+@keyframes pop { 0% { transform:scale(0); } 100% { transform:scale(1); } }
+@keyframes shake { 0%,100% { transform:translateX(0); } 25% { transform:translateX(-3px); } 75% { transform:translateX(3px); } }
+@keyframes glow { 0%,100% { background:var(--soft); border-color:var(--rule); } 12%,24% { background:color-mix(in srgb, var(--blue) 16%, var(--soft)); border-color:var(--blue); } }
+@keyframes fill { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+@keyframes grow { from { transform:scaleY(0); } to { transform:scaleY(1); } }
+@keyframes beat { 0%,100% { opacity:1; } 50% { opacity:.55; } }
+@keyframes ring { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--ink) 35%, transparent); } 70%,100% { box-shadow:0 0 0 10px transparent; } }
+@keyframes type { from { width:0; } to { width:13ch; } }
+@keyframes strike { from { text-decoration-color:transparent; } to { text-decoration-color:#c9402f; } }
+@keyframes flash { 0%,100% { opacity:1; } 50% { opacity:.4; } }
 @media (max-width:1000px){ .ctl-grid{grid-template-columns:repeat(2,minmax(0,1fr));} } @media (max-width:560px){ .ctl-grid{grid-template-columns:minmax(0,1fr);} }
 [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <div class="wrap">
-<nav><div class="brand"><i></i>InfraPilot</div><a class="pill" href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></nav>
+<nav><div class="brand"><i></i>InfraPilot</div><div class="right"><button class="theme" id="theme" type="button" aria-pressed="false">Dark mode</button><a class="pill" href="https://github.com/SukhmanAulakh18/infrapilot">GitHub</a></div></nav>
 
 <header class="hero">
   <div class="marks" aria-hidden="true">
@@ -167,7 +207,7 @@ footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute
     <h2>Control without the ticket queue</h2>
     <p class="sub">The guardrails are part of the product, and each one is covered by a test.</p>
     <div class="ctl-grid">
-      <div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Roles</div><div class="row"><span>Developer</span><span class="pill">asks</span></div><div class="row"><span>Approver</span><span class="pill">decides</span></div><div class="row"><span>Auditor</span><span class="pill">reads</span></div><div class="row"><span>Operator</span><span class="pill">watches</span></div></div></div><p><b>Roles and permissions.</b> Developers ask, approvers decide, auditors read. Everything else is denied by default.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Production needs 2</div><div class="row"><span>pat</span><span class="yes">&#10003;</span></div><div class="row"><span>paul</span><span class="yes">&#10003;</span></div><div class="row"><span class="dim">dana, the requester</span><span class="no">&#10005;</span></div></div></div><p><b>Two-person approval.</b> Two different people approve production. The person who asked can never be one of them.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="row"><span>Look up policy</span><span class="yes">&#10003;</span></div><div class="row"><span>Check quota</span><span class="yes">&#10003;</span></div><div class="row"><span>Propose a request</span><span class="yes">&#10003;</span></div><div class="row"><span>Approve</span><span class="no">&#10005;</span></div><div class="row"><span>Apply</span><span class="no">&#10005;</span></div></div></div><p><b>Agent limits.</b> AI agents can propose. They have no tool to approve or to apply, and the service enforces it.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Audit chain</div><div class="chain"><span class="b">a3f9</span><span class="ar">&rarr;</span><span class="b">7c21</span><span class="ar">&rarr;</span><span class="b">e0b4</span></div><div class="row" style="margin-top:10px"><span class="dim">verify</span><span class="yes">&#10003;</span></div></div></div><p><b>Audit you can verify.</b> Every entry commits to the one before it, so an edited or removed entry is named.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Team isolation</div><div class="row"><span>acme</span><span class="pill">3 requests</span></div><div class="row"><span>globex</span><span class="pill">sees its own</span></div><div class="row"><span class="dim mono">acme/req-0126</span><span class="mono dim">not found</span></div></div></div><p><b>Tenant isolation.</b> One team cannot see or touch another team&rsquo;s requests, and a guess looks the same as nothing.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Refused, with the fix</div><div class="mono" style="color:#ef5b4c">replication 1</div><div class="mono dim" style="margin:2px 0 8px">prod minimum is 3</div><div class="row"><span class="mono" style="color:#4cc26b">replication 3</span><span class="yes">&#10003;</span></div></div></div><p><b>Policy that explains itself.</b> Every refusal says what to change, before anyone is asked to approve.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Team room</div><div class="row"><span>Kafka</span><span class="mono dim">104 / 1000 GB</span></div><div class="meter2"><i style="width:10%"></i></div><div class="row" style="border:0"><span>Redis</span><span class="mono dim">14 / 32 GB</span></div><div class="meter2"><i style="width:44%"></i></div></div></div><p><b>Quota, room and cost.</b> See the price and the shared capacity before an approval, not after the bill.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Drift found</div><div class="row"><span class="dim">approved</span><span class="mono">3 days</span></div><div class="row"><span class="dim">live</span><span class="mono" style="color:#e0b050">1000 ms</span></div><div class="btns"><span class="dim">needs approval</span><span class="a">Repair</span></div></div></div><p><b>Drift, reported.</b> A hand edit is shown, never silently undone. Only an approved repair changes it back.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">16 alert rules</div><div class="bars"><i style="height:40%"></i><i style="height:55%"></i><i style="height:35%"></i><i class="hi" style="height:90%"></i><i style="height:45%"></i><i style="height:30%"></i></div><div class="row" style="border:0"><span class="pill">page</span><span class="pill">ticket</span></div></div></div><p><b>Monitoring built in.</b> Prometheus rules and a Grafana dashboard ship with it, and each alert links to a runbook.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Approval request</div><div class="dim">prod topic acme.orders.events, 3 replicas, within quota</div><div class="btns"><span class="dim">Deny</span><span class="a">Approve</span></div></div></div><p><b>Approvals with context.</b> Approvers see the policy result, the quota and the cost on one screen.</p></div>
+      <div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Roles</div><div class="row"><span>Developer</span><span class="pill2">asks</span></div><div class="row"><span>Approver</span><span class="pill2">decides</span></div><div class="row"><span>Auditor</span><span class="pill2">reads</span></div><div class="row"><span>Operator</span><span class="pill2">watches</span></div></div></div><p><b>Roles and permissions.</b> Developers ask, approvers decide, auditors read. Everything else is denied by default.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Production needs 2</div><div class="row"><span>pat</span><span class="yes">&#10003;</span></div><div class="row"><span>paul</span><span class="yes">&#10003;</span></div><div class="row"><span class="dim">dana, the requester</span><span class="no">&#10005;</span></div></div></div><p><b>Two-person approval.</b> Two different people approve production. The person who asked can never be one of them.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="row"><span>Look up policy</span><span class="yes">&#10003;</span></div><div class="row"><span>Check quota</span><span class="yes">&#10003;</span></div><div class="row"><span>Propose a request</span><span class="yes">&#10003;</span></div><div class="row"><span>Approve</span><span class="no">&#10005;</span></div><div class="row"><span>Apply</span><span class="no">&#10005;</span></div></div></div><p><b>Agent limits.</b> AI agents can propose. They have no tool to approve or to apply, and the service enforces it.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Audit chain</div><div class="chain"><span class="b">a3f9</span><span class="ar">&rarr;</span><span class="b">7c21</span><span class="ar">&rarr;</span><span class="b">e0b4</span></div><div class="row" style="margin-top:10px"><span class="dim">verify</span><span class="yes">&#10003;</span></div></div></div><p><b>Audit you can verify.</b> Every entry commits to the one before it, so an edited or removed entry is named.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Team isolation</div><div class="row"><span>acme</span><span class="pill2">3 requests</span></div><div class="row"><span>globex</span><span class="pill2">sees its own</span></div><div class="row"><span class="dim mono">acme/req-0126</span><span class="mono dim">not found</span></div></div></div><p><b>Tenant isolation.</b> One team cannot see or touch another team&rsquo;s requests, and a guess looks the same as nothing.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Refused, with the fix</div><div class="mono badv strike">replication 1</div><div class="mono dim" style="margin:2px 0 8px">prod minimum is 3</div><div class="row"><span class="mono goodv"><span class="typed">replication 3</span></span><span class="yes">&#10003;</span></div></div></div><p><b>Policy that explains itself.</b> Every refusal says what to change, before anyone is asked to approve.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Team room</div><div class="row"><span>Kafka</span><span class="mono dim">104 / 1000 GB</span></div><div class="meter2"><i style="width:10%"></i></div><div class="row" style="border:0"><span>Redis</span><span class="mono dim">14 / 32 GB</span></div><div class="meter2"><i style="width:44%"></i></div></div></div><p><b>Quota, room and cost.</b> See the price and the shared capacity before an approval, not after the bill.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Drift found</div><div class="row"><span class="dim">approved</span><span class="mono">3 days</span></div><div class="row"><span class="dim">live</span><span class="mono warnv flash">1000 ms</span></div><div class="btns"><span class="dim">needs approval</span><span class="a">Repair</span></div></div></div><p><b>Drift, reported.</b> A hand edit is shown, never silently undone. Only an approved repair changes it back.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">16 alert rules</div><div class="bars"><i style="height:40%"></i><i style="height:55%"></i><i style="height:35%"></i><i class="hi" style="height:90%"></i><i style="height:45%"></i><i style="height:30%"></i></div><div class="row" style="border:0"><span class="pill2">page</span><span class="pill2">ticket</span></div></div></div><p><b>Monitoring built in.</b> Prometheus rules and a Grafana dashboard ship with it, and each alert links to a runbook.</p></div><div class="ctl-item"><div class="mini"><div class="m"><div class="hd">Approval request</div><div class="dim">prod topic acme.orders.events, 3 replicas, within quota</div><div class="btns"><span class="dim">Deny</span><span class="a">Approve</span></div></div></div><p><b>Approvals with context.</b> Approvers see the policy result, the quota and the cost on one screen.</p></div>
     </div>
   </div>
 </section>
@@ -337,6 +377,18 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
 </footer>
 </div>
 
+<script>
+(function(){
+  var b=document.getElementById('theme'),r=document.documentElement;
+  function paint(){var d=r.getAttribute('data-theme')==='dark';b.textContent=d?'Light mode':'Dark mode';b.setAttribute('aria-pressed',d?'true':'false')}
+  b.addEventListener('click',function(){var n=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('ip-theme',n)}catch(e){}paint()});
+  paint();
+  var items=document.querySelectorAll('.ctl-item');
+  if(!('IntersectionObserver' in window)){items.forEach(function(i){i.classList.add('go')});return}
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('go');io.unobserve(e.target)}})},{threshold:.25});
+  items.forEach(function(i){io.observe(i)});
+})();
+</script>
 <script>
 (function(){
   var root=document.querySelector('[data-player]'); if(!root) return;
