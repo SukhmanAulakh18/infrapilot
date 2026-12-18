@@ -19,6 +19,29 @@
 
 <p align="center"><img src="docs/assets/replay.svg" alt="An animated replay of one request: refused with a fix, checked, approved by two people while an agent is refused, applied by one leader, a hand edit reported as drift, and every step in a hash chain" width="900"></p>
 
+## Try it yourself in five minutes
+
+No account, no token and no key. The sandbox is a live copy with made-up people and made-up requests.
+
+**[Open the live sandbox](https://infrapilot-sandbox.onrender.com/console/)**, then click one of the people on the right ("Try it as someone"). You can switch person at any time from the top bar.
+
+> The sandbox sleeps when nobody uses it, so the first load can take about a minute. Nothing in it is real, and it resets itself when it restarts.
+
+<p align="center"><img src="docs/assets/live-sandbox.gif" alt="A recording of the live sandbox: signing in as Dana, opening a production Redis request that needs two approvals, approving it as Paul and then as Pat, and watching it move to Approved" width="900"></p>
+
+The recording above is that exact path. To do it yourself:
+
+| Step | Click | What you should see |
+|---|---|---|
+| 1 | **Dana** (developer, team acme) | Her team's requests, her quota, and the journey every request takes. |
+| 2 | Open **acme:cache** (a production request) | It needs **two** human approvals. Dana asked for it, so she cannot approve it. |
+| 3 | Switch person to **Pat**, open it, press **Approve**, then **Confirm: approve** | One of two approvals. The request stays pending. |
+| 4 | Switch to **Paul** and approve the same request | Two different people: it moves to **Approved** and goes to the reconciler. |
+| 5 | Switch to **Ada** (auditor), open **Audit**, press **Verify chain** | Your own approvals are in the log, and the chain reports intact. |
+| 6 | Switch to **Gia** (a different team) | An empty list. She cannot see team acme's requests. |
+
+Two approvals from the same person do not count twice, and an AI agent can never approve. Those rules are tested in the real stack: run `scripts/walkthrough.sh` for a terminal version of the same story, with a forged token refused, an agent refused, two people for production, Kafka and Elasticsearch created for real, and the audit chain verified. Its latest output is on the [project page](https://sukhmanaulakh18.github.io/infrapilot/#watch).
+
 ## At a glance
 
 | If you are... | Read this | The short version |
@@ -41,7 +64,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [try it](#try-it-yourself-in-five-minutes) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
