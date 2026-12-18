@@ -1,0 +1,29 @@
+name: kubernetes
+# Runs the Kubernetes backend's integration test against a real kind cluster:
+# quota, default limits, pod security, drift and repair, refusal to touch
+# namespaces the reconciler does not own, and retirement. Separate from ci so a
+# cluster problem is visible on its own.
+on:
+  push:
+    paths: ['internal/k8sstore/**', 'deploy/kubernetes-backend/**', 'scripts/k8s-test.sh', '.github/workflows/kubernetes.yml']
+  pull_request:
+    paths: ['internal/k8sstore/**', 'deploy/kubernetes-backend/**', 'scripts/k8s-test.sh', '.github/workflows/kubernetes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Create a kind cluster
+        run: |
+          kind version
+          kind create cluster --name infrapilot-test --wait 120s
+          kubectl --context kind-infrapilot-test version
+      - name: Run the Kubernetes backend test
+        run: scripts/k8s-test.sh kind-infrapilot-test
