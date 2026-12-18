@@ -44,7 +44,7 @@ you are back to the first guard only.
 How it was checked: unit tests against a fake API (including that unmanaged namespaces get no write calls at all), and
 `scripts/k8s-test.sh`, which runs the same backend against a real kind cluster: a pod that names no size starts under the defaults, the pod quota
 refuses the next one, production refuses an unhardened pod, each hand-made change shows up as drift and one repair clears it all, and retirement waits
-for stored data. That test needs a cluster and is not in CI.
+for stored data. That test needs a cluster, so it runs in its own `kubernetes` workflow on a kind cluster (single node, so it does not exercise multi-node scheduling).
 
 ## Redis access: a password shown once
 

@@ -43,7 +43,7 @@ containers in CI, but not yet against production-like clusters.
 | Redis | `scripts/redis-test.sh`, CI `integration` job | Limiter script, lock, fencing, backend |
 | End to end | `scripts/e2e-test.sh`, CI `integration` job | Submit, approve, two competing reconcilers, failover to a higher fencing token |
 | Kafka, Elasticsearch | CI `integration` job only | Real topic and template creation and idempotence |
-| Kubernetes namespaces | `scripts/k8s-test.sh` against a kind cluster (**not in CI**) | Real quota, default limits, pod security, drift and repair, refusal to touch unmanaged namespaces, retirement waits for stored data |
+| Kubernetes namespaces | `scripts/k8s-test.sh` against a kind cluster; the `kubernetes` workflow runs it in CI when the backend, its RBAC or the script changes | Real quota, default limits, pod security, drift and repair, refusal to touch unmanaged namespaces, retirement waits for stored data |
 | Supply chain | CI `security` and `image` jobs, `release` workflow | `govulncheck`, `gitleaks`, `semgrep`, image build and Trivy scan (HIGH/CRITICAL with a fix fail the build); actions pinned to commit SHAs |
 
 47 integration test functions in total. Tests are mutation-checked: each safety rule below was

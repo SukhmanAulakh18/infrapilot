@@ -1,6 +1,7 @@
 # InfraPilot
 
 [![CI](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml/badge.svg)](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/ci.yml)
+[![Kubernetes](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/kubernetes.yml/badge.svg)](https://github.com/SukhmanAulakh18/infrapilot/actions/workflows/kubernetes.yml)
 ![Go](https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 [![Project page](https://img.shields.io/badge/project%20page-live-2f5d8a)](https://sukhmanaulakh18.github.io/infrapilot/)
