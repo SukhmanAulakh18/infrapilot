@@ -472,10 +472,10 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
   function finish(s){ if(done) return; done=true; state=s; set('box', s==='up'?'online':'not responding'); paint(); }
   setTimeout(function(){ if(done) return; if(ok()){ state='wake'; set('box','waking up'); paint(); } else finish('down'); },12000);
   setTimeout(function(){ if(!done) finish('down'); },75000);
-  /* /readyz allows cross-site reads. A reply with a status is the sandbox itself answering; a network error is a
-     down sandbox, or one still on a build from before that header, so only an open Render incident calls it down. */
+  /* /readyz allows cross-site reads, so a reply with a status is the sandbox itself answering and a network error
+     means it is not reachable (Render's own error page carries no such header). */
   fetch('https://infrapilot-sandbox.onrender.com/readyz',{cache:'no-store'}).then(function(r){ finish(r.ok?'up':'down'); })
-    .catch(function(){ setTimeout(function(){ finish(ok()?'up':'down'); },1500); });
+    .catch(function(){ setTimeout(function(){ finish('down'); },1500); });
   fetch('https://status.render.com/api/v2/summary.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     var inc=(d.incidents||[])[0];
     render = inc ? inc.name+' ('+inc.status+')' : d.status.description;
