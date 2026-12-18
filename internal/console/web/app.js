@@ -252,7 +252,7 @@
     if (me.can_view_ops || me.can_read_audit) nav.append(h('span', { class: 'group', text: 'Govern' }));
     if (me.can_view_ops) nav.append(item('ops', 'Operations'));
     if (me.can_read_audit) nav.append(item('audit', 'Audit'));
-    nav.append(h('span', { class: 'group', text: 'Learn' }), item('tour', 'Take the tour'), item('help', 'How it works'));
+    nav.append(h('span', { class: 'group', text: 'Learn' }), item('monitoring', 'Monitoring'), item('tour', 'Take the tour'), item('help', 'How it works'));
     const who = clear($('who')); who.hidden = false;
     who.append(...[h('strong', { text: me.subject }), h('span', { class: 'role', text: (me.roles || []).join(', ') || 'no roles' }), me.tenant ? h('span', { class: 'role', text: me.tenant }) : null,
       h('button', { class: 'quiet', text: 'Sign out', onclick: () => signOut() })].filter(Boolean));
@@ -269,13 +269,13 @@
   function render() {
     clearInterval(timer);
     const { path } = route();
-    const v = ['requests', 'new', 'live', 'assistant', 'ops', 'audit', 'tour', 'help'].includes(path) ? path : 'requests';
+    const v = ['requests', 'new', 'live', 'assistant', 'ops', 'audit', 'monitoring', 'tour', 'help'].includes(path) ? path : 'requests';
     if (v === 'assistant' && !me.assistant) return go('requests');
     if (v === 'audit' && !me.can_read_audit) return go('requests');
     if (v === 'ops' && !me.can_view_ops) return go('requests');
     for (const b of $('nav').children) v === b.dataset.v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-    document.title = { requests: 'Requests', new: 'New request', live: 'On the platforms', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', tour: 'Tour', help: 'How it works' }[v] + ' | InfraPilot';
-    ({ requests: viewRequests, new: viewNew, live: viewLive, assistant: viewAssistant, ops: viewOps, audit: viewAudit, tour: viewTour, help: viewHelp })[v]();
+    document.title = { requests: 'Requests', new: 'New request', live: 'On the platforms', assistant: 'Assistant', ops: 'Operations', audit: 'Audit', monitoring: 'Monitoring', tour: 'Tour', help: 'How it works' }[v] + ' | InfraPilot';
+    ({ requests: viewRequests, new: viewNew, live: viewLive, assistant: viewAssistant, ops: viewOps, audit: viewAudit, monitoring: viewMonitoring, tour: viewTour, help: viewHelp })[v]();
   }
 
   // ---------- the journey: stages come from the server; this only draws them ----------
@@ -864,12 +864,36 @@
           stat(String(o.approved), 'approved, open', 'Approved requests the reconciler keeps in place.'),
           stat(o.watermark_pct + '%', 'watermark', 'New requests are refused past this share of a pool.')),
         h('section', { class: 'card' }, h('h2', { text: 'Shared pools' }), h('p', { class: 'sub', text: 'Used plus what open requests hold, against capacity from the limits file.' }), pools),
-        h('p', { class: 'sub', text: 'For time series, alerts and a Grafana dashboard, scrape /metrics. See docs/OPERATIONS.md.' }));
+        h('div', { class: 'actions' }, h('button', { text: 'Open monitoring', onclick: () => go('monitoring') }), h('span', { class: 'sub', text: ' Time series, 16 alerts and a Grafana dashboard come from scraping /metrics.' })));
     };
     clear($('main')).append(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Operations' }), h('p', { class: 'sub', text: 'Queue and shared-pool health. Updates every 15 seconds.' })), h('button', { class: 'secondary', onclick: load, text: 'Refresh' })), body);
     body.append(skeleton(3));
     timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
     await load();
+  }
+
+
+  // ---------- monitoring: what is watched, and what it looks like ----------
+  function viewMonitoring() {
+    const repo = 'https://github.com/SukhmanAulakh18/infrapilot/blob/main/';
+    const link = (text, path) => h('a', { class: 'btn', href: repo + path, target: '_blank', rel: 'noopener', text });
+    const shot = (file, alt, cap) => h('figure', { class: 'shot' }, h('img', { src: file, alt, loading: 'lazy' }), h('figcaption', { class: 'sub', text: cap }));
+    const watched = [
+      ['Availability and speed', 'Burn-rate alerts on the error budget, p95 latency by route, and a down alert.'],
+      ['Security', 'A failed audit hash chain pages someone. So does a stale token revocation list.'],
+      ['Applying changes', 'Exactly one leader must be applying approved work. Stuck work reaches a dead-letter alert.'],
+      ['Reality against approval', 'A live resource that differs from what was approved, or that InfraPilot did not create.'],
+      ['Workflow and capacity', 'Requests waiting over four hours, and shared pools above 80 percent.']];
+    clear($('main')).append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Monitoring' }), h('p', { class: 'sub', text: 'What is watched and what it looks like. The API and the reconciler each expose Prometheus metrics. Sixteen alert rules link to a runbook, and a Grafana dashboard ships with the project.' }))),
+      h('section', { class: 'card' }, h('h2', { text: 'The Grafana dashboard' }), h('p', { class: 'sub', text: 'Request rate, error ratio, latency, the approval queue and how long the oldest request has waited, audit-chain health, pool use, reconciler leadership and drift.' }),
+        shot('monitoring-grafana.jpg', 'The InfraPilot Grafana dashboard with request rate, error ratio, p95 latency, queue, audit chain, pool use and reconciler panels', 'Captured from the local Compose stack while a load tool ran against it. Not the hosted sandbox, which has no Prometheus.'),
+        h('div', { class: 'actions' }, link('Dashboard definition', 'deploy/prometheus/grafana-dashboard.json'), link('Alert rules', 'deploy/prometheus/alerts.yml'), link('Runbook', 'docs/RUNBOOK.md'))),
+      h('section', { class: 'card' }, h('h2', { text: 'Alerts' }), h('p', { class: 'sub', text: 'Every alert has a section in the runbook, and a test fails if one does not.' }),
+        shot('monitoring-alerts.jpg', 'Prometheus showing the InfraPilot alert rules, with the drift alert firing', 'Prometheus on the same local stack. Drift is firing and an unmanaged resource is pending because resources were changed by hand during failure tests, which is what those alerts are for.')),
+      h('section', { class: 'card' }, h('h2', { text: 'What is watched' }), h('ul', { class: 'watched' }, watched.map((w) => h('li', {}, h('strong', { text: w[0] }), h('span', { text: ' ' + w[1] }))))),
+      h('section', { class: 'card' }, h('h2', { text: 'See it on your machine' }), h('p', { class: 'sub', text: 'Run the full stack with Prometheus, Alertmanager and Grafana beside it. Grafana opens on 127.0.0.1:3030 and the generated admin password is in deploy/compose/.env.' }), h('pre', {}, h('code', { text: 'MONITORING=1 deploy/compose/init.sh' })),
+        h('p', { class: 'sub', text: 'On Kubernetes, deploy/k8s/observability has a PodMonitor, the same rules as a PrometheusRule, and the dashboard.' })));
   }
 
   // ---------- audit ----------

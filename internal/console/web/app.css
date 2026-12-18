@@ -459,3 +459,12 @@ main h1 { font-size: clamp(2rem, 1.4rem + 1.4vw, 2.6rem); letter-spacing: -0.032
 button.primary:hover { transform: translateY(-1px); }
 button.primary:active { transform: translateY(0); }
 @media (prefers-reduced-motion: reduce) { button.primary:hover { transform: none; } }
+
+/* monitoring page */
+.shot { margin: var(--space-md) 0 0; display: grid; gap: var(--space-xs); }
+.shot img { width: 100%; height: auto; display: block; border: 1px solid var(--color-rule); border-radius: var(--radius-card); }
+.watched { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-sm); }
+.watched li { color: var(--color-ink-2); line-height: 1.5; } .watched strong { color: var(--color-ink); }
+main > .card { margin-top: var(--space-md); }
+a.btn { display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 var(--space-md); border: 1px solid var(--color-rule-2); border-radius: 999px; color: var(--color-ink); text-decoration: none; background: var(--color-paper-2); }
+a.btn:hover { border-color: var(--color-accent); }

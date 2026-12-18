@@ -121,7 +121,7 @@ func TestEmbeddedAssetsAreExactlyTheExpectedSet(t *testing.T) {
 		}
 		return nil
 	})
-	for _, want := range []string{"index.html", "app.css", "app.js", "tokens.css", "base.css"} {
+	for _, want := range []string{"index.html", "app.css", "app.js", "tokens.css", "base.css", "monitoring-grafana.jpg", "monitoring-alerts.jpg"} {
 		if !got[want] {
 			t.Errorf("missing %s", want)
 		}
