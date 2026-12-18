@@ -28,10 +28,10 @@ What to expect: the data is made up, held in memory and forgotten on every resta
 scripts/sandbox.sh        # needs Go; open http://127.0.0.1:8080/console/
 ```
 
-Or with Docker, no Go needed (the image is the signed v0.3.43 release):
+Or with Docker, no Go needed (the image is the signed v0.3.44 release):
 
 ```bash
-docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:c210f11a5296c075cea893d457028f5b4aa65b2e0eca7b3b83ac142e0531d673
+docker run --rm -p 8080:8080 -e DEMO_MODE=1 -e LISTEN_ADDR=0.0.0.0:8080 ghcr.io/sukhmanaulakh18/infrapilot@sha256:3e4f87a3a17f8b433dcdab4f334789f0a5a55a37fd0c9ca14381df889be694d1
 ```
 
 The sandbox (`DEMO_MODE=1`) makes its own throwaway signing key, fills an in-memory store with a
