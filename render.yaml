@@ -2,6 +2,9 @@
 # It has made-up people, sample data held in memory, and no reconciler, so it stops at "approved".
 # Nothing here is a real credential: the signing keys are made fresh each time it starts.
 # Free web services sleep when idle (the first visit takes about a minute) and restart now and then.
+# The assistant is on only when the owner types a model key into Render (sync: false keeps it out of git).
+# It is capped at ASSISTANT_DAILY_LIMIT model calls a day, plus a per-person rate limit, so a public
+# sandbox cannot run up a bill; without the key the console simply hides the Assistant.
 # Setup: docs/SHOWCASE.md, "Host the sandbox on Render".
 services:
   - type: web
@@ -20,3 +23,9 @@ services:
         value: "10000"
       - key: LISTEN_ADDR
         value: 0.0.0.0:10000
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ASSISTANT_MODEL
+        value: claude-haiku-5-5
+      - key: ASSISTANT_DAILY_LIMIT
+        value: "150"

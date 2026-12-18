@@ -18,6 +18,8 @@ A public copy anyone can click through. Render's pages say a free web service ne
 2. Pick this repository. The root `render.yaml` is a copy of `deploy/render/render.yaml` (a test keeps them identical), so the default path works. Then **Apply**.
 3. When it shows **Live**, open the `onrender.com` address. Sign in as one of the made-up people on the welcome page.
 
+4. Optional, to switch on the assistant: in the service's **Environment** page, paste your own model key as `ANTHROPIC_API_KEY`. The blueprint already sets a small model and a cap of 150 model calls a day (`ASSISTANT_DAILY_LIMIT`) on top of the per-person rate limit, so a public visitor cannot run up a bill. Questions and request text go to the Anthropic API when it is on. Remove the key and the Assistant disappears from the console.
+
 What to expect: the data is made up, held in memory and forgotten on every restart (the server also restarts itself every six hours and makes fresh keys). The signed image was checked locally with exactly these settings. A free service sleeps after 15 minutes without a visit, so the first visit afterwards takes about a minute, and Render allows a limited number of free instance hours a month. There is no reconciler, so requests stop at approved.
 
 ## Start the sandbox
