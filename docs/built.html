@@ -4,118 +4,255 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How InfraPilot is built</title>
-<meta name="description" content="An animated walk through InfraPilot: the system, one request traced hop by hop, and an AI agent trying to approve its own work.">
+<meta name="description" content="An animated walk through InfraPilot: the system, the layers, one request traced hop by hop, and an AI agent trying to approve its own work.">
+<script>(function(){var r=document.documentElement,t=null;try{t=sessionStorage.getItem('ip-theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';r.setAttribute('data-theme',t)})();</script>
 <style>
-:root { --bg:#fbfaf7; --soft:#f1eee7; --paper:#fffefb; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --bluebg:#e6eef6; --ok:#2f7a5a; --okbg:#e4f1ea; --bad:#a8321f; --badbg:#f7e7e3; color-scheme: light dark; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0b0b0c; --soft:#151517; --paper:#121214; --rule:#2b2b2f; --ink:#f1efe9; --ink2:#c9c6be; --mute:#9a978f; --blue:#8db3e0; --bluebg:#1a2736; --ok:#7fc4ad; --okbg:#14261f; --bad:#f0836f; --badbg:#2b1713; } }
-* { box-sizing:border-box; } html { scroll-behavior:smooth; }
-body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; }
-.wrap { max-width:1120px; margin:0 auto; padding:0 24px 80px; }
-nav { display:flex; justify-content:space-between; align-items:center; padding:22px 0; }
-nav a { color:var(--ink); text-decoration:none; font-size:.92rem; padding:8px 16px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); }
-.brand { font-weight:650; letter-spacing:-.01em; }
-h1 { font-size:clamp(2.2rem,1.4rem + 3vw,3.6rem); line-height:1.04; letter-spacing:-.035em; margin:28px 0 12px; font-weight:650; text-wrap:balance; }
-.lead { color:var(--ink2); font-size:1.15rem; max-width:60ch; margin:0 0 28px; }
-.tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
-.tabs button { font:inherit; font-size:.95rem; padding:9px 18px; border-radius:999px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; transition:background-color .2s, border-color .2s, color .2s; }
-.tabs button[aria-selected="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
-.tabs button:focus-visible, .ctl button:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
-.stage { background:var(--soft); border:1px solid var(--rule); border-radius:24px; padding:clamp(10px,2vw,22px); }
-svg { display:block; width:100%; height:auto; }
-.nd rect { fill:var(--paper); stroke:var(--rule); stroke-width:1.4; transition:fill .45s, stroke .45s, opacity .45s; }
-.nd text { fill:var(--ink); font-size:15px; font-weight:600; }
-.nd .sub { font-weight:400; font-size:12.5px; fill:var(--mute); }
-.nd { opacity:.45; transition:opacity .45s; } .nd.seen { opacity:.8; } .nd.on { opacity:1; } .nd.chip.on rect { animation:pop .5s both; } @keyframes pop { 0%{transform:scale(.96);} 60%{transform:scale(1.03);} 100%{transform:scale(1);} } .nd.on:not(.chip):not(.zone) rect { animation:glow 2.4s ease-in-out infinite; } @keyframes glow { 0%,100%{filter:drop-shadow(0 0 0 transparent);} 50%{filter:drop-shadow(0 0 10px color-mix(in srgb, var(--blue) 55%, transparent));} } .nd rect { transform-box:fill-box; transform-origin:center; } .fl { fill:none; stroke:#fff; stroke-width:2.2; stroke-dasharray:3 14; stroke-linecap:round; opacity:0; } .fl.on { opacity:.9; animation:flow 1s linear infinite; } @keyframes flow { to { stroke-dashoffset:-34; } } .nd.on.ok.chip rect{}
-.nd.on rect { fill:var(--bluebg); stroke:var(--blue); }
-.nd.ok.on rect { fill:var(--okbg); stroke:var(--ok); } .nd.bad.on rect { fill:var(--badbg); stroke:var(--bad); }
-.nd.zone rect { fill:none; stroke-dasharray:7 6; } .nd.zone.on rect { fill:none; }
-.ed { fill:none; stroke:var(--blue); stroke-width:2.2; stroke-linecap:round; stroke-dasharray:var(--len) var(--len); stroke-dashoffset:var(--len); transition:stroke-dashoffset .8s cubic-bezier(.2,.7,.2,1), opacity .4s; opacity:.0; }
-.ed.seen { stroke-dashoffset:0; opacity:.35; } .ed.on { stroke-dashoffset:0; opacity:1; }
-.ed.bad { stroke:var(--bad); } .ed.ok { stroke:var(--ok); }
-.lb { font-size:12.5px; fill:var(--mute); text-anchor:middle; opacity:0; transition:opacity .4s; } .lb.seen,.lb.on { opacity:1; } .lb.on { fill:var(--ink); font-weight:600; }
-.pk { fill:var(--blue); transition:transform .8s cubic-bezier(.2,.7,.2,1), fill .3s; filter:drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 60%, transparent)); }
-.pk.bad { fill:var(--bad); } .pk.ok { fill:var(--ok); }
-.narr { display:grid; grid-template-columns:auto 1fr; gap:6px 18px; align-items:start; margin-top:20px; min-height:92px; }
-.cnt { font-size:.85rem; color:var(--mute); padding-top:4px; font-variant-numeric:tabular-nums; }
-.narr h2 { margin:0; font-size:1.35rem; letter-spacing:-.02em; } .narr p { grid-column:2; margin:0; color:var(--ink2); max-width:70ch; }
-.narr h2, .narr p { transition:opacity .3s; } .narr.sw h2, .narr.sw p { opacity:0; }
-.ctl { display:flex; gap:10px; align-items:center; margin-top:16px; }
-.ctl button { font:inherit; font-size:.92rem; padding:9px 18px; border-radius:10px; border:1px solid var(--rule); background:var(--paper); color:var(--ink); cursor:pointer; }
-.ctl button.p { background:var(--ink); color:var(--bg); border-color:var(--ink); }
-.bar { flex:1; height:4px; border-radius:4px; background:var(--rule); overflow:hidden; } .bar i { display:block; height:100%; width:0; background:var(--blue); transition:width .5s; }
-.more { margin-top:56px; display:grid; gap:18px; }
-.more h2 { font-size:1.6rem; letter-spacing:-.025em; margin:0; } .more img { width:100%; border:1px solid var(--rule); border-radius:18px; }
-.more a { color:var(--blue); }
-@media (prefers-reduced-motion: reduce) { .fl.on,.nd.on rect,.nd.chip.on rect { animation:none; } .nd, .ed, .lb, .pk, .narr h2, .narr p { transition:none; } }
+:root{--bg:#fbfaf7;--soft:#f1eee7;--paper:#fffefb;--rule:#e6e1d6;--ink:#1d1c1a;--ink2:#45423c;--mute:#67625a;--blue:#2f5d8a;--bluebg:#e9f0f7;--ok:#2f7a5a;--okbg:#e6f2eb;--bad:#b23a26;--badbg:#f8e8e4;--kafka:#d9531e;--es:#1f8a70;--redis:#c23a4b;--k8s:#3a63d1;--shadow:rgba(29,28,26,.08);--ease:cubic-bezier(.22,1,.36,1);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e0e10;--soft:#151518;--paper:#1c1c20;--rule:#2d2d33;--ink:#f2efe8;--ink2:#cfccc5;--mute:#9d9a93;--blue:#8db3e0;--bluebg:#1a2838;--ok:#7fc4ad;--okbg:#14271f;--bad:#f0836f;--badbg:#2d1813;--kafka:#f0895b;--es:#4fc3a1;--redis:#ef7383;--k8s:#88a3f3;--shadow:rgba(0,0,0,.45);color-scheme:dark}}
+html[data-theme="dark"]{--bg:#0e0e10;--soft:#151518;--paper:#1c1c20;--rule:#2d2d33;--ink:#f2efe8;--ink2:#cfccc5;--mute:#9d9a93;--blue:#8db3e0;--bluebg:#1a2838;--ok:#7fc4ad;--okbg:#14271f;--bad:#f0836f;--badbg:#2d1813;--kafka:#f0895b;--es:#4fc3a1;--redis:#ef7383;--k8s:#88a3f3;--shadow:rgba(0,0,0,.45);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .3s,color .3s}
+a{color:var(--blue)}
+.wrap{max-width:1440px;margin:0 auto;padding:0 clamp(14px,2.4vw,32px) 40px}
+nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;flex-wrap:wrap}
+.brand{font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:9px;color:var(--ink);text-decoration:none}
+.brand i{width:12px;height:12px;border-radius:3px;background:var(--blue);display:inline-block}
+.right{display:flex;gap:8px;flex-wrap:wrap}
+.pill,.theme{font:inherit;font-size:.88rem;color:var(--ink);text-decoration:none;padding:7px 14px;border:1px solid var(--rule);border-radius:999px;background:var(--paper);cursor:pointer;transition:background-color .2s,border-color .2s}
+.pill:hover,.theme:hover{border-color:var(--mute)}
+.pill.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 24px;flex-wrap:wrap;margin:2px 0 12px}.head>div:first-child{flex:1 1 280px;min-width:0}
+h1{font-size:clamp(1.5rem,1.1rem + 1.2vw,2rem);line-height:1.08;letter-spacing:-.03em;margin:0 0 4px;font-weight:650}
+.lead{color:var(--mute);font-size:.95rem;margin:0;max-width:62ch}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;padding:4px;background:var(--soft);border:1px solid var(--rule);border-radius:14px}
+.tabs button{font:inherit;font-size:.88rem;padding:7px 14px;border-radius:10px;border:0;background:none;color:var(--ink2);cursor:pointer;transition:background-color .25s,color .25s,box-shadow .25s}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected="true"]{background:var(--paper);color:var(--ink);box-shadow:0 1px 2px var(--shadow),0 0 0 1px var(--rule)}
+.tabs b{font-weight:600;color:var(--mute);margin-right:6px;font-variant-numeric:tabular-nums}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:center}
+.stage{background:var(--soft);border:1px solid var(--rule);border-radius:22px;padding:clamp(6px,1.2vw,14px);display:flex;justify-content:center}
+#svg{display:block;width:100%;height:auto;max-height:min(64vh,calc(100svh - 176px))}
+.panel{background:var(--paper);border:1px solid var(--rule);border-radius:22px;padding:22px 22px 18px;box-shadow:0 1px 2px var(--shadow),0 12px 32px -18px var(--shadow);position:sticky;top:12px;display:flex;flex-direction:column;gap:12px;max-height:calc(100svh - 152px)}
+.eyebrow{display:flex;justify-content:space-between;gap:10px;font-size:.78rem;color:var(--mute);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.eyebrow b{color:var(--blue);font-weight:600;white-space:nowrap}
+.copy{min-height:9.6em;flex:none}
+.copy h2{margin:0 0 8px;font-size:1.22rem;line-height:1.25;letter-spacing:-.02em}
+.copy p{margin:0;color:var(--ink2);font-size:.93rem;line-height:1.55}
+.copy>*{transition:opacity .28s var(--ease),transform .28s var(--ease)}
+.copy.sw>*{opacity:0;transform:translateY(4px)}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0}
+.steps button{width:100%;display:flex;gap:10px;align-items:center;text-align:left;font:inherit;font-size:.83rem;color:var(--mute);background:none;border:0;border-radius:9px;padding:4px 8px;cursor:pointer;transition:background-color .2s,color .2s}
+.steps button:hover{background:var(--soft);color:var(--ink)}
+.steps i{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:.7rem;font-weight:600;border:1px solid var(--rule);background:var(--paper);font-variant-numeric:tabular-nums;transition:background-color .25s,color .25s,border-color .25s}
+.steps .done i{border-color:var(--blue);color:var(--blue)}
+.steps .cur{background:var(--bluebg);color:var(--ink)}
+.steps .cur i{background:var(--blue);border-color:var(--blue);color:var(--paper)}
+.steps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.timer{height:3px;border-radius:3px;background:var(--rule);overflow:hidden;flex:none}
+.timer i{display:block;height:100%;width:100%;background:var(--blue);transform-origin:left;transform:scaleX(0)}
+.timer.run i{animation:fill var(--dur,6s) linear forwards}
+.timer.full i{transform:scaleX(1)}
+@keyframes fill{to{transform:scaleX(1)}}
+.ctl{display:flex;gap:8px;align-items:center;flex:none}
+.ctl button{font:inherit;font-size:.88rem;padding:8px 14px;border-radius:10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);cursor:pointer;transition:border-color .2s}
+.ctl button:hover{border-color:var(--mute)}
+.ctl #play{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:84px}
+.hint{margin-left:auto;font-size:.74rem;color:var(--mute)}
+.foot{margin-top:28px;color:var(--mute);font-size:.9rem;max-width:80ch}
+.defs{position:absolute;width:0;height:0;overflow:hidden}
+.dot{fill:var(--rule)}
+.mk.mu{fill:var(--mute)}.mk.bl{fill:var(--blue)}.mk.ok{fill:var(--ok)}.mk.bad{fill:var(--bad)}
+svg text{font-family:inherit}
+.box{fill:var(--paper);stroke:var(--rule);stroke-width:1.2;transition:fill .5s var(--ease),stroke .5s var(--ease)}
+.tt{fill:var(--ink);font-size:14.5px;font-weight:600;letter-spacing:-.01em}
+.tt.sm{font-size:13.5px}
+.sub{fill:var(--mute);font-size:12px}
+.ct{fill:var(--ink2);font-size:12px;font-weight:550;text-anchor:middle}
+.li{fill:var(--ink2);font-size:12px}
+.lid{fill:var(--blue)}
+.res rect{fill:var(--soft);stroke:var(--rule)}
+.res text{fill:var(--ink);font:12px ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.gt{color:var(--a)}
+.gt rect{fill:color-mix(in srgb,var(--a) 11%,var(--paper));stroke:color-mix(in srgb,var(--a) 26%,var(--paper))}
+.t-kf{--a:var(--kafka)}.t-es{--a:var(--es)}.t-rd{--a:var(--redis)}.t-k8{--a:var(--k8s)}.t-bl{--a:var(--blue)}.t-ok{--a:var(--ok)}.t-mu{--a:var(--mute)}
+.nd{opacity:.32;transition:opacity .5s var(--ease)}
+.nd.seen{opacity:.7}.nd.on{opacity:1}
+.nd.on .box{stroke:var(--blue);stroke-width:1.5}
+.nd.on:not(.chip) .box{filter:drop-shadow(0 6px 14px color-mix(in srgb,var(--blue) 16%,transparent))}
+.nd.chip.on .box{fill:var(--bluebg)}
+.nd.ok.on .box{stroke:var(--ok);fill:var(--okbg)}
+.nd.bad.on .box{stroke:var(--bad);fill:var(--badbg)}
+.halo{fill:none;stroke:var(--blue);stroke-width:0;opacity:0}
+.nd.on:not(.chip):not(.lane) .halo{animation:halo 2.8s var(--ease) infinite;animation-delay:var(--hd,0s)}
+.nd.ok.on .halo{stroke:var(--ok)}
+@keyframes halo{0%{stroke-width:0;opacity:.4}100%{stroke-width:16;opacity:0}}
+.in{animation:enter .7s var(--ease) both}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+.nd.chip.on .in{animation:pop .5s var(--ease) both;transform-box:fill-box;transform-origin:center}
+@keyframes pop{0%{transform:scale(.94)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+.nd .in.shake{animation:shake .55s var(--ease) both}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}
+.eb{fill:none;stroke:var(--rule);stroke-width:1.6;marker-end:url(#m-mu)}
+.ed{fill:none;stroke:var(--blue);stroke-width:2;stroke-linecap:round;stroke-dashoffset:var(--len);opacity:0;transition:stroke-dashoffset .9s var(--ease),opacity .4s}
+.ed.seen{stroke-dashoffset:0;opacity:.32;marker-end:url(#m-bl)}
+.ed.on{stroke-dashoffset:0;opacity:1;stroke-width:2.2;marker-end:url(#m-bl)}
+.ed.ok{stroke:var(--ok)}.ed.ok.on,.ed.ok.seen{marker-end:url(#m-ok)}
+.ed.bad{stroke:var(--bad)}.ed.bad.on,.ed.bad.seen{marker-end:url(#m-bad)}
+.lb{font-size:12px;fill:var(--mute);opacity:0;transition:opacity .4s;paint-order:stroke;stroke:var(--soft);stroke-width:5px;stroke-linejoin:round}
+.lb.seen{opacity:.85}.lb.on{opacity:1;fill:var(--ink);font-weight:600}
+.bdg{opacity:0;transition:opacity .3s}.bdg.on,.bdg.seen{opacity:1}
+.bdg.on .bi{animation:pop .5s var(--ease) .5s both;transform-box:fill-box;transform-origin:center}
+.bdg rect{fill:var(--bad)}.bdg text{fill:var(--paper);font-size:12px;font-weight:700;text-anchor:middle;letter-spacing:.04em}
+.num{opacity:0;transition:opacity .4s}.num.on,.num.seen{opacity:1}.num circle{fill:var(--paper);stroke:var(--rule);transition:fill .3s,stroke .3s}
+.num text{fill:var(--mute);font-size:10.5px;font-weight:650;text-anchor:middle;font-variant-numeric:tabular-nums}
+.num.seen circle{stroke:var(--blue)}.num.seen text{fill:var(--blue)}
+.num.on circle{fill:var(--blue);stroke:var(--blue)}.num.on text{fill:var(--paper)}
+.band{fill:var(--blue);opacity:0;transition:opacity .4s}.band.on{opacity:.07}
+.lane-l{stroke:var(--rule);stroke-dasharray:4 6;fill:none}
+.tb{fill:color-mix(in srgb,var(--blue) 4%,transparent);stroke:var(--mute);stroke-opacity:.55;stroke-dasharray:6 6;stroke-width:1.3}
+.tbl{fill:var(--mute);font-size:12px}
+.col{fill:var(--mute);font-size:11px;font-weight:600;letter-spacing:.08em}
+.zl{stroke:var(--mute);stroke-opacity:.6;stroke-dasharray:6 6;fill:none}
+.lgs{stroke:var(--blue);stroke-width:2;fill:none}.lgd{fill:var(--blue)}.lgt{fill:var(--mute);font-size:11.5px}
+.lgb{stroke:var(--mute);stroke-dasharray:5 5;fill:none}
+.pk{fill:var(--blue)}.pk.ok{fill:var(--ok)}.pk.bad{fill:var(--bad)}
+.pk .gl{opacity:.2}
+@media (max-width:999px){
+ .main{grid-template-columns:1fr;align-items:start}
+ .panel{position:static;max-height:none;padding:16px}
+ #svg{max-height:62svh}
+ .copy{min-height:9em}
+ .steps{flex-direction:row;flex-wrap:wrap;gap:4px}
+ .steps button{width:auto;padding:3px}
+ .steps span{display:none}
+ .hint{display:none}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}
+ .tabs button{white-space:nowrap}
+}
+@media (max-width:520px){.pill,.theme{font-size:.8rem;padding:6px 11px}.lead{display:none}.panel .copy p{font-size:.88rem}}
+@media (prefers-reduced-motion:reduce){
+ .in,.nd.chip.on .in,.nd .in.shake,.bdg.on .bi{animation:none}
+ .nd.on:not(.chip):not(.lane) .halo{animation:none}
+ .nd,.box,.ed,.lb,.bdg,.band,.copy>*{transition:none}
+ .timer.run i{animation:none;transform:scaleX(1)}
+}
 </style>
 </head>
 <body>
+<svg class="defs" aria-hidden="true" focusable="false"><defs>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r="1.1" class="dot"/></pattern>
+<marker id="m-mu" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1.4L9.2 5 1 8.6z" class="mk mu"/></marker>
+<marker id="m-bl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1.4L9.2 5 1 8.6z" class="mk bl"/></marker>
+<marker id="m-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1.4L9.2 5 1 8.6z" class="mk ok"/></marker>
+<marker id="m-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1.4L9.2 5 1 8.6z" class="mk bad"/></marker>
+<symbol id="g-people" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c0-3.4 2.7-5.7 6-5.7s6 2.3 6 5.7"/><circle cx="16.6" cy="8.8" r="2.6"/><path d="M15.8 13.7c3 .2 5.2 2.3 5.2 5.6"/></symbol>
+<symbol id="g-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3.2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></symbol>
+<symbol id="g-robot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="8" width="15" height="11.5" rx="3.6"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1.3" fill="currentColor" stroke="none"/><circle cx="9.3" cy="13.6" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.7" cy="13.6" r="1.4" fill="currentColor" stroke="none"/><path d="M2.6 12.5v3.2M21.4 12.5v3.2"/></symbol>
+<symbol id="g-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5l1.9 5.6 5.6 1.9-5.6 1.9L11 18.5l-1.9-5.6L3.5 11l5.6-1.9z"/><path d="M18.5 15.5v5M16 18h5"/></symbol>
+<symbol id="g-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8l7.4 2.9v5.7c0 4.7-3.1 8.2-7.4 9.8-4.3-1.6-7.4-5.1-7.4-9.8V5.7z"/><path d="M8.7 12.1l2.3 2.3 4.4-4.7"/></symbol>
+<symbol id="g-pg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.8" rx="7.2" ry="2.8"/><path d="M4.8 5.8v12.3c0 1.6 3.2 2.9 7.2 2.9s7.2-1.3 7.2-2.9V5.8"/><path d="M4.8 12c0 1.6 3.2 2.9 7.2 2.9s7.2-1.3 7.2-2.9"/></symbol>
+<symbol id="g-redis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g stroke="none" fill="currentColor"><path d="M12 3.6l8.4 3.5-8.4 3.5-8.4-3.5z"/><path d="M3.6 10.6l8.4 3.5 8.4-3.5v1.9L12 16 3.6 12.5z" opacity=".72"/><path d="M3.6 15.2l8.4 3.5 8.4-3.5v1.9L12 20.6l-8.4-3.5z" opacity=".46"/></g></symbol>
+<symbol id="g-kafka" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.4v11.2M13.9 10.9l3.3-2.2M13.9 13.1l3.3 2.2"/><circle cx="12" cy="12" r="2.4"/><g stroke="none" fill="currentColor"><circle cx="12" cy="4.2" r="2.2"/><circle cx="12" cy="19.8" r="2.2"/><circle cx="18.9" cy="7.6" r="2"/><circle cx="18.9" cy="16.4" r="2"/></g></symbol>
+<symbol id="g-es" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g stroke="none" fill="currentColor"><path d="M5.1 8.6C6.3 5.5 9 3.5 12.2 3.5s6 2 7.2 5.1z"/><rect x="3.4" y="10.2" width="17.4" height="3.6" rx="1.8" opacity=".55"/><path d="M5.1 15.4h14.3c-1.2 3.1-4 5.1-7.2 5.1s-5.9-2-7.1-5.1z" opacity=".85"/></g></symbol>
+<symbol id="g-k8s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7.8 3.8 1.9 8.4-5.4 6.8H7.7l-5.4-6.8 1.9-8.4z" fill="currentColor" stroke="none"/><g style="stroke:var(--paper)" stroke-width="1.4"><circle cx="12" cy="12" r="4.3"/><path d="M12 10V5M13.6 10.8l3.9-3.1M14 12.5l4.8 1.1M12.9 13.8l2.1 4.5M11.1 13.8L9 18.3M10 12.5l-4.8 1.1M10.4 10.8L6.5 7.7"/></g></symbol>
+<symbol id="g-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 9.6A7.6 7.6 0 0 0 5.6 7.8"/><path d="M4.8 14.4a7.6 7.6 0 0 0 13.6 1.8"/><path d="M5.3 4.2v3.9h3.9M18.7 19.8v-3.9h-3.9"/></symbol>
+<symbol id="g-chain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="8" height="6.2" rx="1.8"/><rect x="13" y="14.3" width="8" height="6.2" rx="1.8"/><path d="M7 9.7v3.9a1.4 1.4 0 0 0 1.4 1.4H13"/><path d="M5.5 6.6h3M15.5 17.4h3"/></symbol>
+<symbol id="g-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16.5v-4M11 16.5V8.5M15 16.5v-6M19 16.5V5"/></symbol>
+<symbol id="g-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.8" rx="2.6"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.4" r="1.4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="g-plat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g stroke="none"><rect x="3" y="3" width="8" height="8" rx="2.2" style="fill:var(--kafka)"/><rect x="13" y="3" width="8" height="8" rx="2.2" style="fill:var(--es)"/><rect x="3" y="13" width="8" height="8" rx="2.2" style="fill:var(--redis)"/><rect x="13" y="13" width="8" height="8" rx="2.2" style="fill:var(--k8s)"/></g></symbol>
+</defs></svg>
 <div class="wrap">
-<nav><span class="brand">InfraPilot</span><span><a href="index.html">Project page</a> <a href="https://infrapilot-sandbox.onrender.com/console/">Test it in the sandbox</a></span></nav>
-<h1>How it is built</h1>
-<p class="lead">Four short films: the whole system at once, the layers one by one, one request traced hop by hop, and an AI agent trying to approve its own work. Press play, or step through with the arrow keys.</p>
-<div class="tabs" role="tablist" aria-label="Scenes" id="tabs"></div>
-<div class="stage"><svg id="svg" viewBox="0 0 1000 560" role="img" aria-label="Animated diagram"></svg></div>
-<div class="narr" id="narr"><span class="cnt" id="cnt"></span><h2 id="ttl"></h2><p id="txt"></p></div>
-<div class="ctl"><button id="prev" type="button">Back</button><button id="play" class="p" type="button">Pause</button><button id="next" type="button">Next</button><div class="bar" aria-hidden="true"><i id="fill"></i></div></div>
-
-<section class="more">
-<h2>The same, on one page</h2>
-<img src="assets/architecture.svg" alt="Architecture diagram">
-<img src="assets/request-trace.svg" alt="One request traced in ten steps">
-<img src="assets/security.svg" alt="Eight threats with the control and proof for each">
-<p>Threat model and what is not defended: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/SECURITY.md">SECURITY.md</a>. Each guarantee and its test: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/STATUS.md">verification status</a>.</p>
-</section>
+<nav><a class="brand" href="index.html"><i></i>InfraPilot</a><div class="right"><button class="theme" id="theme" type="button" aria-pressed="false">Dark mode</button><a class="pill" href="index.html">Project page</a><a class="pill p" href="https://infrapilot-sandbox.onrender.com/console/">Test it yourself in the sandbox</a></div></nav>
+<div class="head"><div><h1>How it is built</h1><p class="lead">The system, its layers, one traced request and an agent that is refused.</p></div>
+<div class="tabs" role="tablist" aria-label="Scenes" id="tabs"></div></div>
+<div class="main">
+<div class="stage" role="tabpanel" id="panel-svg"><svg id="svg" viewBox="0 0 1000 580" role="img" aria-label="Animated diagram"></svg></div>
+<aside class="panel" aria-label="Narration and controls">
+<div class="eyebrow"><span id="scn"></span><b id="cnt"></b></div>
+<div class="copy" id="copy" aria-live="polite"><h2 id="ttl"></h2><p id="txt"></p></div>
+<ol class="steps" id="steps" aria-label="Steps"></ol>
+<div class="timer" id="timer" aria-hidden="true"><i></i></div>
+<div class="ctl"><button id="prev" type="button">Back</button><button id="play" type="button">Pause</button><button id="next" type="button">Next</button><span class="hint">Arrow keys step</span></div>
+</aside>
+</div>
+<p class="foot">The same, as still pictures: <a href="assets/architecture.svg">architecture</a>, <a href="assets/request-trace.svg">one request traced</a> and <a href="assets/security.svg">eight threats with their controls</a>. Threat model and what is not defended: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/SECURITY.md">SECURITY.md</a>. Each guarantee and its test: <a href="https://github.com/SukhmanAulakh18/infrapilot/blob/main/docs/STATUS.md">verification status</a>.</p>
 </div>
 <script>
-const NS='http://www.w3.org/2000/svg';
-const N=(id,x,y,w,h,t,s,c)=>({id,x,y,w,h,t,s,c:c||''});
-const lane=(id,x,t,s)=>N(id,x-62,24,124,52,t,s);
-const CH=['Authenticate','Authorize','Policy','Quota and cost','Approvals','Audit'].map((t,i)=>N('ck'+i,50+i*152,232,140,38,t,'','chip'));
+(function(){var b=document.getElementById('theme'),r=document.documentElement;
+function paint(){var d=r.getAttribute('data-theme')==='dark';b.textContent=d?'Light mode':'Dark mode';b.setAttribute('aria-pressed',d?'true':'false');}
+b.addEventListener('click',function(){var n=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',n);try{sessionStorage.setItem('ip-theme',n)}catch(e){}paint();});paint();})();
+
+const NS='http://www.w3.org/2000/svg',$=id=>document.getElementById(id);
+const N=(id,x,y,w,h,t,s,o)=>Object.assign({id,x,y,w,h,t,s},o||{});
+const E=(id,a,b,m,o)=>Object.assign({id,a,b,m},o||{});
+const ALL=a=>a.map(x=>x.id);
+const CHK=['Authenticate','Authorize','Policy','Quota and cost','Approvals','Audit'];
+const S1N=[
+ N('con',20,64,180,76,'Web console','people',{g:'people',tone:'mu'}),
+ N('rest',20,152,180,76,'REST client','scripts, CI',{g:'term',tone:'mu'}),
+ N('agt',20,240,180,76,'AI agent (MCP)','propose only',{g:'robot',tone:'bl'}),
+ N('asst',20,328,180,76,'AI assistant','drafts, never submits',{g:'spark',tone:'bl'}),
+ N('api',240,64,272,228,'InfraPilot API','decides and records',{g:'shield',tone:'bl',ft:['One approver in dev, two in prod','Holds no platform credentials']}),
+ ...CHK.map((t,i)=>N('k'+i,256+(i%2)*124,128+Math.floor(i/2)*34,116,26,t,'',{c:'chip'})),
+ N('rd',240,324,130,76,'Redis','coordination',{g:'redis',tone:'rd',sm:1}),
+ N('pg',382,324,130,76,'Postgres','source of truth',{g:'pg',tone:'bl',sm:1}),
+ N('obs',240,440,130,76,'Metrics','alerts, runbooks',{g:'chart',tone:'mu',sm:1}),
+ N('aud',382,440,130,76,'Audit chain','hash-chained',{g:'chain',tone:'bl',sm:1}),
+ N('rec',564,64,160,170,'Reconciler','one leader',{g:'sync',tone:'bl',li:['fence token','idempotent','re-checks policy']}),
+ N('adm',564,412,160,100,'Admission','limits its role',{g:'lock',tone:'k8',li:['own namespaces only']}),
+ N('kf',780,64,192,100,'Kafka','topic',{g:'kafka',tone:'kf',res:'orders.events'}),
+ N('es',780,180,192,100,'Elasticsearch','index template',{g:'es',tone:'es',res:'acme-logs'}),
+ N('rr',780,296,192,100,'Redis','namespace',{g:'redis',tone:'rd',res:'acme:cache'}),
+ N('k8',780,412,192,100,'Kubernetes','namespace + quota',{g:'k8s',tone:'k8',res:'acme-batch'})];
+const S1E=[E('c1',[200,102],[240,102],'h'),E('c2',[200,190],[240,148],'h'),E('c3',[200,278],[240,196],'h'),E('c4',[200,366],[240,246],'h'),
+ E('a1',[305,292],[305,324],'v'),E('a2',[447,292],[447,324],'v'),E('a3',[447,400],[447,440],'v'),
+ E('a4',[512,362],[624,234],'hv',{lab:'approved work',lp:[552,394],la:'start'}),
+ E('r1',[724,114],[780,114],'h'),E('r2',[724,150],[780,230],'h'),E('r3',[724,186],[780,346],'h'),
+ E('r4',[684,234],[684,412],'v'),E('r5',[724,462],[780,462],'h')];
 const SCENES=[
-{name:'Whole system',nodes:[
- N('con',30,40,200,64,'Web console','people'),N('rest',30,110,200,64,'REST client','scripts, CI'),N('agt',30,180,200,64,'AI agent (MCP)','propose only','ok'),N('asst',30,250,200,64,'AI assistant','drafts, never submits','ok'),
- N('api',290,40,250,200,'InfraPilot API','checks, then approvals'),
- N('pg',290,290,250,70,'Postgres','requests, approvals, ownership'),N('rd',290,380,250,70,'Redis','rate limit, leader lock, fence'),N('obs',290,470,250,60,'Metrics and alerts','Prometheus, runbooks'),
- N('rec',590,40,170,130,'Reconciler','one leader, fenced','ok'),N('adm',590,200,170,70,'Admission policy','limits its role'),N('aud',590,300,170,70,'Audit chain','hash-chained'),
- N('kf',800,40,170,76,'Kafka','orders.events'),N('es',800,130,170,76,'Elasticsearch','acme-logs template'),N('rr',800,220,170,76,'Redis','acme:cache'),N('k8',800,310,170,76,'Kubernetes','acme-batch + quota')],
- edges:[['w1',[230,68],[290,100]],['w2',[230,138],[290,130]],['w3',[230,208],[290,160]],['w4',[230,278],[290,190],'','' ],['w5',[415,240],[415,290]],['w6',[540,325],[590,140]],['w7',[760,70],[800,78]],['w8',[760,100],[800,168]],['w9',[760,130],[800,258]],['w10',[760,155],[800,348]],['w11',[675,170],[675,200]],['w12',[675,370],[675,300]]],
- steps:[
- {t:'The whole system at once',x:'People and agents ask on the left. The API decides and records in Postgres. One fenced reconciler, the only part with platform credentials, applies approved work to Kafka, Elasticsearch, Redis and Kubernetes. Everything is audited and watched.',n:['con','rest','agt','asst','api','pg','rd','obs','rec','adm','aud','kf','es','rr','k8'],e:['w1','w2','w3','w4','w5','w6','w7','w8','w9','w10']},
- {t:'A Kafka topic, end to end',x:'An agent proposes orders.events in production. The API checks policy, quota and cost, two different people approve, Postgres records it, and the leader creates the topic with the approved partitions, replication and retention.',n:['agt','api','pg','rec','kf'],e:['w3','w5','w6','w7'],p:['w7']},
- {t:'A Kubernetes namespace, safely',x:'The same path ends at Kubernetes: a namespace with CPU, memory and pod quotas, default network policies and a team role. An admission policy limits the reconciler to namespaces it created.',n:['rec','adm','k8'],e:['w6','w10','w11'],p:['w10']},
- {t:'Elasticsearch and Redis',x:'An index template for a tenant prefix, and a Redis namespace with an optional password limited to its prefix. Each is checked against the platform before it is created, and recorded as owned by InfraPilot.',n:['rec','es','rr'],e:['w6','w8','w9'],p:['w8']},
- {t:'What watches it',x:'Every allow and deny lands in the audit chain, re-verified every five minutes. Metrics and alerts link to runbooks, and drift from hand edits is reported, never silently undone.',n:['aud','obs','pg'],e:['w5','w12'],p:['w12']}]},
-{name:'Layers, step by step',nodes:[
- N('con',30,24,280,64,'Web console','people, signed token'),N('rest',360,24,280,64,'REST client','scripts and CI'),N('agt',690,24,280,64,'AI agent over MCP','look up and propose only','ok'),
- N('api',30,160,940,128,'InfraPilot API: decides and records','Authenticate, authorize, policy, quota and cost, approvals, audit. No platform credentials.'),
- N('pg',30,340,520,92,'Postgres: source of truth','requests, approvals, hash-chained audit, ownership'),N('rd',580,340,390,92,'Redis: coordination only','rate limit, leader lock, fence counter'),
- ...CH,
- N('zone',20,458,960,0,'','' ,'zone'),
- N('rec',30,470,940,70,'Reconciler: one elected leader, fenced, idempotent','the only part with platform credentials; applies only what people approved','ok')],
- edges:[['e1',[170,88],[170,160]],['e2',[500,88],[500,160]],['e3',[830,88],[830,160]],['e4',[290,288],[290,340]],['e5',[775,288],[775,340]],['e6',[290,432],[290,470]],['e7',[775,432],[775,470]]],
+{name:'Whole system',dy:0,base:1,nodes:S1N,edges:S1E,deco:'sys',steps:[
+ {t:'The whole system at once',x:'People and agents ask on the left. The API decides and records in Postgres. One fenced reconciler, the only part with platform credentials, applies approved work to Kafka, Elasticsearch, Redis and Kubernetes. Everything is audited and watched.',n:ALL(S1N),e:ALL(S1E)},
+ {t:'A Kafka topic, end to end',x:'An agent proposes orders.events in production. The API checks policy, quota and cost, two different people approve, Postgres records it, and the leader creates the topic with the approved partitions, replication and retention.',n:['agt','api','k2','k3','k4','pg','rec','kf'],e:['c3','a2','a4','r1'],chain:1},
+ {t:'A Kubernetes namespace, safely',x:'The same path ends at Kubernetes: a namespace with CPU, memory and pod quotas, default network policies and a team role. An admission policy limits the reconciler to namespaces it created.',n:['rec','adm','k8'],e:['a4','r4','r5'],chain:1},
+ {t:'Elasticsearch and Redis',x:'An index template for a tenant prefix, and a Redis namespace with an optional password limited to its prefix. Each is checked against the platform before it is created, and recorded as owned by InfraPilot.',n:['rec','es','rr'],e:['r2','r3']},
+ {t:'What watches it',x:'Every allow and deny lands in the audit chain, re-verified every five minutes. Metrics and alerts link to runbooks, and drift from hand edits is reported, never silently undone.',n:['aud','obs','pg'],e:['a3']}]},
+{name:'Layers',dy:10,deco:'layers',nodes:[
+ N('con',30,24,280,64,'Web console','people, signed token',{g:'people',tone:'mu'}),N('rest',360,24,280,64,'REST client','scripts and CI',{g:'term',tone:'mu'}),N('agt',690,24,280,64,'AI agent over MCP','look up and propose only',{g:'robot',tone:'bl'}),
+ N('api',30,160,940,128,'InfraPilot API: decides and records','Authenticate, authorize, policy, quota and cost, approvals, audit. No platform credentials.',{g:'shield',tone:'bl'}),
+ ...CHK.map((t,i)=>N('ck'+i,50+i*152,232,140,38,t,'',{c:'chip'})),
+ N('pg',30,340,520,92,'Postgres: source of truth','requests, approvals, hash-chained audit, ownership',{g:'pg',tone:'bl'}),N('rd',580,340,390,92,'Redis: coordination only','rate limit, leader lock, fence counter',{g:'redis',tone:'rd'}),
+ N('rec',30,474,940,70,'Reconciler: one elected leader, fenced, idempotent','the only part with platform credentials; applies only what people approved',{g:'sync',tone:'ok',c:'ok',ic:['kafka','es','redis','k8s'],ict:['kf','es','rd','k8']})],
+ edges:[E('e1',[170,88],[170,160],'v'),E('e2',[500,88],[500,160],'v'),E('e3',[830,88],[830,160],'v'),E('e4',[290,288],[290,340],'v'),E('e5',[775,288],[775,340],'v'),E('e6',[290,432],[290,474],'v',{cls:'ok'}),E('e7',[775,432],[775,474],'v',{cls:'ok'})],
  steps:[
  {t:'Three ways in',x:'A person in the console, a script over REST, or an AI agent over MCP. The agent is a first-class caller that can look things up and propose, and nothing more.',n:['con','rest','agt'],e:[]},
  {t:'One door, one set of checks',x:'Every path reaches the same API and the same code. Console, REST and agent get identical rules, so there is no side entrance.',n:['con','rest','agt','api'],e:['e1','e2','e3']},
- {t:'The API decides and records',x:'Authenticate a signed token, authorize by role and tenant, check policy, quota, capacity, fair share and cost, then collect approvals: one human in dev, two different humans in prod. It holds no platform credentials.',n:['api',...CH.map(c=>c.id)],e:[]},
+ {t:'The API decides and records',x:'Authenticate a signed token, authorize by role and tenant, check policy, quota, capacity, fair share and cost, then collect approvals: one human in dev, two different humans in prod. It holds no platform credentials.',n:['api','ck0','ck1','ck2','ck3','ck4','ck5'],e:[]},
  {t:'Postgres is the record',x:'The request, the approvals under a row lock and the audit entry commit in one transaction. The audit is append-only and every entry hashes the one before it.',n:['api','pg'],e:['e4']},
  {t:'Redis only coordinates',x:'Rate limiting that fails closed, the leader lock and the fencing counter. Nothing in Redis is the source of truth, so losing it never loses a decision.',n:['rd'],e:['e5']},
- {t:'Across the trust boundary',x:'One elected reconciler reads what people approved. It carries an increasing fence token, so a stale leader is rejected by the backends, and it re-checks policy before every apply.',n:['pg','rec'],e:['e6','e7']},
+ {t:'Across the trust boundary',x:'One elected reconciler reads what people approved. It carries an increasing fence token, so a stale leader is rejected by the backends, and it re-checks policy before every apply.',n:['pg','rd','rec'],e:['e6','e7']},
  {t:'Applied, then watched',x:'It asks the platform what exists before it creates anything. Kafka topics, Elasticsearch templates, Redis namespaces and Kubernetes namespaces. Drift is reported and audited, never silently undone.',n:['rec'],e:[]}]},
-{name:'One request, traced',lanes:true,nodes:[lane('d',90,'Developer','or agent'),lane('a',260,'InfraPilot','API'),lane('p',430,'Postgres','audit'),lane('h',600,'Approvers','people'),lane('r',770,'Reconciler','leader'),lane('f',930,'Platform','target')],
- edges:[],steps:[]},
-{name:'An agent tries to approve',nodes:[N('ag',30,200,220,110,'AI agent','proposes work','ok'),N('ap',390,200,220,110,'InfraPilot API','RBAC and approval rules'),N('hu',750,60,220,110,'Pat and Paul','two different humans','ok'),N('rc',750,340,220,110,'Reconciler','fenced apply')],
- edges:[['x1',[250,235],[390,235],'','propose'],['x2',[250,275],[390,275],'bad','approve: 403 refused'],['x3',[610,235],[750,115],'','needs two people'],['x4',[860,170],[610,215],'ok','2 approvals'],['x5',[610,285],[750,395],'','apply']],
+{name:'One request, traced',dy:16,lanes:1,nodes:[],edges:[],steps:[],bands:[]},
+{name:'An agent tries to approve',dy:40,nodes:[
+ N('ag',30,196,220,124,'AI agent','proposes work',{g:'robot',tone:'bl',li:['no approve tool','agent token']}),
+ N('ap',390,196,220,124,'InfraPilot API','RBAC and approval rules',{g:'shield',tone:'bl',li:['refusals are audited']}),
+ N('hu',750,40,220,124,'Pat and Paul','two different humans',{g:'people',tone:'ok',c:'ok'}),
+ N('pat',766,116,90,28,'Pat \u2713','',{c:'chip ok'}),N('pau',864,116,90,28,'Paul \u2713','',{c:'chip ok'}),
+ N('rc',750,356,220,124,'Reconciler','fenced apply',{g:'sync',tone:'bl',li:['idempotent']})],
+ edges:[E('x1',[250,232],[390,232],'h',{lab:'propose'}),E('x2',[250,286],[390,286],'h',{cls:'bad',lab:'approve',lp:[320,316],badge:'403'}),
+  E('x3',[610,222],[750,100],'h',{lab:'needs two people',lp:[640,150],la:'end'}),E('x4',[860,164],[610,262],'vh',{cls:'ok',lab:'2 approvals',lp:[742,284]}),
+  E('x5',[610,300],[750,418],'h',{lab:'apply',lp:[650,372],la:'end'})],
  steps:[
- {t:'The agent asks for a topic',x:'An agent such as orders-agent proposes a production Kafka topic. Its text is sanitized and flagged before anyone reads it, and the request is stored as pending.',n:['ag','ap'],e:['x1'],p:['x1']},
- {t:'It tries to approve its own request',x:'The agent calls approve. There is no approve tool in the agent interface, and RBAC refuses agent tokens for approve whatever roles they claim. The answer is 403, and the refusal is audited.',n:['ag','ap'],e:['x1','x2'],p:['x2'],bad:1},
- {t:'The request waits for people',x:'Production needs two different humans. The requester can never be one of them, and an agent token never counts toward the two.',n:['ap','hu'],e:['x1','x3'],p:['x3']},
- {t:'Two people approve',x:'Pat approves, then Paul. Counting happens under a row lock, so thirty simultaneous approvers still produce one winner. Each approval is a link in the audit chain.',n:['hu','ap'],e:['x1','x3','x4'],p:['x4'],ok:1},
- {t:'Only then does anything change',x:'The reconciler picks up the approved request and applies it, idempotent and fenced. The agent proposed, people approved, code applied.',n:['ap','rc'],e:['x1','x3','x4','x5'],p:['x5'],ok:1}]}];
-// scene 2 built from data
-(function(){const s=SCENES.find(x=>x.lanes),X={d:90,a:260,p:430,h:600,r:770,f:930};
+ {t:'The agent asks for a topic',x:'An agent such as orders-agent proposes a production Kafka topic. Its text is sanitized and flagged before anyone reads it, and the request is stored as pending.',n:['ag','ap'],e:['x1']},
+ {t:'It tries to approve its own request',x:'The agent calls approve. There is no approve tool in the agent interface, and RBAC refuses agent tokens for approve whatever roles they claim. The answer is 403, and the refusal is audited.',n:['ag','ap'],e:['x2'],bad:1,shake:'ag'},
+ {t:'The request waits for people',x:'Production needs two different humans. The requester can never be one of them, and an agent token never counts toward the two.',n:['ap','hu'],e:['x3']},
+ {t:'Two people approve',x:'Pat approves, then Paul. Counting happens under a row lock, so thirty simultaneous approvers still produce one winner. Each approval is a link in the audit chain.',n:['hu','pat','pau','ap'],e:['x4'],ok:1},
+ {t:'Only then does anything change',x:'The reconciler picks up the approved request and applies it, idempotent and fenced. The agent proposed, people approved, code applied.',n:['ap','rc'],e:['x5']}]}];
+(function(){const s=SCENES[2],X={d:90,a:260,p:430,h:600,r:770,f:930};
+ [['d','Developer','or agent','people','mu'],['a','InfraPilot','API','shield','bl'],['p','Postgres','audit','pg','bl'],['h','Approvers','people','people','ok'],['r','Reconciler','leader','sync','bl'],['f','Platform','target','plat','bl']]
+  .forEach(l=>s.nodes.push(N(l[0],X[l[0]]-62,14,124,76,l[1],l[2],{g:l[3],tone:l[4],c:'lane'})));
  const st=[['d','a','plan','Plan, a dry run','Policy, quota, cost and the exact fix for any refusal. Nothing is stored.'],
- ['a','a','check','Checks run','Authenticate, authorize, policy, quota, capacity, fair share and cost. The same code on every path.'],
+ ['a','a','checks','Checks run','Authenticate, authorize, policy, quota, capacity, fair share and cost. The same code on every path.'],
  ['d','a','submit','Submit','Same checks again, then the request is stored. The tier comes from the tenant record, never from the caller.'],
  ['a','p','record','Request and audit, one transaction','If the audit write fails, nothing is saved.'],
  ['h','a','approve','A human approves','Never the requester. Agent tokens are refused with 403 whatever roles they claim.'],
@@ -124,49 +261,102 @@ const SCENES=[
  ['r','f','apply','Applied to the platform','It asks what exists, then creates it. Idempotent, fenced, policy re-checked first.'],
  ['r','p','owns','Ownership recorded','InfraPilot now knows what it created, with an audit entry.'],
  ['r','f','drift','Drift watched','Hand edits are reported and audited. They are never silently undone; a repair needs approval.']];
- st.forEach((a,i)=>{const y=130+i*42,id='t'+i;
-  if(a[0]===a[1]){s.nodes.push(N('c'+i,X[a[0]]-45,y-14,90,28,a[2],'','chip'));s.steps.push({t:a[3],x:a[4],n:['c'+i,a[0]],e:[],p:null,at:[X[a[0]],y]});}
-  else{s.edges.push([id,[X[a[0]],y],[X[a[1]],y],'',a[2]]);s.steps.push({t:a[3],x:a[4],n:[a[0],a[1]],e:[id],p:[id]});}});
- s.steps.forEach((q,i)=>{q.e=Array.from({length:i+1},(_,k)=>'t'+k).filter(id=>s.edges.some(e=>e[0]===id));});})();
-const svg=document.getElementById('svg'),tabs=document.getElementById('tabs');
-const $=id=>document.getElementById(id);
-let sc=0,si=0,playing=true,timer=null,els={};
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ st.forEach((a,i)=>{const y=136+i*40,id='t'+i;s.bands.push(y);
+  if(a[0]===a[1]){s.nodes.push(N('c'+i,X[a[0]]-46,y-13,92,26,a[2],'',{c:'chip'}));s.steps.push({t:a[3],x:a[4],n:['c'+i,a[0]],e:[],num:[X[a[0]]-62,y]});}
+  else{const sg=Math.sign(X[a[1]]-X[a[0]]);s.edges.push(E(id,[X[a[0]]+sg*26,y],[X[a[1]]-sg*5,y],'h',{lab:a[2],cls:a[0]==='h'?'ok':''}));s.steps.push({t:a[3],x:a[4],n:[a[0],a[1]],e:[id],num:[X[a[0]]+sg*12,y],ok:a[0]==='h'});}});})();
+
+const svg=$('svg'),tabs=$('tabs');
+let sc=0,si=0,playing=true,timer=null,swT=null,els,L,PK=[],raf=0;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,STEP=6200;
 function mk(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e;}
-function build(){svg.innerHTML='';els={n:{},e:{},l:{},f:{}};const S=SCENES[sc];
- svg.setAttribute('viewBox',S.lanes?'0 0 1000 560':'0 0 1000 560');
- if(S.lanes)S.nodes.forEach(n=>{mk('path',{d:`M${n.x+62} 80V545`,stroke:'var(--rule)','stroke-dasharray':'5 6',fill:'none'});});
- S.nodes.forEach((n,ni)=>{const g=mk('g',{class:'nd '+n.c});if(n.c==='chip')g.style.transitionDelay=(ni%7)*70+'ms';if(n.c==='zone'){mk('path',{d:'M20 458H980',stroke:'var(--mute)','stroke-dasharray':'7 6',fill:'none'},g);mk('text',{x:980,y:452,'text-anchor':'end',class:'sub'},g).textContent='Trust boundary: only what is below holds platform credentials';els.n[n.id]=g;return;}
-  mk('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:n.c==='chip'?8:14},g);
-  const cx=n.x+n.w/2,two=!!n.s;
-  if(n.c==='chip'||S.lanes&&n.y===24){const l1=mk('text',{x:cx,y:n.y+(n.c==='chip'?n.h/2+5:30),'text-anchor':'middle'},g);l1.textContent=n.t;l1.style.fontSize=n.c==='chip'?'12.5px':'14px';if(n.s)mk('text',{x:cx,y:n.y+48,'text-anchor':'middle',class:'sub'},g).textContent=n.s;}
-  else{mk('text',{x:n.x+20,y:n.y+30},g).textContent=n.t;if(two)mk('text',{x:n.x+20,y:n.y+54,class:'sub'},g).textContent=n.s;}
-  els.n[n.id]=g;});
- S.edges.forEach(e=>{const[ id,a,b,c,lab]=e,len=Math.hypot(b[0]-a[0],b[1]-a[1])+4;
-  const dd=`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`;const p=mk('path',{d:dd,class:'ed '+(c||''),style:`--len:${len}`});els.e[id]=p;const f=mk('path',{d:dd,class:'fl'});els.f=els.f||{};els.f[id]=f;
-  if(lab){const t=mk('text',{x:(a[0]+b[0])/2,y:a[1]-8,class:'lb'});t.textContent=lab;els.l[id]=t;}});
- els.pk=mk('circle',{r:9,class:'pk',cx:0,cy:0,style:'opacity:0'});}
+function tx(p,x,y,t,c,o){const e=mk('text',Object.assign({x,y,class:c},o||{}),p);e.textContent=t;return e;}
+function tile(p,x,y,g,tone,sz){const s=sz||32,i=Math.round(s*.62),G=mk('g',{class:'gt t-'+tone,transform:`translate(${x} ${y})`},p);mk('rect',{width:s,height:s,rx:s*.28},G);mk('use',{href:'#g-'+g,x:(s-i)/2,y:(s-i)/2,width:i,height:i},G);return G;}
+function pd(a,b,m){const[x1,y1]=a,[x2,y2]=b,dx=x2-x1,dy=y2-y1;
+ if(m==='v')return`M${x1} ${y1}C${x1} ${y1+dy/2} ${x2} ${y2-dy/2} ${x2} ${y2}`;
+ if(m==='hv')return`M${x1} ${y1}C${x1+dx*.9} ${y1} ${x2} ${y1+dy*.1} ${x2} ${y2}`;
+ if(m==='vh')return`M${x1} ${y1}C${x1} ${y1+dy*.9} ${x1+dx*.1} ${y2} ${x2} ${y2}`;
+ return`M${x1} ${y1}C${x1+dx/2} ${y1} ${x2-dx/2} ${y2} ${x2} ${y2}`;}
+function deco(S,R){
+ if(S.deco==='sys'){
+  [['CALLERS',20],['CONTROL PLANE',240],['APPLIER',564],['PLATFORMS',780]].forEach(c=>tx(R,c[1],30,c[0],'col'));
+  mk('rect',{x:540,y:44,width:448,height:500,rx:22,class:'tb'},R);
+  tile(R,558,517,'lock','mu',18);tx(R,584,530,'Trust boundary: only this side holds platform credentials','tbl');
+  tx(R,20,456,'LEGEND','col');
+  mk('path',{d:'M20 478h26',class:'lgs'},R);tx(R,56,482,'Request path','lgt');
+  mk('circle',{cx:33,cy:500,r:4,class:'lgd'},R);tx(R,56,504,'Live traffic','lgt');
+  mk('path',{d:'M20 522h26',class:'lgb'},R);tx(R,56,526,'Trust boundary','lgt');}
+ if(S.deco==='layers'){mk('path',{d:'M20 456H980',class:'zl'},R);
+  tx(R,532,461,'Trust boundary: only what is below holds platform credentials','lb seen',{'text-anchor':'middle'});}
+ if(S.lanes){S.nodes.filter(n=>n.c==='lane').forEach(n=>mk('path',{d:`M${n.x+62} 92V528`,class:'lane-l'},R));
+  els.bands=S.bands.map(y=>mk('rect',{x:8,y:y-19,width:984,height:38,rx:10,class:'band'},R));}}
+function node(n,ni,P){
+ const g=mk('g',{class:'nd '+(n.c||'')},P),inn=mk('g',{class:'in'},g),chip=/chip/.test(n.c||''),rx=chip?8:(n.sm?12:14);
+ if(!reduce)inn.style.animationDelay=(ni*34)+'ms';g.style.setProperty('--hd',(ni%6)*.35+'s');
+ mk('rect',{class:'halo',x:n.x,y:n.y,width:n.w,height:n.h,rx},inn);mk('rect',{class:'box',x:n.x,y:n.y,width:n.w,height:n.h,rx},inn);
+ if(chip){tx(inn,n.x+n.w/2,n.y+n.h/2+4.3,n.t,'ct');}
+ else if(n.c==='lane'){const cx=n.x+n.w/2;tile(inn,cx-14,n.y+9,n.g,n.tone,28);tx(inn,cx,n.y+51,n.t,'tt sm',{'text-anchor':'middle'});tx(inn,cx,n.y+68,n.s,'sub',{'text-anchor':'middle'});}
+ else if(n.sm){tile(inn,n.x+12,n.y+12,n.g,n.tone,28);tx(inn,n.x+48,n.y+31,n.t,'tt sm');tx(inn,n.x+13,n.y+62,n.s,'sub');}
+ else{const ty=n.h<=80?(n.h-32)/2:16,X=n.x+(n.g?54:18);if(n.g)tile(inn,n.x+12,n.y+ty,n.g,n.tone);
+  tx(inn,X,n.y+ty+13,n.t,'tt');if(n.s)tx(inn,X,n.y+ty+31,n.s,'sub');
+  (n.li||[]).forEach((l,k)=>{const y=n.y+ty+60+k*20;mk('circle',{cx:n.x+21,cy:y-4,r:2.2,class:'lid'},inn);tx(inn,n.x+31,y,l,'li');});
+  (n.ft||[]).forEach((l,k,a)=>{const y=n.y+n.h-16-(a.length-1-k)*19;mk('circle',{cx:n.x+21,cy:y-4,r:2.2,class:'lid'},inn);tx(inn,n.x+31,y,l,'li');});
+  if(n.res){const G=mk('g',{class:'res'},inn),r=mk('rect',{x:n.x+14,y:n.y+n.h-36,height:24,rx:7,width:10},G),t=tx(G,n.x+24,n.y+n.h-19.5,n.res,'');r.setAttribute('width',Math.ceil(t.getComputedTextLength())+20);}
+  (n.ic||[]).forEach((c,k,a)=>tile(inn,n.x+n.w-12-(a.length-k)*34,n.y+(n.h-28)/2,c,n.ict[k],28));}
+ els.n[n.id]={g,inn};}
+function edge(e,S,R){const d=pd(e.a,e.b,e.m);if(S.base)mk('path',{d,class:'eb'},R.eb);
+ const p=mk('path',{d,class:'ed '+(e.cls||'')},R.e),len=p.getTotalLength();p.style.setProperty('--len',len);p.style.strokeDasharray=len+' '+len;els.e[e.id]={p,len,cls:e.cls||''};
+ if(e.lab){let x,y;if(e.lp)[x,y]=e.lp;else{const m=p.getPointAtLength(len/2);x=m.x;y=m.y-9;}els.e[e.id].l=tx(R.l,x,y,e.lab,'lb',{'text-anchor':e.la||'middle'});}
+ if(e.badge){const m=p.getPointAtLength(len/2),G=mk('g',{class:'bdg'},R.l),I=mk('g',{class:'bi'},G);mk('rect',{x:m.x-22,y:m.y-12,width:44,height:24,rx:12},I);tx(I,m.x,m.y+4.3,e.badge,'');els.e[e.id].b=G;}}
+function build(){stopPk();svg.innerHTML='';els={n:{},e:{},num:[],bands:null};const S=SCENES[sc];
+ mk('rect',{x:0,y:0,width:1000,height:580,fill:'url(#dots)'});
+ const R=mk('g',{transform:`translate(0 ${S.dy})`});L={d:mk('g',{},R),eb:mk('g',{},R),e:mk('g',{},R),n:mk('g',{},R),l:mk('g',{},R),k:mk('g',{},R)};
+ deco(S,L.d);S.edges.forEach(e=>edge(e,S,L));S.nodes.forEach((n,i)=>node(n,i,L.n));
+ S.steps.forEach((q,k)=>{if(!q.num)return;const G=mk('g',{class:'num'},L.l);mk('circle',{cx:q.num[0],cy:q.num[1],r:9},G);tx(G,q.num[0],q.num[1]+3.8,String(k+1),'');els.num[k]=G;});
+ const ol=$('steps');ol.innerHTML='';S.steps.forEach((q,k)=>{const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.innerHTML='<i></i><span></span>';b.firstChild.textContent=k+1;b.lastChild.textContent=q.t;b.setAttribute('aria-label','Step '+(k+1)+': '+q.t);b.onclick=()=>{show(k);tick();};li.appendChild(b);ol.appendChild(li);});}
 function show(i,instant){const S=SCENES[sc],q=S.steps[i];si=i;
- const nr=$('narr');if(!instant&&!reduce){nr.classList.add('sw');setTimeout(()=>{set();nr.classList.remove('sw');},180);}else set();
- function set(){$('cnt').textContent=(i+1)+' / '+S.steps.length;$('ttl').textContent=q.t;$('txt').textContent=q.x;}
- const seenN=new Set();for(let k=0;k<=i;k++)(S.steps[k].n||[]).forEach(x=>seenN.add(x));
- for(const id in els.n){const g=els.n[id];g.classList.toggle('on',q.n.includes(id));g.classList.toggle('seen',!q.n.includes(id)&&seenN.has(id));}
- const seenE=new Set();for(let k=0;k<=i;k++)(S.steps[k].e||[]).forEach(x=>seenE.add(x));
- for(const id in els.e){const on=(q.p||[]).includes(id),seen=seenE.has(id);els.e[id].classList.toggle('on',on);els.e[id].classList.toggle('seen',seen&&!on);els.e[id].classList.toggle('bad',els.e[id].getAttribute('class').includes('bad')||false);if(els.f&&els.f[id])els.f[id].classList.toggle('on',on);if(els.l[id]){els.l[id].classList.toggle('on',on);els.l[id].classList.toggle('seen',seen&&!on);}}
- // packet
- const pk=els.pk;const last=q.p&&q.p[0]?S.edges.find(e=>e[0]===q.p[0]):null;
- if(last){pk.style.opacity=1;pk.setAttribute('class','pk '+(q.bad?'bad':q.ok?'ok':''));
-  if(instant||reduce){pk.style.transform=`translate(${last[2][0]}px,${last[2][1]}px)`;}
-  else{pk.style.transition='none';pk.style.transform=`translate(${last[1][0]}px,${last[1][1]}px)`;pk.getBoundingClientRect();pk.style.transition='';requestAnimationFrame(()=>{pk.style.transform=`translate(${last[2][0]}px,${last[2][1]}px)`;});}}
- else pk.style.opacity=0;
- $('fill').style.width=((i+1)/S.steps.length*100)+'%';}
-function tick(){clearTimeout(timer);if(!playing||reduce)return;timer=setTimeout(()=>{const S=SCENES[sc];if(si<S.steps.length-1)show(si+1);else{ if(sc<SCENES.length-1){pick(sc+1);return;} playing=false;$('play').textContent='Replay';return;}tick();},4800);}
-function pick(i){sc=i;[...tabs.children].forEach((b,k)=>b.setAttribute('aria-selected',k===i));build();show(0,true);tick();}
-SCENES.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.role='tab';b.textContent=(i+1)+'. '+s.name;b.onclick=()=>{playing=true;$('play').textContent='Pause';pick(i);};tabs.appendChild(b);});
-$('next').onclick=()=>{const S=SCENES[sc];if(si<S.steps.length-1)show(si+1);else if(sc<SCENES.length-1)pick(sc+1);tick();};
-$('prev').onclick=()=>{if(si>0)show(si-1);else if(sc>0){pick(sc-1);show(SCENES[sc].steps.length-1,true);}tick();};
-$('play').onclick=()=>{if($('play').textContent==='Replay'){pick(0);playing=true;$('play').textContent='Pause';tick();return;}playing=!playing;$('play').textContent=playing?'Pause':'Play';tick();};
-addEventListener('keydown',e=>{if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click();if(e.key===' '&&e.target===document.body){e.preventDefault();$('play').click();}});
+ const cp=$('copy'),set=()=>{$('ttl').textContent=q.t;$('txt').textContent=q.x;};clearTimeout(swT);
+ if(instant||reduce){set();cp.classList.remove('sw');}else{cp.classList.add('sw');swT=setTimeout(()=>{set();cp.classList.remove('sw');},230);}
+ $('scn').textContent='Scene '+(sc+1)+' of '+SCENES.length+': '+S.name;$('cnt').textContent=(i+1)+' / '+S.steps.length;
+ svg.setAttribute('aria-label',S.name+'. Step '+(i+1)+': '+q.t);
+ const seenN=new Set(),seenE=new Set();for(let k=0;k<i;k++){S.steps[k].n.forEach(x=>seenN.add(x));S.steps[k].e.forEach(x=>seenE.add(x));}
+ for(const id in els.n){const g=els.n[id].g,on=q.n.includes(id);g.classList.toggle('on',on);g.classList.toggle('bad',id===q.shake);g.classList.toggle('seen',!on&&(seenN.has(id)||!!S.base));}
+ for(const id in els.e){const R=els.e[id],on=q.e.includes(id),sn=!on&&seenE.has(id);[R.p,R.l,R.b].forEach(x=>{if(!x)return;x.classList.toggle('on',on);x.classList.toggle('seen',sn);});}
+ els.num.forEach((G,k)=>{if(!G)return;G.classList.toggle('on',k===i);G.classList.toggle('seen',k<i);});
+ if(els.bands)els.bands.forEach((b,k)=>b.classList.toggle('on',k===i));
+ for(const id in els.n)els.n[id].inn.classList.remove('shake');
+ if(q.shake&&!reduce){const n=els.n[q.shake].inn;setTimeout(()=>{if(SCENES[sc].steps[si]===q)n.classList.add('shake');},700);}
+ [...$('steps').children].forEach((li,k)=>{const b=li.firstChild;b.classList.toggle('cur',k===i);b.classList.toggle('done',k<i);if(k===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
+ const ol=$('steps');if(ol.scrollHeight>ol.clientHeight+2){const c=ol.children[i];ol.scrollTop=Math.max(0,c.offsetTop-ol.offsetTop-ol.clientHeight/2);}
+ packets(q);}
+/* Packets follow each edge's real path: positions come from getPointAtLength in the same coordinate space as the path. */
+function stopPk(){PK=[];if(raf)cancelAnimationFrame(raf);raf=0;}
+function packets(q){stopPk();L.k.innerHTML='';const tone=q.bad?'bad':q.ok?'ok':'';
+ const mkP=ids=>{const segs=ids.map(id=>els.e[id]).filter(Boolean);if(!segs.length)return;const t=segs[0].cls||tone;
+  const G=mk('g',{class:'pk '+t},L.k),gl=mk('circle',{r:10,class:'gl'},G),tr=[3.4,2.8,2.2,1.6].map((r,k)=>mk('circle',{r,'fill-opacity':(.5-k*.11).toFixed(2)},G)),hd=mk('circle',{r:4.6},G);
+  const P={segs,G,gl,tr,hd,d:segs.map(s=>Math.max(.5,s.len/220))};P.T=P.d.reduce((a,b)=>a+b,0)+.25*(segs.length-1)+1.1;
+  if(reduce){const e=segs[segs.length-1],pt=e.p.getPointAtLength(e.len);[gl,hd].forEach(c=>{c.setAttribute('cx',pt.x);c.setAttribute('cy',pt.y);});tr.forEach(c=>c.remove());return;}
+  [gl,hd,...tr].forEach(c=>place(c,P,0,0));P.G.style.opacity=0;PK.push(P);};
+ if(q.chain)mkP(q.e);else q.e.forEach(id=>mkP([id]));
+ if(PK.length){const t0=performance.now()+150;PK.forEach((P,k)=>P.t0=t0+(q.chain?0:k*180));raf=requestAnimationFrame(loop);}}
+const ease=s=>s<.5?4*s*s*s:1-Math.pow(-2*s+2,3)/2;
+function at(P,u){let t=u*P.T;for(let k=0;k<P.segs.length;k++){if(t<=P.d[k])return{k,s:t/P.d[k]};t-=P.d[k];if(k<P.segs.length-1){if(t<=.25)return{k,s:1,dw:1};t-=.25;}}return{k:P.segs.length-1,s:1,end:1};}
+function place(c,P,k,s){const S=P.segs[k],pt=S.p.getPointAtLength(ease(Math.max(0,Math.min(1,s)))*S.len);c.setAttribute('cx',pt.x.toFixed(2));c.setAttribute('cy',pt.y.toFixed(2));}
+function loop(now){for(const P of PK){const el=(now-P.t0)/1000;if(el<0){P.G.style.opacity=0;continue;}
+  const a=at(P,(el%P.T)/P.T);
+  if(a.end){const r=(el%P.T)-(P.T-1.1);P.G.style.opacity=Math.max(0,1-r/.6).toFixed(3);place(P.hd,P,a.k,1);place(P.gl,P,a.k,1);P.tr.forEach(c=>c.style.opacity=0);continue;}
+  P.G.style.opacity=a.k===0?Math.min(1,a.s*8).toFixed(3):1;
+  place(P.hd,P,a.k,a.s);place(P.gl,P,a.k,a.s);
+  P.tr.forEach((c,j)=>{const s=a.s-(j+1)*.045;if(s>0&&!a.dw){c.style.opacity='';place(c,P,a.k,s);}else c.style.opacity=0;});}
+ raf=requestAnimationFrame(loop);}
+function timerBar(){const t=$('timer');t.classList.remove('run','full');void t.offsetWidth;t.style.setProperty('--dur',STEP+'ms');t.classList.add(playing&&!reduce?'run':'full');}
+function tick(){clearTimeout(timer);timerBar();if(!playing||reduce)return;timer=setTimeout(()=>{const S=SCENES[sc];if(si<S.steps.length-1){show(si+1);tick();}else if(sc<SCENES.length-1)pick(sc+1);else{playing=false;$('play').textContent='Replay';timerBar();}},STEP);}
+function pick(i,last){sc=i;[...tabs.children].forEach((b,k)=>{b.setAttribute('aria-selected',k===i);b.tabIndex=k===i?0:-1;});$('panel-svg').setAttribute('aria-labelledby','tab'+i);build();show(last?SCENES[i].steps.length-1:0,true);tick();}
+SCENES.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.id='tab'+i;b.setAttribute('role','tab');b.setAttribute('aria-controls','panel-svg');b.innerHTML='<b></b>';b.firstChild.textContent=i+1;b.append(s.name);b.onclick=()=>{if(!reduce){playing=true;$('play').textContent='Pause';}pick(i);};tabs.appendChild(b);});
+tabs.addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.preventDefault();e.stopPropagation();const n=(sc+(e.key==='ArrowRight'?1:SCENES.length-1))%SCENES.length;tabs.children[n].click();tabs.children[n].focus();});
+$('next').onclick=()=>{const S=SCENES[sc];if(si<S.steps.length-1){show(si+1);tick();}else if(sc<SCENES.length-1)pick(sc+1);};
+$('prev').onclick=()=>{if(si>0){show(si-1);tick();}else if(sc>0)pick(sc-1,1);};
+$('play').onclick=()=>{if($('play').textContent==='Replay'){playing=true;$('play').textContent='Pause';pick(0);return;}playing=!playing;$('play').textContent=playing?'Pause':'Play';tick();};
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('#tabs'))return;if(e.key==='ArrowRight'){e.preventDefault();$('next').click();}if(e.key==='ArrowLeft'){e.preventDefault();$('prev').click();}if(e.key===' '&&e.target===document.body){e.preventDefault();$('play').click();}});
 if(reduce){playing=false;$('play').textContent='Play';}
 pick(0);
 </script>
