@@ -176,6 +176,50 @@
       } catch (_) { /* 401 already rendered */ }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    const tokenForm = [
+      h('p', { class: 'sub', text: 'Paste your token. It stays in this tab’s memory and is never saved; reloading signs you out.' }),
+      note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null,
+      h('div', { class: 'stack' }, h('div', {}, h('label', { for: 'tok', text: 'Token' }), input, h('p', { id: 'tokhelp', class: 'help', text: 'It is a long string of letters and numbers with two dots in it.' }))),
+      h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: submit, text: 'Sign in' })), out];
+    if (demo) {
+      // The sandbox leads with people to try, in the order that tells the story; the token form is a side door.
+      const order = ['dana', 'pat', 'paul', 'ada', 'gia', 'olga'];
+      const people = demo.slice().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      const path = [['dana', 'Dana asks', 'Open a production request that needs two approvals.'], ['pat', 'Pat approves', 'One of two. The request stays pending.'], ['paul', 'Paul approves', 'The second person. It becomes approved.'], ['ada', 'Ada checks', 'Verify that the audit chain is intact.']];
+      clear($('main')).append(h('div', { class: 'tryit' },
+        h('section', { class: 'tryit-head' },
+          h('h1', { text: 'Try InfraPilot as someone on the team' }),
+          h('p', { class: 'lead', text: 'No account and no token. Pick a person below and you are in. Switch person from the top bar at any time: that is how you watch one person ask and two others approve.' }),
+          note ? h('div', { class: 'msg warn', role: 'alert', text: note }) : null),
+        h('ol', { class: 'path', 'aria-label': 'A five minute path' }, ...path.map((p) => h('li', {}, h('strong', { text: p[1] }), h('span', { text: p[2] })))),
+        h('section', { class: 'people', 'aria-label': 'Choose a person' },
+          ...people.map((p) => h('button', { class: 'person' + (p.id === 'dana' ? ' start' : ''), onclick: () => enter(p.id, out) },
+            h('span', { class: 'avatar', 'aria-hidden': 'true', text: p.name.charAt(0) }),
+            h('span', { class: 'who-line' }, h('strong', { text: p.name }), p.id === 'dana' ? h('span', { class: 'tag', text: 'Start here' }) : null),
+            h('span', { class: 'role', text: p.role }),
+            h('span', { class: 'help', text: p.blurb })))),
+        out,
+        h('details', { class: 'gettoken token-door' }, h('summary', { text: 'Have a token? Sign in with it instead' }), ...tokenForm,
+          h('p', { class: 'help', text: 'To run InfraPilot on your own computer with a token for each person, use scripts/demo.sh in the project folder.' })),
+        h('section', { class: 'ai-role', 'aria-label': 'Where AI helps' },
+          h('h2', { text: 'Where AI helps, and where it does not' }),
+          h('p', { class: 'sub', text: 'The use case: AI agents and assistants speed up asking, and people stay in charge of deciding. Nothing an AI says can create, approve or change infrastructure on its own. The drafting and summaries need a model key; the agent interface does not.' }),
+          h('div', { class: 'ai-cols' },
+            h('div', { class: 'ai-col' }, h('h3', { text: 'AI does' }), h('ul', {},
+              h('li', { text: 'Turns plain words into a draft request that the platform then checks.' }),
+              h('li', { text: 'Lets an AI agent propose a change through the API or MCP, as a named agent in the audit log.' }),
+              h('li', { text: 'Puts a waiting approver’s facts into a short summary, and orders what to fix first when something drifts.' }))),
+            h('div', { class: 'ai-col' }, h('h3', { text: 'AI never does' }), h('ul', {},
+              h('li', { text: 'Approve a request. Only people approve, and two different people in production.' }),
+              h('li', { text: 'Submit for you, apply a change, or retire anything.' }),
+              h('li', { text: 'Decide policy, quota or capacity.' }))),
+            h('div', { class: 'ai-col' }, h('h3', { text: 'Code decides' }), h('ul', {},
+              h('li', { text: 'Naming and size rules, your team’s quota and the room in the shared cluster.' }),
+              h('li', { text: 'Who may approve, and that nobody approves their own request.' }),
+              h('li', { text: 'What the reconciler applies, and the audit chain that records it.' }))))),
+        h('section', { class: 'explain', 'aria-label': 'How it works' }, explainer())));
+      return;
+    }
     clear($('main')).append(h('div', { class: 'welcome' },
       h('div', { class: 'intro' },
         h('h1', { text: 'Ask for shared infrastructure. People approve. A robot applies it.' }),

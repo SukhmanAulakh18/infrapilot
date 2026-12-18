@@ -40,6 +40,16 @@ The recording above is that exact path. To do it yourself:
 | 5 | Switch to **Ada** (auditor), open **Audit**, press **Verify chain** | Your own approvals are in the log, and the chain reports intact. |
 | 6 | Switch to **Gia** (a different team) | An empty list. She cannot see team acme's requests. |
 
+### Where AI helps, and where it does not
+
+The use case is faster asking with people still deciding. AI sits at the edges, and plain code sits in the middle.
+
+| AI does | AI never does | Code decides |
+|---|---|---|
+| Turns plain words into a draft request. Lets an agent propose through the API or MCP, as a named agent in the audit log. Summarises what an approver needs and orders what to fix first when something drifts. | Approves a request, submits for you, applies or retires anything. | Naming and size rules, quota and capacity, who may approve (never the requester, two different people in production), what the reconciler applies, and the audit chain. |
+
+The agent interface works without any model key. The drafting and summaries need one.
+
 ### The AI assistant
 
 The console also has an **Assistant**: describe what you need in plain words ("a Redis cache for the orders team, dev, 2 GB") and it drafts a request, which the platform then checks against policy. It can propose and explain, but it **cannot submit or approve anything**; you review the draft on the New request page and submit it yourself. It can also order what to fix first when something has drifted, and write a plain-words summary beside the facts an approver reads.
