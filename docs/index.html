@@ -224,7 +224,7 @@ nav .right { display:flex; align-items:center; }
 
 <section id="watch">
   <h2>Watch it work</h2>
-  <p class="sub">Two recordings of real runs against the released v0.3.33 images, with Postgres, Redis, Kafka and Elasticsearch behind them. Nothing here is staged: these are the scripts in the repository, <code>scripts/walkthrough.sh</code> and a Redis access check. Long lines are shortened, and the password is never printed.</p>
+  <p class="sub">Two recordings of real runs. The walkthrough was recorded against the released v0.3.39 images and the Redis access check against v0.3.33, each with Postgres, Redis, Kafka and Elasticsearch behind it. Nothing here is staged: these are the scripts in the repository, <code>scripts/walkthrough.sh</code> and a Redis access check. Long lines are shortened, and the password is never printed.</p>
   <div class="player" data-player>
     <div class="tabs" role="tablist" aria-label="Recordings">
       <button role="tab" aria-selected="true" aria-controls="rec-walk" data-for="rec-walk">A request becomes real infrastructure</button>
@@ -233,7 +233,8 @@ nav .right { display:flex; align-items:center; }
     <div class="bar"><button class="btn small" data-act="play">Play</button><button class="btn small ghost" data-act="all">Show all</button><span class="status" aria-live="polite"></span></div>
     <div class="rec" id="rec-walk" role="tabpanel">
       <p class="note">What to look for: a forged token is refused, nobody approves their own request, an agent can never approve, production needs two different people, and the audit chain verifies.</p>
-      <pre class="term" tabindex="0" aria-label="Walkthrough transcript">0. Is it up?
+      <pre class="term" tabindex="0" aria-label="Walkthrough transcript">
+0. Is it up?
    OK   /readyz 200: the API can reach its database
 
 1. Identity: a signed token says who you are; the server decides what you may do
@@ -250,7 +251,7 @@ nav .right { display:flex; align-items:center; }
 
 4. Dry run, then submit (nothing is created yet)
    OK   plan passes policy, quota, capacity and cost
-   OK   submitted as req-0126, status pending_approval
+   OK   submitted as req-0249, status pending_approval
 
 5. Separation of duties: nobody approves their own request, and an AI agent never approves
    OK   the developer approving: 403
@@ -262,14 +263,14 @@ nav .right { display:flex; align-items:center; }
    OK   the namespace record now exists in Redis
 
 7. History, and the tamper-evident audit chain
-    2026-12-16T08:08:50 dana submit allow
-    2026-12-16T08:08:50 pat approve allow
-   OK   audit chain: {&quot;ok&quot;:true,&quot;count&quot;:22653,&quot;head_hash&quot;:&quot;6783fb6265418fd9ca7e0fab997dc5482a90b1df9310ffc7a4a2ce01df…
+    2026-12-18T04:06:59 dana submit allow
+    2026-12-18T04:06:59 pat approve allow
+   OK   audit chain: {&quot;ok&quot;:true,&quot;count&quot;:23049,&quot;head_hash&quot;:&quot;7c339478c87e376232d34c7daaf16f3a12d0203862851a2d8f188c0f71…
    OK   a developer cannot read the audit log
 
 8. Withdraw and decline
-   OK   requester withdrew req-0127: declined
-   OK   approver declined req-0128: declined
+   OK   requester withdrew req-0250: declined
+   OK   approver declined req-0251: declined
 
 9. Production needs two different humans
    pat approves: pending_approval
@@ -277,29 +278,29 @@ nav .right { display:flex; align-items:center; }
    OK   paul is the second human: approved
 
 10. What an operator and a team see
-   OK   operations: {&quot;pending_requests&quot;:0,&quot;approved_requests&quot;:65,&quot;oldest_pending_seconds&quot;:0,&quot;pools&quot;:[{&quot;resource&quot;:&quot;kaf…
+   OK   operations: {&quot;pending_requests&quot;:0,&quot;approved_requests&quot;:137,&quot;oldest_pending_seconds&quot;:0,&quot;pools&quot;:[{&quot;resource&quot;:&quot;ka…
    OK   quota: [{&quot;resource&quot;:&quot;kafka_gb&quot;,&quot;quota_gb&quot;:4000,&quot;used_gb&quot;:0.8,&quot;used_pct&quot;:0,&quot;level&quot;:&quot;ok&quot;},{&quot;resource&quot;:&quot;es_gb&quot;,&quot;…
 
 11. Kafka and Elasticsearch: approved requests become real infrastructure
-   OK   submitted req-0130 (topic acme.walk030849.events) and req-0131 (index acme-walk030849)
+   OK   submitted req-0253 (topic acme.walk230658.events) and req-0254 (index acme-walk230658)
    waiting for the reconciler...
-   OK   Kafka really has the topic: Topic: acme.walk030849.events	TopicId: U7n2hmM2Q_CZbRvbAkawkA	PartitionCount: 3	R…
-   OK   Elasticsearch really has the index template ip-acme-walk030849
-   request req-0130 is approved
+   OK   Kafka really has the topic: Topic: acme.walk230658.events  TopicId: Z-7bWFQzTmiwGqvEeC6vMw  PartitionCount: 3…
+   OK   Elasticsearch really has the index template ip-acme-walk230658
+   request req-0253 is approved
 
 12. Retire: deleting is governed too, and gives the quota back
    OK   a wrong confirmation name is refused (409)
-   OK   retirement req-0132 proposed: pending_approval, nothing deleted yet
+   OK   retirement req-0255 proposed: pending_approval, nothing deleted yet
    OK   an AI agent cannot approve a deletion either (403)
    OK   pat approved it: approved
    OK   the namespace record is gone from Redis
    OK   the original request is now: retired
 
 13. On the platforms: what was approved, set against what the reconciler found
-   OK   the team&#x27;s view loads: {&quot;resources&quot;:[{&quot;request_id&quot;:&quot;req-0001&quot;,&quot;tenant&quot;:&quot;acme&quot;,&quot;name&quot;:&quot;acme:sessions&quot;,&quot;type&quot;:&quot;…
+   OK   the team&#x27;s view loads: {&quot;resources&quot;:[{&quot;request_id&quot;:&quot;req-0117&quot;,&quot;tenant&quot;:&quot;acme&quot;,&quot;name&quot;:&quot;acme:acc002924&quot;,&quot;type&quot;:…
    OK   the Kafka topic and the Elasticsearch index both read: matches what was approved
 
-All checks passed. Open http://127.0.0.1:8085/console/ and look at req-0126.</pre>
+All checks passed. Open http://127.0.0.1:8085/console/ and look at req-0249.</pre>
     </div>
     <div class="rec" id="rec-access" role="tabpanel" hidden>
       <p class="note">What to look for: the platform issues a password once and stores only its hash, the Redis user can touch only its own keys, and a hand-made change to that user shows up as drift.</p>
