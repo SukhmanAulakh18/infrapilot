@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://sukhmanaulakh18.github.io/infrapilot/assets/console-request.png">
 <script>try{var t=localStorage.getItem("ip-theme");document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light");document.documentElement.classList.add("js")}catch(e){document.documentElement.classList.add("js")}</script>
 <style>
-:root { --bg:#fbfaf7; --soft:#f1eee7; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --blue2:#5d86ae; --blue3:#9bb6d0; --c-kafka:#d9531e; --c-es:#1f8a70; --c-redis:#c23a4b; --c-k8s:#3a63d1; --paper:#fffefb; color-scheme: light; }
+:root { --bg:#fbfaf7; --soft:#f1eee7; --rule:#e6e1d6; --ink:#1d1c1a; --ink2:#45423c; --mute:#67625a; --blue:#2f5d8a; --blue2:#5d86ae; --blue3:#9bb6d0; --c-kafka:#d9531e; --c-es:#1f8a70; --c-redis:#c23a4b; --c-k8s:#3a63d1; --paper:#fffefb; --down:#b3261e; --up:#2f7a4a; color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Geist", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
 a { color: var(--blue); }
@@ -24,6 +24,14 @@ h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); line-height:1.04; margin:0 0 22px; f
 .lead { color:var(--ink2); font-size:1.15rem; max-width: 50ch; margin:0 0 28px; }
 .cta { display:flex; gap:12px; flex-wrap:wrap; }
 .btn { display:inline-block; padding:12px 20px; background:var(--ink); color:var(--bg); text-decoration:none; border:1px solid var(--ink); border-radius:10px; font-weight:500; }
+.sbx { position:relative; display:block; width:max-content; max-width:100%; margin:14px 0 0; padding:10px 14px; border:1px solid var(--down); border-radius:10px; color:var(--down); background:var(--paper); font-size:.92rem; cursor:help; }
+.sbx strong { font-weight:600; }
+.sbx.up { border-color:var(--up); color:var(--up); }
+.sbx .tip { position:absolute; left:0; top:calc(100% + 8px); z-index:5; width:min(430px, 86vw); padding:12px 14px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); color:var(--ink2); box-shadow:0 8px 24px rgba(0,0,0,.14); font-size:.85rem; line-height:1.5; opacity:0; visibility:hidden; transform:translateY(-4px); transition:opacity .15s ease, transform .15s ease, visibility .15s; }
+.sbx:hover .tip, .sbx:focus .tip, .sbx:focus-within .tip { opacity:1; visibility:visible; transform:none; }
+.sbx .tip b { color:var(--ink); font-weight:600; } .sbx .tip i { font-style:normal; color:var(--mute); }
+.sbx:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { .sbx .tip { transition:none; } }
 .btn.ghost { background:var(--paper); color:var(--ink); border-color:var(--rule); box-shadow:0 1px 2px rgba(0,0,0,.05); }
 .btn:hover { opacity:.88; } .btn:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .frame { margin-top: 48px; padding: clamp(14px, 4vw, 44px); background:var(--soft); border:1px solid var(--rule); border-radius:20px; }
@@ -110,7 +118,7 @@ footer { padding:36px 0 64px; border-top:1px solid var(--rule); color:var(--mute
 .bars { display:flex; align-items:flex-end; gap:6px; height:60px; margin:6px 0 4px; } .bars i { flex:1; background:var(--rule); border-radius:4px; transform-origin:bottom; } .bars i.hi { background:var(--c-redis); }
 .warnv { color:#a8660a; } .badv { color:#c9402f; } .goodv { color:#2f8f4e; }
 .strike { text-decoration:line-through; text-decoration-color:#c9402f; }
-html[data-theme="dark"] { --bg:#131315; --soft:#1b1b1e; --rule:#2c2c31; --ink:#f2efe8; --ink2:#cfccc5; --mute:#9d9a93; --blue:#8db3e0; --blue2:#6e97c2; --blue3:#3b5878; --paper:#1f1f23; color-scheme:dark; }
+html[data-theme="dark"] { --bg:#131315; --soft:#1b1b1e; --rule:#2c2c31; --ink:#f2efe8; --ink2:#cfccc5; --mute:#9d9a93; --blue:#8db3e0; --blue2:#6e97c2; --blue3:#3b5878; --paper:#1f1f23; --down:#f0836f; --up:#9ccf7e; color-scheme:dark; }
 html[data-theme="dark"] .deny, html[data-theme="dark"] .term .deny, html[data-theme="dark"] .float .badc { color:#f0836f; } html[data-theme="dark"] .ok, html[data-theme="dark"] .term .ok, html[data-theme="dark"] .float .okc { color:#9ccf7e; } html[data-theme="dark"] .float, html[data-theme="dark"] .window { box-shadow:0 18px 40px rgba(0,0,0,.5); }
 html[data-theme="dark"] .warnv { color:#e0b050; } html[data-theme="dark"] .goodv { color:#5fcf80; }
 .theme { font:inherit; cursor:pointer; background:none; color:var(--ink); padding:8px 16px; border:1px solid var(--rule); border-radius:999px; margin-right:8px; }
@@ -184,7 +192,7 @@ p.cmd a { color:var(--ink); }
   <h1>AI agents propose. People approve.</h1>
   <p class="lead">Self-service Kafka, Elasticsearch, Redis and Kubernetes for your teams, without handing anyone the keys. Every request is checked, approved by a person and written to a log that shows tampering.</p>
   <div class="cta"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Test it yourself in the sandbox</a><a class="btn ghost" href="built.html">See the system run</a><a class="btn ghost" href="#monitoring">Monitoring</a><a class="btn ghost" href="#replay">Watch one request</a><a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#quick-start">Run it locally</a></div>
-  <p class="sub" id="sandbox-note">The hosted sandbox is temporarily down because Render, where it runs, is having an outage with free services (<a href="https://status.render.com/">Render status</a>). The walkthrough and the code work as normal.</p>
+  <p class="sbx" id="sandbox-note" tabindex="0"><strong>Sandbox temporarily down.</strong> <span data-s="msg">Render, where it runs, has an outage with free services.</span> The walkthrough and the code work as normal.<span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
   <p class="cmd">No account and no token. Pick a person, ask for a resource, approve it as two different people and check the audit log. <a href="#live">See the path</a></p>
   <div class="stage">
     <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/console-request.png" alt="The InfraPilot console: overview cards, a production Kafka topic with two human approvals, its journey and its history"></div></div>
@@ -261,7 +269,7 @@ p.cmd a { color:var(--ink); }
   <h2>Test it yourself in the sandbox</h2>
   <p class="sub">No account and no key. Open the live sandbox, click one of the people on the right, and follow the same path as the recording: Dana asks, Pat and Paul approve, and the request moves on. The first load can take about a minute because the free host sleeps when nobody is using it.</p>
   <div class="frame"><div class="window"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><img src="assets/live-sandbox.gif" alt="A recording of the live sandbox: opening a production request, approving it as two different people, and watching it become approved." loading="lazy"></div></div>
-  <p class="sub">The sandbox is temporarily down while Render's free services recover (<a href="https://status.render.com/">Render status</a>). The animated walkthrough shows the same flow.</p>
+  <p class="sbx" id="sandbox-note2" tabindex="0"><strong>Sandbox temporarily down.</strong> <span data-s="msg">Render free services are recovering.</span> The animated walkthrough shows the same flow.<span class="tip" role="tooltip"><b>Live status</b><br>Sandbox: <span data-s="box">checking…</span><br>Render free tier: <span data-s="render">checking…</span><br><i>Checked from your browser when the page loaded.</i></span></p>
   <p class="sub"><a class="btn" href="https://infrapilot-sandbox.onrender.com/console/">Open the sandbox</a> <a class="btn ghost" href="https://github.com/SukhmanAulakh18/infrapilot#test-it-yourself-in-the-sandbox">Step-by-step guide</a></p>
 </section>
 
@@ -441,6 +449,25 @@ view: [(&#x27;drifted&#x27;, [&#x27;access keys: approved acme:acc030937*, live 
   if(!('IntersectionObserver' in window)){items.forEach(function(i){i.classList.add('go')});return}
   var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('go');io.unobserve(e.target)}})},{threshold:.25});
   items.forEach(function(i){io.observe(i)});
+})();
+</script>
+<script>
+(function(){
+  var notes=document.querySelectorAll('.sbx'); if(!notes.length) return;
+  function set(k,t){document.querySelectorAll('[data-s="'+k+'"]').forEach(function(e){e.textContent=t})}
+  var img=new Image(), done=false;
+  function finish(up){
+    if(done) return; done=true;
+    set('box', up?'online':'not responding');
+    if(up){ notes.forEach(function(n){ n.classList.add('up'); n.querySelector('strong').textContent='Sandbox is online.'; n.querySelector('[data-s="msg"]').textContent='Open it with the button above.'; }); }
+  }
+  img.onload=function(){finish(true)}; img.onerror=function(){finish(false)};
+  setTimeout(function(){finish(false)},12000);
+  img.src='https://infrapilot-sandbox.onrender.com/console/monitoring-grafana.jpg?t='+Date.now();
+  fetch('https://status.render.com/api/v2/summary.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    var inc=(d.incidents||[])[0];
+    set('render', inc ? inc.name+' ('+inc.status+')' : d.status.description);
+  }).catch(function(){set('render','status unavailable')});
 })();
 </script>
 <script>
