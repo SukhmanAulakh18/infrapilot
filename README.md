@@ -58,9 +58,11 @@ In the hosted sandbox the assistant is on only when its owner has added a model 
 
 Two approvals from the same person do not count twice, and an AI agent can never approve. Those rules are tested in the real stack: run `scripts/walkthrough.sh` for a terminal version of the same story, with a forged token refused, an agent refused, two people for production, Kafka and Elasticsearch created for real, and the audit chain verified. Its latest output is on the [project page](https://sukhmanaulakh18.github.io/infrapilot/#watch).
 
-## How it is built
+## See the system run
 
-**[Watch it animated](https://sukhmanaulakh18.github.io/infrapilot/built.html)**: the system, one request traced and an agent refused, as three short films. Or read it as three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
+**[Open the animated walkthrough](https://sukhmanaulakh18.github.io/infrapilot/built.html)**: the whole system, the layers, one request traced hop by hop and an agent refused, with light and dark themes. Or read it as three pictures: the parts, one request traced hop by hop, and the threats with the control and the test for each.
+
+<p align="center"><a href="https://sukhmanaulakh18.github.io/infrapilot/built.html"><img src="docs/assets/built-walkthrough.gif" alt="The animated walkthrough: the whole system, one request traced hop by hop, and an agent refused when it tries to approve" width="900"></a></p>
 
 ### The system
 
@@ -98,7 +100,7 @@ What "applied" means for each, and what it does not do, is in [docs/APPLIED.md](
 > The governance core is heavily tested. Backends are exercised against real services, and Kubernetes against a real test
 > cluster. Read [Verification status](#verification-status) before quoting any capability.
 
-**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [how it is built](#how-it-is-built) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
+**Jump to:** [test it](#test-it-yourself-in-the-sandbox) · [see it run](#see-the-system-run) · [for the company](#for-the-company) · [for engineers](#for-engineers) · [the problem](#the-problem-and-the-answer) · [how it works](#how-it-works) · [observability](#observability-and-monitoring) · [guarantees](#what-it-guarantees-and-how-that-is-checked) · [quick start](#quick-start) · [API](#api) · [architecture](#architecture) · [quality](#quality-and-evidence) · [status](#verification-status) · [roadmap](#roadmap)
 
 ## For the company
 
