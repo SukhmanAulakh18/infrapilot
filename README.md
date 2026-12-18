@@ -22,6 +22,8 @@
 
 ## Test it yourself in the sandbox
 
+> **Temporarily down:** the hosted sandbox runs on Render's free tier, and Render has an open incident where free services are not spinning up ([status](https://status.render.com/)). The sandbox has nothing wrong with it and will answer again when Render recovers. To run the same demo yourself, see [Quick start](#quick-start).
+
 No account, no token and no key. The sandbox is a live copy with made-up people and made-up requests.
 
 **[Open the sandbox](https://infrapilot-sandbox.onrender.com/console/)**, then click one of the six people on the sign-in page. Dana is marked "Start here". You can switch person at any time from the top bar.
